@@ -9402,7 +9402,7 @@ function _locaisLer_(controle, cfg) {
   return linhas.map(function (l) {
     return { id: String(l.id), nome: String(l.nome || ''), tipo: l.tipo === 'online' ? 'online' : 'presencial', endereco: l.tipo === 'online' ? '' : String(l.endereco || ''),
       cor: LOCAIS_CORES.indexOf(l.cor) !== -1 ? l.cor : 'cinza', valor: String(l.valor || ''), duracao_min: parseInt(l.duracao_min, 10) > 0 ? parseInt(l.duracao_min, 10) : '',
-      desde: _lemDia_(l.desde) === null ? '' : String(l.desde), ativo: String(l.ativo || '').toLowerCase() !== 'nao', __linha: l.__linha };
+      desde: _lemDia_(l.desde) === null ? '' : String(l.desde), ativo: String(l.ativo || '').toLowerCase() !== 'nao', deduzido: false };
   });
 }
 /** O local de uma sessao: o gravado nela (se ainda combina com a modalidade); senao o padrao — o on-line, ou o presencial que vale naquela data. Funcao pura. */
@@ -9416,9 +9416,6 @@ function _ageLocalDe_(cfg, x) {
   var valem = doTipo.filter(function (l) { return !l.desde || !data || l.desde <= data; }), melhor = null;
   valem.forEach(function (l) { if (!melhor || String(l.desde || '') > String(melhor.desde || '')) melhor = l; });
   return melhor || doTipo[0] || null;
-}
-function _locaisSaida_(ls) {
-  return (ls || []).map(function (l) { return { id: l.id, nome: l.nome, tipo: l.tipo, endereco: l.endereco, cor: l.cor, valor: l.valor, duracao_min: l.duracao_min, desde: l.desde, ativo: l.ativo, deduzido: !!l.deduzido }; });
 }
 /**
  * Cria ou edita um local de atendimento. `dados`: { id, nome, tipo, endereco, cor, valor, duracao_min, desde, ativo }.
