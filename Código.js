@@ -9220,7 +9220,13 @@ function _ageInicio_(controle) {
   if (!controle || !controle.getSheetByName(ABA_SESSOES)) return r;
   // 19.7.1: pedidos e eventos saem so das abas de sessoes e de pedidos — sem a configuracao, as series e os bloqueios do _ageCtx_ (tres leituras a menos)
   var ctx = { controle: controle, sessoes: _ageLer_(_ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false)), pedidos: _ageLer_(_ageAba_(controle, ABA_PEDIDOS_AGENDA, COLUNAS_PEDIDOS_AGENDA, false)) };
-  _agePedidosPendentes_(ctx, {}).forEach(function (p) { var k = _siglaChave_(p.sigla); (r.pedidos[k] = r.pedidos[k] || []).push(p); });
+  var pend = _agePedidosPendentes_(ctx, {});
+  // 14.39: o nome do local do pedido — a configuracao so e lida quando ha pedido pendente com local (o Inicio continua enxuto, 19.7.1)
+  if (pend.some(function (p) { return p.local && !p.local_nome; })) {
+    var locsI = _ageConfig_(controle).locais || [];
+    pend.forEach(function (p) { var l = p.local ? locsI.filter(function (y) { return y.id === p.local; })[0] : null; if (l) p.local_nome = l.nome; });
+  }
+  pend.forEach(function (p) { var k = _siglaChave_(p.sigla); (r.pedidos[k] = r.pedidos[k] || []).push(p); });
   _ageEventos_(ctx, {}, _lemAgora_()).forEach(function (e) { var k = _siglaChave_(e.sigla); (r.eventos[k] = r.eventos[k] || []).push(e); });
   return r;
 }

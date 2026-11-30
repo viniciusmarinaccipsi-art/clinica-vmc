@@ -134,6 +134,7 @@ tenta('A', () => {
   const u = uuid(); let p = pedir(P1, { id: u, data: '2026-11-27', hora: '09:00', modalidade: 'online' });
   ok('A4 pedido sem local, só com a modalidade (página antiga): vale o local da modalidade', p.ok === true && pedidoDe(u).local === 'loc-online' && pedidoDe(u).modalidade === 'online', p.erro);
   ok('A5 o pedido chega ao profissional com o nome do local; o paciente também o vê', prof('profLerAgenda', PER).pedidos.filter(x => x.id === u)[0].local_nome === 'On-line' && p.pedidos_agendar.filter(x => x.id === u)[0].local_nome === 'On-line');
+  ok('A5b nos blocos do Início o pedido também vem com o nome do local', JSON.stringify(prof('profLerFinanceiro', { so: 'inicio', por_paciente: true })).indexOf('"local_nome":"On-line"') !== -1);
   const a = aprovar(u);
   ok('A6 aprovado: a sessão nasce on-line, no local on-line, com a duração da Grade', a.ok === true && sessaoDe('ag-' + u).local === 'loc-online' && sessaoDe('ag-' + u).modalidade === 'online' && sessaoDe('ag-' + u).dur === '60', a.erro);
   ok('A7 salvar a Grade sem locais continua valendo: a coluna nasce vazia e a modalidade fica a que veio', colGrade('locais').every(v => v === '') && colGrade('modalidade').every(v => v === 'ambas'));
