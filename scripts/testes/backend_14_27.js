@@ -184,8 +184,8 @@ tenta('C', () => {
   irPara(2026, 12, 6, 11, 0);
   gatilho(new Real(2026, 11, 6, 11, 0, 0));
   const t = textos(s3);
-  ok('C5 o lembrete de 48 horas do gatilho entra no histórico como "sozinho" e vira o último aviso', aoPaciente().length >= 1 && t[0] === 'Lembrete de 48 horas enviado, sozinho.' && /^lembrete48\|2026-12-06 11:00$/.test(cel('Sessoes', s3, 'aviso_ultimo')), [t, cel('Sessoes', s3, 'aviso_ultimo')]);
-  ok('C6 o lembrete não aparece duas vezes (registro e marca)', t.filter(x => /Lembrete de 48 horas/.test(x)).length === 1, t);
+  ok('C5 o lembrete de 48 horas do gatilho entra no histórico como "sozinho" e vira o último aviso', aoPaciente().length >= 1 && t[0] === 'Primeiro lembrete enviado, sozinho.' && /^lembrete48\|2026-12-06 11:00$/.test(cel('Sessoes', s3, 'aviso_ultimo')), [t, cel('Sessoes', s3, 'aviso_ultimo')]);
+  ok('C6 o lembrete não aparece duas vezes (registro e marca)', t.filter(x => /Primeiro lembrete/.test(x)).length === 1, t);
   irPara(2026, 11, 25, 14, 0);
 });
 
@@ -218,7 +218,7 @@ tenta('E', () => {
   h.memo();
   const r = hist(sV), t = r.eventos.map(e => e.texto);
   ok('E1 sessão anterior ao primeiro registro: o histórico avisa que pode estar incompleto e diz desde quando há registro', r.incompleto === true && r.desde === '2026-11-25', [r.incompleto, r.desde]);
-  ok('E2 o que as marcas da sessão contam aparece: criação, confirmação e o lembrete de 48 horas; "dispensado" não vira evento', t.length === 3 && t[0] === 'Lembrete de 48 horas enviado, sozinho.' && t[1] === 'O paciente confirmou a presença.' && t[2] === 'Sessão criada por você.', t);
+  ok('E2 o que as marcas da sessão contam aparece: criação, confirmação e o lembrete de 48 horas; "dispensado" não vira evento', t.length === 3 && t[0] === 'Primeiro lembrete enviado, sozinho.' && t[1] === 'O paciente confirmou a presença.' && t[2] === 'Sessão criada por você.', t);
   ok('E3 sessão criada depois do primeiro registro não é incompleta', hist(s3).incompleto === false);
 });
 
@@ -230,7 +230,7 @@ tenta('T', () => {
   ok('T2 duas ações novas, as duas com crachá; só a que grava está na trava', (src.match(/\n      case '/g) || []).length === 104 && S('ACOES_COM_TRAVA').indexOf('profRegistrarWhatsApp') !== -1 && S('ACOES_COM_TRAVA').indexOf('profLerHistoricoSessao') === -1 && S('ACOES_PUBLICAS').indexOf('profLerHistoricoSessao') === -1 && S('ACOES_PUBLICAS').indexOf('profRegistrarWhatsApp') === -1);
   ok('T3 a aba nova tem as seis colunas', S('COLUNAS_EVENTOS_SESSOES').join(',') === 'id,sessao_id,em,tipo,quem,detalhe' && abaEv().getRange(1, 1, 1, 6).getValues()[0].join(',') === 'id,sessao_id,em,tipo,quem,detalhe');
   ok('T4 nenhum evento guarda nome, e-mail ou telefone', !/Paula|Pedro|exemplo\.test|@/.test(JSON.stringify(abaEv().getDataRange().getValues())));
-  ok('T5 uma coluna nova no fim de Sessoes', S('COLUNAS_SESSOES').slice(-2)[0] === 'aviso_ultimo');
+  ok('T5 uma coluna nova no fim de Sessoes', S('COLUNAS_SESSOES').slice(-3)[0] === 'aviso_ultimo');
   ok('T6 nenhuma regra de ocupação ou de cobrança lê o registro', (src.match(/ABA_EVENTOS_SESSOES/g) || []).length === 3);
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
   ok('T7 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));
