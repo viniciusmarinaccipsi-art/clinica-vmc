@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.31';
+var VERSAO_PACOTE = '14.33';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -7056,7 +7056,8 @@ var COLUNAS_SESSOES = ['id', 'sigla', 'data', 'hora_inicio', 'duracao_min', 'mod
   'cancel_motivo', 'cancel_avisou_em', // 14.19: motivo do cancelamento (so para o profissional) e quando o paciente avisou ('AAAA-MM-DD HH:mm')
   'cancel_no_prazo', // 14.20: 'Sim' = o paciente avisou dentro do prazo; 'Nao' = fora do prazo; vazio = nao foi o paciente
   'reagendada_para', // 14.22: id da sessao nova. A original continua `estado = cancelada`; com esta coluna preenchida a tela a mostra como "Reagendada"
-  'aviso_ultimo']; // 14.27: o ultimo e-mail enviado ao paciente sobre a sessao, 'tipo|AAAA-MM-DD HH:mm' (o balao da grade mostra)
+  'aviso_ultimo', // 14.27: o ultimo e-mail enviado ao paciente sobre a sessao, 'tipo|AAAA-MM-DD HH:mm' (o balao da grade mostra)
+  'lembrete_dia_em']; // 14.33: marca do lembrete do dia (terceiro automatico); 'dispensado' = a sessao nasceu ja dentro do prazo dele
 // 14.27: historico de eventos da sessao. Uma linha por evento, texto literal; a aba nasce no primeiro evento.
 // tipo: mudou | status | cancelada | apagada | reagendada | confirmou | email | whatsapp. quem: profissional | paciente | sistema.
 var ABA_EVENTOS_SESSOES = 'Eventos_Sessoes';
@@ -7075,7 +7076,16 @@ var AGENDA_SERIE_MAX = 60;        // sessoes por repeticao
 var AGENDA_SERIE_DIAS = 366;      // 12 meses a partir da primeira data
 var AGENDA_LEITURA_DIAS = 100;    // periodo maximo de uma leitura da agenda
 var AGENDA_NOTAS_MAX = 500;
-var AGENDA_AVISOS = ['confirmacao', 'lembrete48', 'lembrete', 'cancelamento']; // lembrete = 24 h antes; cancelamento = mudanca ou cancelamento
+var AGENDA_AVISOS = ['confirmacao', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento']; // lembrete48, lembrete e lembrete_dia = os tres automaticos (14.33); cancelamento = mudanca ou cancelamento
+// 14.33: sessao gravada antes deste pacote nao tinha a caixa do lembrete do dia: para ela vale a caixa do segundo lembrete.
+// Quem desmarca o lembrete do dia grava `sem_dia` junto das caixas, e ai a sessao deixa de ser "antiga".
+var AVISO_SEM_DIA = 'sem_dia';
+/** As caixas da sessao como a tela as mostra e como o gatilho as usa: a sessao antiga (sem `lembrete_dia` e sem `sem_dia`) ganha o lembrete do dia se tem o segundo lembrete. */
+function _ageAvisosDaSessao_(bruto) {
+  var lista = _ageAvisosLista_(bruto);
+  if (lista.indexOf('lembrete_dia') === -1 && lista.indexOf('lembrete') !== -1 && String(bruto === undefined || bruto === null ? '' : bruto).indexOf(AVISO_SEM_DIA) === -1) lista.push('lembrete_dia');
+  return lista;
+}
 var AGENDA_EVENTOS_DIAS = 30;    // janela dos eventos da agenda (sino)
 var SESSOES_EMAIL_DIA_MAX = 60;   // e-mails de sessao por dia (cota propria)
 var AGENDA_ENDERECO_MAX = 200;
@@ -7475,17 +7485,18 @@ function confirmarSessaoPorLink(token) {
     estado: 'agendada', endereco: ender, mapa: _ageMapa_(ender), meet_link: online ? String(x.meet_link || '') : '' };
 }
 
-/** Marcas dos dois lembretes para uma sessao que nasce ou muda de data: 'dispensado' quando ela ja esta dentro do prazo daquele lembrete. */
+/** Marcas dos tres lembretes para uma sessao que nasce ou muda de data: 'dispensado' quando ela ja esta dentro do prazo daquele lembrete. */
 function _ageMarcasLembrete_(dataIso, hora, agora, msgs) {
   var mg = msgs || _msgLer_(null); // 14.30: a antecedencia de cada lembrete e a que o profissional escolheu
-  var e1 = _msgEnvia_(dataIso, hora, mg.lembrete48.horas), e2 = _msgEnvia_(dataIso, hora, mg.lembrete.horas);
-  return { lembrete48_em: (e1 && agora.carimbo >= e1) ? 'dispensado' : '', ultimo_aviso_em: (e2 && agora.carimbo >= e2) ? 'dispensado' : '' };
+  var e1 = _msgEnvia_(dataIso, hora, mg.lembrete48.horas), e2 = _msgEnvia_(dataIso, hora, mg.lembrete.horas), e3 = _msgEnvia_(dataIso, hora, mg.lembrete_dia.horas);
+  return { lembrete48_em: (e1 && agora.carimbo >= e1) ? 'dispensado' : '', ultimo_aviso_em: (e2 && agora.carimbo >= e2) ? 'dispensado' : '',
+    lembrete_dia_em: (e3 && agora.carimbo >= e3) ? 'dispensado' : '' }; // 14.33
 }
 
 /** Linha nova em Sessoes, com as marcas dos lembretes. */
 function _ageNovaSessao_(ctx, agora, campos) {
   var marcas = _ageMarcasLembrete_(campos.data, campos.hora_inicio, agora, _msgLer_(ctx.controle));
-  campos.lembrete48_em = marcas.lembrete48_em; campos.ultimo_aviso_em = marcas.ultimo_aviso_em;
+  campos.lembrete48_em = marcas.lembrete48_em; campos.ultimo_aviso_em = marcas.ultimo_aviso_em; campos.lembrete_dia_em = marcas.lembrete_dia_em;
   _ageGravar_(ctx.abaS, COLUNAS_SESSOES, 0, campos);
 }
 
@@ -7722,7 +7733,7 @@ function _ageSessaoProf_(ctx, x, pacs) {
     valor: x.valor, notas: x.notas, serie_id: x.serie_id, estado: x.estado || 'agendada', cobrada: x.cobrada,
     reposicao_de: x.reposicao_de, reposta_em: _ageRepostaEm_(ctx, x.id), pode_repor: _agePodeRepor_(ctx, x), origem: x.origem || 'profissional',
     pode_apagar: _agePodeApagar_(ctx, x), // 14.24
-    confirmada: !!x.confirmada_em, avisos: _ageAvisosLista_(x.avisos), cancelada_por: x.cancelada_por,
+    confirmada: !!x.confirmada_em, avisos: _ageAvisosDaSessao_(x.avisos), cancelada_por: x.cancelada_por,
     cancel_motivo: x.cancel_motivo || '', cancel_avisou_em: x.cancel_avisou_em || '', cancelada_em: x.cancelada_em || '', // 14.19
     cancel_no_prazo: x.cancel_no_prazo || '', // 14.20
     reagendada_para: (function (n) { return n ? { id: n.id, data: n.data, hora: _lemHora_(n.hora_inicio) } : null; })(_ageReagendadaEm_(ctx, x)), // 14.22
@@ -7762,7 +7773,8 @@ function _ageProximaDoPaciente_(ctx, x) {
 function _ageAvisoUltimo_(x) {
   var v = String(x.aviso_ultimo || '').split('|');
   if (v.length === 2 && _lemDia_(v[1].slice(0, 10)) !== null) return { tipo: v[0], em: v[1] };
-  var m24 = String(x.ultimo_aviso_em || ''), m48 = String(x.lembrete48_em || '');
+  var m24 = String(x.ultimo_aviso_em || ''), m48 = String(x.lembrete48_em || ''), mDia = String(x.lembrete_dia_em || '');
+  if (_lemDia_(mDia.slice(0, 10)) !== null) return { tipo: 'lembrete_dia', em: mDia };
   if (_lemDia_(m24.slice(0, 10)) !== null) return { tipo: 'lembrete', em: m24 };
   if (_lemDia_(m48.slice(0, 10)) !== null) return { tipo: 'lembrete48', em: m48 };
   return null;
@@ -7806,7 +7818,7 @@ function _ageLeitura_(ctx, de, ate, pacs, agora) {
   return { de: deIso, ate: ateIso, hoje: hoje, agora_hora: agora.hora, config: ctx.cfg, sessoes: sessoes, series: series, bloqueios: bloqueios, bloqueios_futuros: bloqFuturos,
     feriados: _ageFeriadosEntre_(deIso, ateIso), pedidos: _agePedidosPendentes_(ctx, pacs),
     lembretes: _lemAgEntre_(ctx.controle, deIso, ateIso, pacs), // 14.26
-    mensagens: (function (m) { return { lembrete48: { ligado: m.lembrete48.ligado, horas: m.lembrete48.horas }, lembrete: { ligado: m.lembrete.ligado, horas: m.lembrete.horas } }; })(_msgLer_(ctx.controle)), // 14.30
+    mensagens: (function (m) { var r = {}; MSG_ORDEM.forEach(function (t) { r[t] = { ligado: m[t].ligado, horas: m[t].horas }; }); return r; })(_msgLer_(ctx.controle)), // 14.30; 14.33: todos os e-mails (a tela esconde o botao do que esta desligado)
     eventos: _ageEventos_(ctx, pacs, agora), eventos_vistos_ate: ctx.cfg.agenda_vistos_ate || '', // 14.4
     agenda_externa: externa, ocupados: (externa && externa.ocupado) ? _calOcupadosTela_(ctx.profId, ctx.cfg, deIso, ateIso) : [] }; // 14.8
 }
@@ -7854,7 +7866,7 @@ function _ageValidarSessao_(d, cfg) {
     modalidade: d.modalidade === 'online' ? 'online' : 'presencial',
     valor: String(d.valor === undefined || d.valor === null ? '' : d.valor).replace(/[^0-9.,]/g, '').slice(0, 12),
     notas: String(d.notas === undefined || d.notas === null ? '' : d.notas).replace(/\s+/g, ' ').trim().slice(0, AGENDA_NOTAS_MAX),
-    avisos: _ageAvisosLista_(d.avisos).join(',') };
+    avisos: (function (l) { return l.join(',') + (l.indexOf('lembrete_dia') === -1 ? (l.length ? ',' : '') + AVISO_SEM_DIA : ''); })(_ageAvisosLista_(d.avisos)) }; // 14.33: sem o lembrete do dia, grava a marca
   if (_lemDia_(v.data) === null) return { ok: false, erro: 'Escolha a data.' };
   if (!v.hora) return { ok: false, erro: 'Escolha o horário.' };
   if (_ageMin_(v.hora) + v.dur > 1440) return { ok: false, erro: 'Escolha o horário.' };
@@ -7866,35 +7878,38 @@ function _ageValidarSessao_(d, cfg) {
 // O padrao mora aqui; a aba `Mensagens` da Controle guarda so o que o profissional mudou (uma linha por e-mail, texto literal).
 // Marcadores do texto: {paciente} {profissional} {dia} {quando} {antes} {depois} {quantas} {pedido} {onde} {prazo}.
 var ABA_MENSAGENS = 'Mensagens';
-var COLUNAS_MENSAGENS = ['id', 'ligado', 'horas', 'assunto', 'titulo', 'texto', 'atualizado_em'];
+var COLUNAS_MENSAGENS = ['id', 'ligado', 'horas', 'assunto', 'titulo', 'texto', 'atualizado_em', 'confirmar']; // 14.33: `confirmar` = o e-mail leva o botao "Confirmar presenca"
 var MSG_HORAS = [72, 48, 36, 24, 12, 6, 3];
-var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado'];
+var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado'];
 var MSG_PADRAO = {
-  confirmacao: { nome: 'Sessão agendada', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Sessão agendada — COGNIATIVO', titulo: 'Sua sessão está agendada',
+  confirmacao: { nome: 'Sessão agendada', auto: false, confirma: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Sessão agendada — COGNIATIVO', titulo: 'Sua sessão está agendada',
     texto: 'Sua sessão com {profissional} está marcada para {dia}.' },
   serie: { nome: 'Sessões recorrentes agendadas', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'quantas', 'dia', 'onde'], assunto: 'Sessões agendadas — COGNIATIVO', titulo: 'Suas sessões estão agendadas',
     texto: 'Foram marcadas {quantas} sessões com {profissional}. A primeira é {dia}. Todas as datas estão em Minhas sessões.' },
-  lembrete48: { nome: 'Primeiro lembrete', auto: true, horas: 48, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão é em dois dias',
+  lembrete48: { nome: 'Primeiro lembrete', auto: true, confirma: true, horas: 48, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão é em dois dias',
     texto: 'Lembrete da sua sessão com {profissional}: {dia}.' },
-  lembrete: { nome: 'Segundo lembrete', auto: true, horas: 36, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão está chegando',
+  lembrete: { nome: 'Segundo lembrete', auto: true, confirma: true, horas: 36, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão está chegando',
     texto: 'Lembrete da sua sessão com {profissional}: {dia}.' },
+  lembrete_dia: { nome: 'Lembrete do dia', auto: true, confirma: true, horas: 3, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão está próxima',
+    texto: 'Lembrete da sua sessão com {profissional}: {dia}.' }, // 14.33
   cancelamento: { nome: 'Sessão cancelada', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'quando'], assunto: 'Sessão cancelada — COGNIATIVO', titulo: 'Sessão cancelada',
     texto: 'A sessão de {quando} com {profissional} foi cancelada. Para marcar outra data, acesse Minhas sessões.' },
-  remarcacao: { nome: 'Sessão reagendada', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'antes', 'depois', 'onde'], assunto: 'Sessão remarcada — COGNIATIVO', titulo: 'Sua sessão mudou de horário',
+  remarcacao: { nome: 'Sessão reagendada', auto: false, confirma: true, horas: 0, marcas: ['paciente', 'profissional', 'antes', 'depois', 'onde'], assunto: 'Sessão remarcada — COGNIATIVO', titulo: 'Sua sessão mudou de horário',
     texto: 'Sua sessão com {profissional} passou de {antes} para {depois}.' },
-  pedido_aprovado: { nome: 'Pedido aprovado', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde'], assunto: 'Pedido aprovado — COGNIATIVO', titulo: 'Seu pedido foi aprovado',
+  pedido_aprovado: { nome: 'Pedido aprovado', auto: false, confirma: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde'], assunto: 'Pedido aprovado — COGNIATIVO', titulo: 'Seu pedido foi aprovado',
     texto: '{profissional} aprovou o seu pedido. A sessão está marcada para {dia}.' },
   pedido_recusado: { nome: 'Pedido não aprovado', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'pedido'], assunto: 'Pedido respondido — COGNIATIVO', titulo: 'Seu pedido não foi aprovado',
     texto: '{profissional} não pôde aprovar o horário pedido ({pedido}). Veja outros horários em Minhas sessões ou fale diretamente com {profissional}.' }
 };
-/** As mensagens do profissional: o padrao com o que ele mudou por cima. { tipo: { ligado, horas, assunto, titulo, texto, padrao } }. So leitura. */
+/** As mensagens do profissional: o padrao com o que ele mudou por cima. { tipo: { ligado, confirmar, horas, assunto, titulo, texto, padrao } }. So leitura.
+ *  14.33: todo e-mail pode ser desligado (desligado nao e enviado e a tela nem oferece enviar); `confirmar` diz se ele leva o botao "Confirmar presenca". */
 function _msgLer_(controle) {
   var mapa = {}, salvas = {};
   var aba = controle ? _ageAba_(controle, ABA_MENSAGENS, COLUNAS_MENSAGENS, false) : null;
   if (aba) _ageLer_(aba).forEach(function (l) { salvas[l.id] = l; });
   MSG_ORDEM.forEach(function (tipo) {
     var p = MSG_PADRAO[tipo], g = salvas[tipo] || null, h = g ? parseInt(g.horas, 10) : NaN;
-    mapa[tipo] = { ligado: !(p.auto && g && String(g.ligado).toLowerCase() === 'nao'), horas: (p.auto && MSG_HORAS.indexOf(h) !== -1) ? h : p.horas,
+    mapa[tipo] = { ligado: !(g && String(g.ligado).toLowerCase() === 'nao'), confirmar: !!p.confirma && !(g && String(g.confirmar).toLowerCase() === 'nao'), horas: (p.auto && MSG_HORAS.indexOf(h) !== -1) ? h : p.horas,
       assunto: (g && g.assunto) || p.assunto, titulo: (g && g.titulo) || p.titulo, texto: (g && g.texto) || p.texto, padrao: !g };
   });
   return mapa;
@@ -7919,7 +7934,7 @@ function _msgSaida_(controle) {
   var m = _msgLer_(controle);
   return MSG_ORDEM.map(function (tipo) {
     var p = MSG_PADRAO[tipo], x = m[tipo];
-    return { id: tipo, nome: p.nome, auto: p.auto, ligado: x.ligado, horas: x.horas, assunto: x.assunto, titulo: x.titulo, texto: x.texto, mudou: !x.padrao, marcas: p.marcas,
+    return { id: tipo, nome: p.nome, auto: p.auto, ligado: x.ligado, pode_confirmar: !!p.confirma, confirmar: x.confirmar, horas: x.horas, assunto: x.assunto, titulo: x.titulo, texto: x.texto, mudou: !x.padrao, marcas: p.marcas,
       padrao: { horas: p.horas, assunto: p.assunto, titulo: p.titulo, texto: p.texto } };
   });
 }
@@ -7946,7 +7961,8 @@ function profSalvarMensagem(s, id, dados) {
   if (!titulo) return { ok: false, erro: 'Escreva o título.' };
   if (!texto) return { ok: false, erro: 'Escreva o texto.' };
   if (p.auto && MSG_HORAS.indexOf(h) === -1) return { ok: false, erro: 'Escolha quando o e-mail sai.' };
-  var campos = { id: tipo, ligado: (p.auto && d.ligado === false) ? 'Nao' : 'Sim', horas: p.auto ? String(h) : '', assunto: assunto, titulo: titulo, texto: texto, atualizado_em: _lemAgora_().carimbo };
+  var campos = { id: tipo, ligado: d.ligado === false ? 'Nao' : 'Sim', horas: p.auto ? String(h) : '', assunto: assunto, titulo: titulo, texto: texto, atualizado_em: _lemAgora_().carimbo,
+    confirmar: (p.confirma && d.confirmar === false) ? 'Nao' : 'Sim' }; // 14.33
   _ageGravar_(aba, COLUNAS_MENSAGENS, linha ? linha.__linha : 0, campos);
   return { ok: true, mensagens: _msgSaida_(alvo.controle) };
 }
@@ -7981,6 +7997,8 @@ function montarEmailSessao(tipo, p) {
     aviso: 'Para cancelar ou pedir reagendamento, entre no COGNIATIVO.' }; // 14.30
   else if (tipo === 'lembrete') t = { assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão está chegando',
     paragrafo: 'Lembrete da sua sessão com ' + prof + ': ' + _ageQuando_(x) + '.', botao: 'Confirmar presença', aviso: '', sob: sobConfirmar, confirma: true };
+  else if (tipo === 'lembrete_dia') t = { assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão está próxima',
+    paragrafo: 'Lembrete da sua sessão com ' + prof + ': ' + _ageQuando_(x) + '.', botao: 'Confirmar presença', aviso: '', sob: sobConfirmar, confirma: true }; // 14.33
   else if (tipo === 'cancelamento') t = { assunto: 'Sessão cancelada — COGNIATIVO', titulo: 'Sessão cancelada',
     paragrafo: _ageTextoCancelamento_(x, prof), botao: 'Ver minhas sessões', aviso: '' };
   else if (tipo === 'remarcacao') t = { assunto: 'Sessão remarcada — COGNIATIVO', titulo: 'Sua sessão mudou de horário',
@@ -7992,8 +8010,10 @@ function montarEmailSessao(tipo, p) {
   else t = { assunto: 'Agenda — movimento de paciente', titulo: 'Movimento na sua agenda', paragrafo: String(p.frase || ''), botao: 'Abrir a Agenda', aviso: '' };
   // 14.30: assunto, titulo e texto sao os do profissional (tela "Mensagens"); sem escolha dele, o padrao da o mesmo texto de sempre
   var mm = (p.msg && MSG_PADRAO.hasOwnProperty(tipo)) ? p.msg : null;
+  // o prazo de cancelar da Grade, como dia e hora (14.33: vai tambem na linha abaixo do botao, enquanto ainda nao passou; sem a palavra cobranca)
+  var pz = (x.data && p.horas !== undefined) ? _ageConfirmaAbreEm_(x.data, x.hora_inicio || x.hora, { confirmar_abre_horas: p.horas }) : null;
+  if (t.sob && pz && (!p.agora || (pz.data + ' ' + pz.hora) > p.agora)) t.sob = 'Para reagendar ou cancelar, entre no COGNIATIVO. O prazo vai até ' + _ageDiaNome_(pz.data) + ', ' + _ageDiaMes_(pz.data) + ', às ' + pz.hora + '.';
   if (mm && !(tipo === 'pedido_recusado' && !x.data)) {
-    var pz = (x.data && p.horas !== undefined) ? _ageConfirmaAbreEm_(x.data, x.hora_inicio || x.hora, { confirmar_abre_horas: p.horas }) : null;
     var vars = { paciente: p.nome || '', profissional: prof, dia: x.data ? _ageQuando_(x) : '', quando: x.data ? _ageDataBR_(x.data) + ' às ' + _lemHora_(x.hora_inicio || x.hora) : '',
       antes: p.anterior ? _ageDataBR_(p.anterior.data) + ' às ' + _lemHora_(p.anterior.hora_inicio) : '',
       depois: x.data ? _ageDataBR_(x.data) + ' às ' + _lemHora_(x.hora_inicio || x.hora) + ' (' + _ageModNome_(x.modalidade) + ')' : '', quantas: p.n || '',
@@ -8009,7 +8029,7 @@ function montarEmailSessao(tipo, p) {
   else if (t.confirma) { t.botao = 'Ver minhas sessões'; }
   // 14.5: onde a sessao acontece — endereco (com link do mapa) na presencial, sala do Meet na on-line
   var extra = null;
-  if (['confirmacao', 'serie', 'lembrete48', 'lembrete', 'remarcacao', 'pedido_aprovado'].indexOf(tipo) !== -1) {
+  if (['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'remarcacao', 'pedido_aprovado'].indexOf(tipo) !== -1) {
     var ondeFrase = '';
     if (x.modalidade === 'online' && p.meet) { ondeFrase = 'A sessão acontece pelo Google Meet.'; extra = { rotulo: 'Iniciar sessão on-line', url: p.meet }; } // 14.17: o mesmo nome para o profissional e para o paciente
     else if (x.modalidade !== 'online' && p.endereco) { ondeFrase = 'Endereço: ' + p.endereco + '.'; extra = { rotulo: 'Abrir o endereço no mapa', url: _ageMapa_(p.endereco) }; }
@@ -8033,17 +8053,21 @@ function montarEmailSessao(tipo, p) {
  * Devolve '' (enviado) ou o motivo: desligado | caixa | inativo | sem_email | sem_conexao | cota | falha.
  */
 function _ageAvisarPaciente_(ctx, profId, pac, tipo, sessao, caixa, extra) {
+  // 14.33: e-mail desligado em "Configuracoes de e-mail" nao e enviado de jeito nenhum (nem com o clique) e nao entra no historico
+  var msgDoTipo = _msgLer_(ctx.controle || ctx.controleLog)[tipo] || null;
+  if (msgDoTipo && msgDoTipo.ligado === false) return 'desligado_msg';
   var forcar = !!(extra && extra.forcar); // 14.4: "Enviar e-mail agora" e decisao do profissional, sessao por sessao — nao depende da chave nem da caixa
   if (!forcar && ctx.cfg.avisos_sessao !== 'Sim') return 'desligado';
-  if (!forcar && caixa && _ageAvisosLista_(sessao.avisos).indexOf(caixa) === -1) return 'caixa';
+  if (!forcar && caixa && _ageAvisosDaSessao_(sessao.avisos).indexOf(caixa) === -1) return 'caixa';
   var naoSai = (!pac || !pac.ativo) ? 'inativo' : (!pac.email ? 'sem_email' : (!_emailPermitido_(profId) ? 'sem_conexao' : (!_reservarEmail_('sessoes') ? 'cota' : ''))); // 14.10
   if (naoSai) { _ageAvisoLog_(ctx, sessao, tipo, naoSai, forcar); return naoSai; } // 14.27: o que nao saiu tambem entra no historico
   var prof = buscarProfissional(profId) || {};
   var p = { nome: pac.primeiro, profissional: String(prof.nome_completo || '').trim(), sessao: sessao, horas: ctx.cfg.prazo_cancelar_horas,
     assinatura: _assinaturaDoProfissional_(profId), confirmada: !!sessao.confirmada_em,
-    link: (sessao.data && _ageConfirmaAberta_(sessao.data, sessao.hora_inicio || sessao.hora, _lemAgora_(), ctx.cfg)) ? _ageLinkConfirmar_(profId, sessao.id) : '' }; // 14.26.1: o botao de confirmar so vai no e-mail com a confirmacao aberta
+    agora: _lemAgora_().carimbo,
+    link: (sessao.data && !(msgDoTipo && msgDoTipo.confirmar === false) && _ageConfirmaAberta_(sessao.data, sessao.hora_inicio || sessao.hora, _lemAgora_(), ctx.cfg)) ? _ageLinkConfirmar_(profId, sessao.id) : '' }; // 14.26.1: o botao de confirmar so vai no e-mail com a confirmacao aberta; 14.33: e com a caixa "Confirmar presenca" daquele e-mail marcada
   for (var k in (extra || {})) p[k] = extra[k];
-  p.msg = _msgLer_(ctx.controle || ctx.controleLog)[tipo] || null; // 14.30
+  p.msg = msgDoTipo; // 14.30
   // 14.5: endereco (presencial), sala do Meet (on-line: espelha a sessao agora se ainda nao ha link) e o evento em anexo
   if (sessao.modalidade === 'online') {
     if (!sessao.meet_link && sessao.id && ctx.controle && tipo !== 'cancelamento' && tipo !== 'pedido_recusado') sessao.meet_link = _calSincronizar_(ctx.controle, profId, { ids: [sessao.id], max: 1 })[sessao.id] || '';
@@ -8161,7 +8185,7 @@ function profSalvarSessao(s, dados, periodo) {
       notas: v.notas, avisos: v.avisos, atualizado_em: agora.carimbo };
     if (mudouQuando) { // 14.4: a confirmacao cai e os lembretes voltam a valer para a data nova
       var marcas = _ageMarcasLembrete_(v.data, v.hora, agora, _msgLer_(ctx.controle));
-      campos.confirmada_em = ''; campos.ultimo_aviso_em = marcas.ultimo_aviso_em; campos.lembrete48_em = marcas.lembrete48_em;
+      campos.confirmada_em = ''; campos.ultimo_aviso_em = marcas.ultimo_aviso_em; campos.lembrete48_em = marcas.lembrete48_em; campos.lembrete_dia_em = marcas.lembrete_dia_em;
     }
     if (d.situacao !== undefined) { // 14.15: o status vem junto com o Salvar (nada grava antes dele)
       var st = _ageStatusCampos_(ctx, existente, d.situacao, false, d.cobrar);
@@ -8174,7 +8198,7 @@ function profSalvarSessao(s, dados, periodo) {
       var x = m.x, camposSeg = { hora_inicio: v.hora, duracao_min: String(v.dur), modalidade: v.modalidade, valor: v.valor, notas: v.notas, avisos: v.avisos, atualizado_em: agora.carimbo };
       if (m.data !== m.de || m.horaDe !== v.hora) { // mudou o dia ou a hora: o paciente confirma de novo e os lembretes valem para a data nova
         var marcasSeg = _ageMarcasLembrete_(m.data, v.hora, agora, _msgLer_(ctx.controle));
-        camposSeg.data = m.data; camposSeg.confirmada_em = ''; camposSeg.ultimo_aviso_em = marcasSeg.ultimo_aviso_em; camposSeg.lembrete48_em = marcasSeg.lembrete48_em;
+        camposSeg.data = m.data; camposSeg.confirmada_em = ''; camposSeg.ultimo_aviso_em = marcasSeg.ultimo_aviso_em; camposSeg.lembrete48_em = marcasSeg.lembrete48_em; camposSeg.lembrete_dia_em = marcasSeg.lembrete_dia_em;
       }
       _ageGravar_(ctx.abaS, COLUNAS_SESSOES, x.__linha, camposSeg);
     });
@@ -8688,7 +8712,7 @@ function profAvisarSessao(s, id, dados) {
 }
 
 /** 14.27: nomes dos e-mails de sessao, como o historico e o balao os mostram. */
-var AGE_EMAIL_NOME = { confirmacao: 'E-mail do agendamento', serie: 'E-mail das sessões agendadas', lembrete48: 'Lembrete de 48 horas', lembrete: 'Lembrete de 24 horas',
+var AGE_EMAIL_NOME = { confirmacao: 'E-mail do agendamento', serie: 'E-mail das sessões agendadas', lembrete48: 'Primeiro lembrete', lembrete: 'Segundo lembrete', lembrete_dia: 'Lembrete do dia',
   cancelamento: 'E-mail do cancelamento', remarcacao: 'E-mail do reagendamento', pedido_aprovado: 'E-mail do pedido aprovado', pedido_recusado: 'E-mail do pedido recusado' };
 var AGE_EMAIL_MOTIVO = { sem_email: 'paciente sem e-mail', sem_conexao: 'conta de e-mail não conectada', cota: 'limite de e-mails do dia', inativo: 'paciente inativo', falha: 'falha no envio' };
 function _ageQuandoCurto_(dataHora) { var t = String(dataHora || '').trim().split(' '); return t[0] ? _ageDiaMes_(t[0]) + (t[1] ? ' às ' + _lemHora_(t[1]) : '') : ''; }
@@ -8733,8 +8757,9 @@ function profLerHistoricoSessao(s, id) {
     : (x.reposicao_de ? 'Sessão de reposição criada.' : (x.origem === 'pedido' || x.origem === 'paciente' ? 'Sessão criada a partir do pedido do paciente.' : 'Sessão criada por você.')));
   var marca = function (v) { return _lemDia_(String(v || '').slice(0, 10)) !== null ? String(v) : ''; };
   if (!tem.confirmou) por(marca(x.confirmada_em), 'O paciente confirmou a presença.');
-  if (!tem['email:lembrete48']) por(marca(x.lembrete48_em), 'Lembrete de 48 horas enviado, sozinho.');
-  if (!tem['email:lembrete']) por(marca(x.ultimo_aviso_em), 'Lembrete de 24 horas enviado, sozinho.');
+  if (!tem['email:lembrete48']) por(marca(x.lembrete48_em), 'Primeiro lembrete enviado, sozinho.');
+  if (!tem['email:lembrete']) por(marca(x.ultimo_aviso_em), 'Segundo lembrete enviado, sozinho.');
+  if (!tem['email:lembrete_dia']) por(marca(x.lembrete_dia_em), 'Lembrete do dia enviado, sozinho.');
   if (!tem.cancelada && !tem.apagada && x.estado === 'cancelada' && x.cancelada_por !== 'engano' && x.cancelada_por !== 'edicao_serie')
     por(marca(x.cancelada_em), 'Sessão cancelada ' + (x.cancelada_por === 'paciente' ? 'pelo paciente' : 'por você') + (x.cobrada === 'Sim' ? ', cobrada.' : ', não cobrada.'));
   // pedidos do paciente sobre esta sessao e a resposta
@@ -9126,16 +9151,18 @@ function enviarAvisosSessao_(quando) {
       if (!sessoes.length) return;
       r.profissionais++;
       r.sessoes += sessoes.length;
-      // 14.4: dois lembretes, cada um com a sua caixa e a sua marca
+      // 14.4: cada lembrete com a sua caixa e a sua marca (14.33: sao tres)
       var devidas = [], msgs = _msgLer_(controle);
       sessoes.forEach(function (x) {
         if (x.estado !== 'agendada' && x.estado !== '') return;
-        var m = _ageMinutosAte_(x.data, x.hora_inicio, agora), caixas = _ageAvisosLista_(x.avisos);
+        var m = _ageMinutosAte_(x.data, x.hora_inicio, agora), caixas = _ageAvisosDaSessao_(x.avisos);
         if (m === null || m <= 0) return;
         // 14.30: cada lembrete sai na antecedencia que o profissional escolheu (padrao 48 h e 36 h), nunca de madrugada, e so se estiver ligado
-        var e1 = _msgEnvia_(x.data, x.hora_inicio, msgs.lembrete48.horas), e2 = _msgEnvia_(x.data, x.hora_inicio, msgs.lembrete.horas);
+        var e1 = _msgEnvia_(x.data, x.hora_inicio, msgs.lembrete48.horas), e2 = _msgEnvia_(x.data, x.hora_inicio, msgs.lembrete.horas), e3 = _msgEnvia_(x.data, x.hora_inicio, msgs.lembrete_dia.horas);
+        var caixaDia = caixas.indexOf('lembrete_dia') !== -1; // 14.33: `_ageAvisosDaSessao_` ja da o lembrete do dia a sessao antiga que tem o segundo lembrete
         if (msgs.lembrete48.ligado && e1 && agora.carimbo >= e1 && (e1 >= e2 || agora.carimbo < e2) && !x.lembrete48_em && caixas.indexOf('lembrete48') !== -1) devidas.push({ x: x, tipo: 'lembrete48', coluna: 'lembrete48_em' });
-        if (msgs.lembrete.ligado && e2 && agora.carimbo >= e2 && !x.ultimo_aviso_em && caixas.indexOf('lembrete') !== -1) devidas.push({ x: x, tipo: 'lembrete', coluna: 'ultimo_aviso_em' });
+        if (msgs.lembrete.ligado && e2 && agora.carimbo >= e2 && (e2 >= e3 || agora.carimbo < e3) && !x.ultimo_aviso_em && caixas.indexOf('lembrete') !== -1) devidas.push({ x: x, tipo: 'lembrete', coluna: 'ultimo_aviso_em' });
+        if (msgs.lembrete_dia.ligado && e3 && agora.carimbo >= e3 && !x.lembrete_dia_em && caixaDia) devidas.push({ x: x, tipo: 'lembrete_dia', coluna: 'lembrete_dia_em' });
       });
       if (!devidas.length) return;
       var cfg = _ageConfig_(controle);
