@@ -7515,14 +7515,14 @@ function _ageLinkAlvo_(token, acao) {
   if (!x || _ageSemRegistro_(x)) return vencido;
   var alvo = _agePaciente_(x.sigla);
   if (!alvo.ok || String(alvo.profissionalId) !== String(t.profId)) return vencido;
+  if (!_estaAtivo_(alvo.paciente.ativo)) return vencido; // paciente desativado nao age pelo link (com cracha, o portao ja barra)
   return { ok: true, alvo: alvo, ctx: ctx, x: x, agora: agora, profId: t.profId };
 }
-/** O que a pagina do link pode mostrar da sessao: dia, hora, modalidade, onde e o prazo. Nenhum nome, e-mail ou telefone. */
+/** O que a pagina do link pode mostrar da sessao: dia, hora, modalidade e o prazo — so o que a tela usa. Nenhum nome, e-mail, telefone ou endereco. */
 function _ageLinkSessao_(a) {
-  var x = a.x, cfg = a.ctx.cfg, online = x.modalidade === 'online', horas = cfg.prazo_cancelar_horas;
-  var noPrazo = _ageNoPrazo_(x.data, x.hora_inicio, a.agora, horas), ender = online ? '' : _ageEndereco_(cfg, x.data);
-  return { id: x.id, data: x.data, hora: _lemHora_(x.hora_inicio), modalidade: online ? 'online' : 'presencial', estado: 'agendada', futura: true,
-    no_prazo: noPrazo, cobra_fora: !noPrazo && !x.reposicao_de && cfg.cobrar_cancel_fora === 'Sim', endereco: ender, mapa: _ageMapa_(ender) };
+  var x = a.x, cfg = a.ctx.cfg, noPrazo = _ageNoPrazo_(x.data, x.hora_inicio, a.agora, cfg.prazo_cancelar_horas);
+  return { id: x.id, data: x.data, hora: _lemHora_(x.hora_inicio), modalidade: x.modalidade === 'online' ? 'online' : 'presencial',
+    no_prazo: noPrazo, cobra_fora: !noPrazo && !x.reposicao_de && cfg.cobrar_cancel_fora === 'Sim' };
 }
 /**
  * Acao PUBLICA (14.34): o botao "Cancelar" do e-mail, em dois toques. Sem `confirmar`, so MOSTRA a sessao e o que acontece

@@ -186,8 +186,8 @@ tenta('B', () => {
   irPara(2026, 11, 25, 14, 0);
   const t = tok(eA, 'cancelar');
   let r = link('cancelarSessaoPorLink', { t: t });
-  ok('B1 o primeiro toque só mostra: dia, hora, modalidade, onde e o prazo', r.ok === true && r.passo === 'ver' && r.sessao.data === '2026-12-10' && r.sessao.hora === '10:00' && r.sessao.modalidade === 'presencial' &&
-    r.sessao.no_prazo === true && r.sessao.cobra_fora === false && r.antecedencia_horas === 24 && /Rua de Exemplo/.test(r.sessao.endereco), r);
+  ok('B1 o primeiro toque só mostra: dia, hora, modalidade e o prazo — nem o endereço vai', r.ok === true && r.passo === 'ver' && r.sessao.data === '2026-12-10' && r.sessao.hora === '10:00' && r.sessao.modalidade === 'presencial' &&
+    r.sessao.no_prazo === true && r.sessao.cobra_fora === false && r.antecedencia_horas === 24 && Object.keys(r.sessao).sort().join(',') === 'cobra_fora,data,hora,id,modalidade,no_prazo' && !/Rua de Exemplo/.test(JSON.stringify(r)), r);
   ok('B2 nada foi gravado no primeiro toque', estadoDe(sA).estado === 'agendada' && estadoDe(sA).cancelada_em === '');
   ok('B3 a resposta não traz nome, e-mail nem sigla', semDado(r), r);
   h.EMAILS.length = 0;
@@ -312,7 +312,16 @@ tenta('D', () => {
   ultimo = link('reagendarSessaoPorLink', { t: tr });
   ok('D12 na seguinte, "muitas tentativas" — e nada é gravado', ultimo.ok === false && ultimo.codigo === 'muitas' && estadoDe(sD).estado === 'agendada', ultimo);
   CACHE.clear();
-  // profissional desativado
+  // paciente desativado: o link deixa de valer, para ver e para gravar
+  const linP2 = h.linhaDe(h.abaPac, 'sigla', P2), colAtivo = h.cab(h.abaPac).indexOf('ativo') + 1, eraAtivo = h.celula(h.abaPac, linP2, 'ativo');
+  h.abaPac.getRange(linP2, colAtivo).setValue('Nao'); h.memo(); CACHE.clear();
+  r = link('cancelarSessaoPorLink', { t: tc, confirmar: true });
+  const r2 = link('reagendarSessaoPorLink', { t: tr });
+  ok('D14 paciente desativado: os links de cancelar e de reagendar não valem mais', r.ok === false && r.codigo === 'vencido' && r2.ok === false && r2.codigo === 'vencido' && estadoDe(sD).estado === 'agendada', [r, r2]);
+  h.abaPac.getRange(linP2, colAtivo).setValue(eraAtivo); h.memo(); CACHE.clear();
+  r = link('cancelarSessaoPorLink', { t: tc });
+  ok('D15 reativado, o link volta a valer', r.ok === true && r.passo === 'ver', r);
+  // texto qualquer
   r = link('cancelarSessaoPorLink', { t: 'x.y' });
   ok('D13 texto qualquer no lugar do link não derruba o servidor', r.ok === false);
 });

@@ -26245,6 +26245,7 @@ async function sesCarregarLivres_() {
     : await chamarServidor('lerHorariosLivres', SES.vista === 'remarcar' ? { de: de, sessao: SES.alvo } : { de: de }); // 14.29
   if (geracao !== VMC_GERACAO_SESSAO || de !== SES.de || SES.vista === 'lista') return;
   if (SES_LINK && r && (r.codigo === 'vencido' || r.codigo === 'muitas' || r.ja_pedido)) { lnkReceber_(r); return; }
+  if (SES_LINK && (!r || !r.ok)) { SES.erro = 'Não foi possível ler os horários agora. Tente de novo.'; SES.livres = []; sesRender_(); return; }
   if (!r || !r.ok) { SES.erro = (r && r.erro) || 'Não foi possível ler os horários agora.'; SES.livres = []; }
   else { SES.livres = r.livres || []; SES.de = r.de; SES.agendaAte = r.agenda_ate || ''; SES.sugeridos = r.sugeridos || []; SES.janelaDias = r.janela_dias || 0; } // 14.20; 14.29: as sugestões
   sesRender_();
@@ -26784,7 +26785,8 @@ function lnkReceber_(r) {
   if (!SES_LINK) return;
   if (!r || !r.ok) {
     if (r && r.codigo === 'muitas') lnkFim_('Aguarde um pouco', r.erro);
-    else lnkFim_('Link inválido', 'Este link não vale mais. Entre no COGNIATIVO para ver suas sessões.');
+    else if (r && r.codigo === 'vencido') lnkFim_('Link inválido', 'Este link não vale mais. Entre no COGNIATIVO para ver suas sessões.');
+    else lnkTentar_(); // falha passageira (rede, servidor ocupado): o link continua valendo
     return;
   }
   if (r.ja_cancelada) { lnkFim_('Sessão cancelada', 'A sessão de ' + lnkQuando_(r) + ' já está cancelada.'); return; }
@@ -26799,6 +26801,14 @@ function lnkReceber_(r) {
     SES.idEnvio = vmcNovoIdEnvio_();
   }
   sesRender_();
+}
+/* Falha passageira ao abrir o link: nada foi alterado; a página oferece abrir de novo. */
+function lnkTentar_() {
+  var el = document.getElementById('lnkConteudo'), eu = SES_LINK;
+  if (SES.dados) { SES.erro = 'Não foi possível ler agora. Tente de novo.'; if (SES.livres === null) SES.livres = []; sesRender_(); return; }
+  el.innerHTML = '<p class="age-msg age-msg-erro" id="lnkErro" role="alert">Não foi possível abrir agora. Nada foi alterado.</p>' +
+    '<div class="ses-acoes"><button type="button" class="p5-btn p5-btn-primary" id="lnkBtnDeNovo">Tentar de novo</button></div>';
+  document.getElementById('lnkBtnDeNovo').onclick = function () { lnkAbrir_(eu.tipo, eu.t); };
 }
 /* O botão secundário das duas telas, pelo link, não volta para uma lista: ele mantém a sessão como está. */
 function lnkAjustar_() {
@@ -26816,9 +26826,11 @@ async function lnkEnviar_(acao, dados) {
     : await chamarServidor('reagendarSessaoPorLink', { t: SES_LINK.t, dados: (dados && dados.dados) || {} });
   SES.ocupado = false;
   if (!SES_LINK) return;
-  if (r && !r.ok && r.codigo !== 'vencido' && r.codigo !== 'muitas') { // a tela continua aberta: o horário acabou de ser ocupado, ou a rede falhou
-    SES.erro = r.erro || 'Não foi possível salvar agora.';
-    if (r.codigo === 'ocupado') { SES.livres = null; SES.escolhido = null; sesRender_(); sesCarregarLivres_(); } else sesRender_();
+  if (!r || (!r.ok && r.codigo !== 'vencido' && r.codigo !== 'muitas')) { // a tela continua aberta: o horário acabou de ser ocupado, ou a rede falhou
+    SES.erro = (r && r.erro) || 'Não foi possível salvar agora.';
+    // só o pedido de reagendar relê os horários, e só quando o servidor disse que o horário escolhido foi ocupado (o "ocupado" da trava tem outra frase)
+    if (SES_LINK.tipo === 'reagendar' && r && r.codigo === 'ocupado' && dados && dados.dados && dados.dados.data && !dados.dados.preferido) { SES.livres = null; SES.escolhido = null; sesRender_(); sesCarregarLivres_(); }
+    else sesRender_();
     return;
   }
   lnkReceber_(r);
