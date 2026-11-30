@@ -200,8 +200,8 @@ tenta('C', () => {
 console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
-  ok('T1 VERSAO_PACOTE = 14.31', S('VERSAO_PACOTE') === '14.31');
-  ok('T2 nenhuma ação nova: 103 no doPost', (src.match(/\n      case '/g) || []).length === 103);
+  ok('T1 VERSAO_PACOTE = 14.38', S('VERSAO_PACOTE') === '14.38');
+  ok('T2 104 ações no doPost (a nova, profSalvarLocal, é do 14.38)', (src.match(/\n      case '/g) || []).length === 104);
   ok('T3 o espelho dos lembretes roda na resposta das gravações da Agenda e no gatilho', (src.match(/_calSincLembretes_\(/g) || []).length === 3);
   ok('T4 o evento do lembrete nunca leva convidado', !/attendees/.test(src.slice(src.indexOf('function _calLembreteEvento_'), src.indexOf('function _calSincLembretes_'))));
   ok('T5 as colunas do espelho não vão para a tela', !/gcal_/.test(src.slice(src.indexOf('function _lemAgSaida_'), src.indexOf('function _lemAgEntre_'))));
