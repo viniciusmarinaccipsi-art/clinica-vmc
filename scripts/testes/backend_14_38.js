@@ -184,8 +184,8 @@ tenta('D', () => {
 console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
-  ok('T1 VERSAO_PACOTE é 14.38 ou 14.39 (o número de hoje é conferido em backend_16_11.js)', ['14.38', '14.39'].indexOf(S('VERSAO_PACOTE')) !== -1);
-  ok('T2 uma ação nova (104), com crachá, na trava e fora das públicas', (src.match(/\n      case '/g) || []).length === 104 && S('ACOES_COM_TRAVA').indexOf('profSalvarLocal') !== -1 && S('ACOES_PUBLICAS').indexOf('profSalvarLocal') === -1);
+  ok('T1 VERSAO_PACOTE do 14.38 ou de um pacote publicado depois (o número de hoje é conferido em backend_16_11.js)', /^14\.\d+/.test(S('VERSAO_PACOTE')));
+  ok('T2 uma ação nova (profSalvarLocal; 106 no doPost desde o 14.34), com crachá, na trava e fora das públicas', (src.match(/\n      case '/g) || []).length === 106 && S('ACOES_COM_TRAVA').indexOf('profSalvarLocal') !== -1 && S('ACOES_PUBLICAS').indexOf('profSalvarLocal') === -1);
   ok('T3 crachá de paciente não salva local; sem crachá, recusado', pac(P1, 'profSalvarLocal', { dados: { id: uuid(), nome: 'X', tipo: 'presencial', cor: 'azul' } }).ok === false && h.post({ acao: 'profSalvarLocal', dados: { id: uuid(), nome: 'X', tipo: 'presencial', cor: 'azul' } }).ok === false);
   ok('T4 colunas da aba Locais e a coluna nova no fim de Sessoes', S('COLUNAS_LOCAIS').join() === 'id,nome,tipo,endereco,cor,valor,duracao_min,desde,ativo,criado_em,atualizado_em' && S('COLUNAS_SESSOES').slice(-1)[0] === 'local' && S('LOCAIS_CORES').length === 12 && S('LOCAIS_CORES').indexOf('vermelho') === -1 && S('LOCAIS_CORES').indexOf('amarelo') === -1);
   ok('T5 o paciente não recebe a lista de locais nem valor de local', (function () { const m = pac(P1, 'lerMinhasSessoes', {}); return JSON.stringify(m).indexOf('"locais"') === -1 && JSON.stringify(m).indexOf('320,00') === -1; })());

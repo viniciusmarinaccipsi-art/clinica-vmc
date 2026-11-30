@@ -164,7 +164,7 @@ tenta('R', () => {
   ok('R3 a 48 h e 5 min ainda não sai', g.enviados === 0 && h.EMAILS.length === 0, g);
   g = gatilho(quando(2026, 12, 13, 10, 5));
   const e48 = h.EMAILS[0] || {};
-  ok('R4 a menos de 48 h sai o primeiro lembrete: título, texto, botão "Confirmar presença" com o link e a linha sob o botão', g.enviados === 1 && h.EMAILS.length === 1 && e48.to === 'p1@exemplo.test' && e48.subject === 'Lembrete de sessão — COGNIATIVO' && html(e48).indexOf('Sua sessão é em dois dias') !== -1 && e48.body.indexOf('Lembrete da sua sessão com') !== -1 && e48.body.indexOf('terça, 15/12/2026, às 10:00 (On-line)') !== -1 && html(e48).indexOf('Confirmar presença') !== -1 && e48.body.indexOf('?confirmar=') !== -1 && e48.body.indexOf('Para reagendar ou cancelar, entre no COGNIATIVO.') !== -1 && cel('Sessoes', longe, 'lembrete48_em') === '2026-12-13 10:05', [g, e48.subject, (e48.body || '').slice(0, 400)]);
+  ok('R4 a menos de 48 h sai o primeiro lembrete: título, texto, botão "Confirmar presença" com o link e a linha sob o botão', g.enviados === 1 && h.EMAILS.length === 1 && e48.to === 'p1@exemplo.test' && e48.subject === 'Lembrete de sessão — COGNIATIVO' && html(e48).indexOf('Sua sessão é em dois dias') !== -1 && e48.body.indexOf('Lembrete da sua sessão com') !== -1 && e48.body.indexOf('terça, 15/12/2026, às 10:00 (On-line)') !== -1 && html(e48).indexOf('Confirmar presença') !== -1 && e48.body.indexOf('?confirmar=') !== -1 && e48.body.indexOf('O prazo para reagendar ou cancelar vai até') !== -1 && html(e48).indexOf('?reagendar=') !== -1 && html(e48).indexOf('?cancelar=') !== -1 && cel('Sessoes', longe, 'lembrete48_em') === '2026-12-13 10:05', [g, e48.subject, (e48.body || '').slice(0, 400)]);
   ok('R5 o link do e-mail é o da própria sessão', (() => { const m = /\?confirmar=([A-Za-z0-9_.-]+)/.exec(e48.body); return !!m && m[1] === tokenDe(lida(longe).link_confirmar); })());
   g = gatilho(quando(2026, 12, 13, 12, 0));
   ok('R6 segunda rodada não repete o de 48 h; a sessão sem a caixa não recebe', g.enviados === 0 && h.EMAILS.length === 1, g);
@@ -250,7 +250,7 @@ tenta('M', () => {
 /* ---------------------------------------------------------------- T */
 console.log('T. Listas, crachá e versão');
 tenta('T', () => {
-  ok('T1 da agenda, só a confirmação por link e a volta do Google (14.8.1, protegida pelo state assinado) são públicas; as três ações novas estão na trava', S('ACOES_PUBLICAS').join(',') === 'ping,autenticar,pedirRedefinicao,definirSenha,confirmarSessaoPorLink,concluirConexaoAgenda' && ['confirmarSessaoPorLink', 'profMarcarEventosVistos', 'profAvisarSessao'].every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1));
+  ok('T1 da agenda, só a confirmação por link e a volta do Google (14.8.1, protegida pelo state assinado) são públicas; as três ações novas estão na trava', S('ACOES_PUBLICAS').join(',') === 'ping,autenticar,pedirRedefinicao,definirSenha,confirmarSessaoPorLink,cancelarSessaoPorLink,reagendarSessaoPorLink,concluirConexaoAgenda' && ['confirmarSessaoPorLink', 'profMarcarEventosVistos', 'profAvisarSessao'].every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1));
   h.TRAVA.ocupada = true;
   const r = pub({ t: tokenDe(linkL) });
   h.TRAVA.ocupada = false;

@@ -206,12 +206,13 @@ console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 VERSAO_PACOTE = 14.39', S('VERSAO_PACOTE') === '14.39');
-  ok('T2 nenhuma ação nova (104) e nenhuma aba nova; a coluna do pedido fica no fim', (src.match(/\n      case '/g) || []).length === 104 && S('COLUNAS_PEDIDOS_AGENDA').slice(-1)[0] === 'local' && h.cab(aba('Pedidos_Agenda')).indexOf('local') !== -1 && h.cab(aba('Grade_Horarios')).join() === 'dia_semana,hora_inicio,hora_fim,modalidade,ativo,locais');
+  ok('T2 nenhuma ação nova (106 desde o 14.34) e nenhuma aba nova; a coluna do pedido fica no fim', (src.match(/\n      case '/g) || []).length === 106 && S('COLUNAS_PEDIDOS_AGENDA').slice(-1)[0] === 'local' && h.cab(aba('Pedidos_Agenda')).indexOf('local') !== -1 && h.cab(aba('Grade_Horarios')).join() === 'dia_semana,hora_inicio,hora_fim,modalidade,ativo,locais');
   const jl = S('_ageJanelaLocais_'), ls = [{ id: 'a', tipo: 'online', ativo: true, desde: '' }, { id: 'b', tipo: 'presencial', ativo: true, desde: '' }, { id: 'c', tipo: 'presencial', ativo: true, desde: '2026-12-01' }, { id: 'd', tipo: 'presencial', ativo: false, desde: '' }];
   ok('T3 a regra dos locais do período é pura: marcados que valem na data; sem marcar, o padrão da modalidade naquela data', jl({ locais: ls }, { locais: ['b', 'c', 'd'] }, '2026-11-30').map(l => l.id).join() === 'b' && jl({ locais: ls }, { locais: ['b', 'c', 'd'] }, '2026-12-01').map(l => l.id).join() === 'b,c' && jl({ locais: ls }, { modalidade: 'ambas', locais: [] }, '2026-12-05').map(l => l.id).join() === 'c,a' && jl({ locais: ls }, { modalidade: 'online', locais: [] }, '2026-12-05').map(l => l.id).join() === 'a');
   const tudo = JSON.stringify(livres(P1, '2026-11-26')) + JSON.stringify(pac(P1, 'lerMinhasSessoes', {}));
   ok('T4 o paciente não recebe valor de local nem a cor', tudo.indexOf('320,00') === -1 && tudo.indexOf('"cor"') === -1);
   ok('T5 crachá de paciente não lê nem salva a Grade', pac(P1, 'profLerGrade', {}).ok === false && pac(P1, 'profSalvarGrade', { config: {}, grade: [] }).ok === false);
+  ok('T5b o link público de reagendar (14.34) não devolve a lista de locais', /semLocais\(l\.livres\), sugeridos: semLocais\(l\.sugeridos\)/.test(src));
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
   ok('T6 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));
 });
