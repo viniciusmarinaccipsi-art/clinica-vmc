@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.38';
+var VERSAO_PACOTE = '14.39';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -5643,6 +5643,7 @@ function lerGradeAtendimento(s) {
 
   // 3. Grade
   var grade = [];
+  var cfgLocais = { locais: _locaisLer_(controle, config) }, hojeGrade = _lemAgora_().data; // 14.39
   var abaGrade = controle.getSheetByName(GRADE_ABA_HORARIOS);
   if (abaGrade) {
     var vals = abaGrade.getDataRange().getDisplayValues();
@@ -5653,21 +5654,25 @@ function lerGradeAtendimento(s) {
       var iFim = cab.indexOf('hora_fim');
       var iMod = cab.indexOf('modalidade');
       var iAtv = cab.indexOf('ativo');
+      var iLoc = cab.indexOf('locais'); // 14.39
       for (var r = 1; r < vals.length; r++) {
         var linha = vals[r];
         if (String(linha[iDia] || '').trim() === '') continue;
+        var idsL = _gradeLocaisIds_(iLoc >= 0 ? linha[iLoc] : '');
         grade.push({
           dia_semana: Number(linha[iDia]),
           hora_inicio: String(linha[iIni] || '').trim(),
           hora_fim: String(linha[iFim] || '').trim(),
           modalidade: String(linha[iMod] || '').trim(),
-          ativo: String(linha[iAtv] || 'sim').trim()
+          ativo: String(linha[iAtv] || 'sim').trim(),
+          locais: idsL, // 14.39: os locais marcados no periodo ([] = Grade de antes: vale o padrao da modalidade em cada data)
+          locais_hoje: _ageJanelaLocais_(cfgLocais, { modalidade: String(linha[iMod] || '').trim(), locais: idsL }, hojeGrade).map(function (l) { return l.id; })
         });
       }
     }
   }
 
-  return { ok: true, config: config, grade: grade, // 14.8: a conta conectada vem na leitura da Agenda (agenda_externa)
+  return { ok: true, config: config, grade: grade, locais: cfgLocais.locais, // 14.39: os locais para o campo "Onde" · 14.8: a conta conectada vem na leitura da Agenda (agenda_externa)
     emails_prof_disponivel: _stpDisponivel_(profissionalId) }; // 20.2
 }
 
@@ -5699,6 +5704,7 @@ function salvarGradeAtendimento(s, config, grade) {
   grade = grade || [];
   var reHora = /^([01]\d|2[0-3]):[0-5]\d$/;
   var modsValidas = { presencial: true, online: true, ambas: true };
+  var locaisGrade = _ageConfig_(controle).locais || []; // 14.39
   for (var i = 0; i < grade.length; i++) {
     var j = grade[i] || {};
     var dia = Number(j.dia_semana);
@@ -5710,6 +5716,19 @@ function salvarGradeAtendimento(s, config, grade) {
     }
     if (String(j.hora_fim) <= String(j.hora_inicio)) {
       return { ok: false, erro: 'Linha ' + (i + 1) + ': hora final deve ser maior que a inicial.' };
+    }
+    // 14.39: com locais marcados, a modalidade do periodo vem deles (so on-line, so presencial ou os dois)
+    if (Array.isArray(j.locais) && j.locais.length) {
+      var tiposJ = {}, idsJ = [];
+      for (var q = 0; q < j.locais.length; q++) {
+        var locJ = locaisGrade.filter(function (l) { return l.id === String(j.locais[q]); })[0];
+        if (!locJ || !locJ.ativo) return { ok: false, codigo: 'sem_local', erro: 'Linha ' + (i + 1) + ': local invalido.' };
+        if (idsJ.indexOf(locJ.id) === -1) { idsJ.push(locJ.id); tiposJ[locJ.tipo] = true; }
+      }
+      j.locais = idsJ;
+      j.modalidade = tiposJ.online && tiposJ.presencial ? 'ambas' : (tiposJ.online ? 'online' : 'presencial');
+    } else {
+      j.locais = [];
     }
     if (!modsValidas[String(j.modalidade)]) {
       return { ok: false, erro: 'Linha ' + (i + 1) + ': modalidade invalida.' };
@@ -5762,10 +5781,12 @@ function salvarGradeAtendimento(s, config, grade) {
 
   // 4. Gravar Grade_Horarios (substitui linhas de dados pelo estado atual)
   var abaGrade = _gradeObterOuCriarAba_(controle, GRADE_ABA_HORARIOS,
-    ['dia_semana', 'hora_inicio', 'hora_fim', 'modalidade', 'ativo']);
+    ['dia_semana', 'hora_inicio', 'hora_fim', 'modalidade', 'ativo', 'locais']);
+  // 14.39: a coluna `locais` (a sexta) nasce nas abas antigas no primeiro Salvar
+  if (String(abaGrade.getRange(1, 1, 1, 6).getDisplayValues()[0][5] || '').trim() !== 'locais') { abaGrade.getRange(1, 6).setNumberFormat('@'); abaGrade.getRange(1, 6).setValue('locais'); }
   var ultimaLinha = abaGrade.getLastRow();
   if (ultimaLinha > 1) {
-    abaGrade.getRange(2, 1, ultimaLinha - 1, 5).clearContent();
+    abaGrade.getRange(2, 1, ultimaLinha - 1, 6).clearContent();
   }
   if (grade.length > 0) {
     var linhas = grade.map(function (g) {
@@ -5774,10 +5795,11 @@ function salvarGradeAtendimento(s, config, grade) {
         String(g.hora_inicio),
         String(g.hora_fim),
         String(g.modalidade),
-        _celulaSegura_(String(g.ativo || 'sim')) // 18.2: unico campo da grade sem validacao de formato
+        _celulaSegura_(String(g.ativo || 'sim')), // 18.2: unico campo da grade sem validacao de formato
+        (g.locais || []).join(' ') // 14.39: ids ja conferidos contra a lista de locais
       ];
     });
-    var destino = abaGrade.getRange(2, 1, linhas.length, 5);
+    var destino = abaGrade.getRange(2, 1, linhas.length, 6);
     destino.setNumberFormat('@'); // garante texto puro mesmo em abas antigas
     destino.setValues(linhas);
   }
@@ -7077,7 +7099,8 @@ var COLUNAS_SERIES = ['id', 'sigla', 'cada', 'unidade', 'dias_semana', 'modo_mes
 var COLUNAS_BLOQUEIOS = ['id', 'data_inicio', 'hora_inicio', 'data_fim', 'hora_fim', 'dia_todo', 'nome'];
 var COLUNAS_PEDIDOS_AGENDA = ['id', 'sigla', 'tipo', 'sessao_id', 'data', 'hora', 'estado', 'criado_em', 'decidido_em',
   'sugestao',  // 14.5: "horario ideal" escrito pelo paciente quando nenhum horario livre serve (data e hora ficam vazias)
-  'modalidade']; // 14.7: modalidade que o paciente escolheu no pedido de agendamento
+  'modalidade', // 14.7: modalidade que o paciente escolheu no pedido de agendamento
+  'local'];     // 14.39: id do local que o paciente escolheu (vazio = o padrao da modalidade naquela data)
 var AGENDA_SERIE_MAX = 60;        // sessoes por repeticao
 var AGENDA_SERIE_DIAS = 366;      // 12 meses a partir da primeira data
 var AGENDA_LEITURA_DIAS = 100;    // periodo maximo de uma leitura da agenda
@@ -7565,15 +7588,39 @@ function _ageJanelas_(controle) {
   if (!aba) return [];
   var v = aba.getDataRange().getDisplayValues();
   if (v.length < 2) return [];
-  var cab = v[0], iD = cab.indexOf('dia_semana'), iI = cab.indexOf('hora_inicio'), iF = cab.indexOf('hora_fim'), iM = cab.indexOf('modalidade'), iA = cab.indexOf('ativo');
+  var cab = v[0], iD = cab.indexOf('dia_semana'), iI = cab.indexOf('hora_inicio'), iF = cab.indexOf('hora_fim'), iM = cab.indexOf('modalidade'), iA = cab.indexOf('ativo'), iL = cab.indexOf('locais');
   var lista = [];
   for (var r = 1; r < v.length; r++) {
     var dia = parseInt(v[r][iD], 10), ini = _ageMin_(v[r][iI]), fim = _ageMin_(v[r][iF]);
     if (!(dia >= 1 && dia <= 7) || ini === null || fim === null || fim <= ini) continue;
     if (iA >= 0 && String(v[r][iA] || 'sim').trim().toLowerCase() === 'nao') continue;
-    lista.push({ dia_semana: dia, ini: ini, fim: fim, modalidade: String(v[r][iM] || '').trim() });
+    lista.push({ dia_semana: dia, ini: ini, fim: fim, modalidade: String(v[r][iM] || '').trim(), locais: _gradeLocaisIds_(iL >= 0 ? v[r][iL] : '') }); // 14.39
   }
   return lista;
+}
+/** 14.39: a celula `locais` da Grade (ids separados por espaco) como lista. */
+function _gradeLocaisIds_(celula) {
+  return String(celula === undefined || celula === null ? '' : celula).replace(/^'/, '').split(/[\s,]+/).filter(function (x) { return !!x; });
+}
+/** 14.39: o local vale naquela data? (ativo e, se tem "a partir de", a data ja chegou). Pura. */
+function _ageLocalValeEm_(l, dataIso) {
+  return !!l && l.ativo && (!l.desde || !dataIso || l.desde <= dataIso);
+}
+/**
+ * 14.39: os locais que um periodo da Grade oferece numa data. Com locais marcados no periodo: os marcados que valem na data
+ * (nenhum = o periodo nao oferece horario nesse dia). Sem locais marcados (Grade de antes do 14.39): o local padrao de cada
+ * modalidade naquela data — o mesmo comportamento de antes. Pura.
+ */
+function _ageJanelaLocais_(cfg, j, dataIso) {
+  var ls = (cfg && cfg.locais) || [], ids = (j && j.locais) || [];
+  if (ids.length) return ls.filter(function (l) { return ids.indexOf(l.id) !== -1 && _ageLocalValeEm_(l, dataIso); });
+  var mods = j.modalidade === 'ambas' ? ['presencial', 'online'] : [j.modalidade === 'online' ? 'online' : 'presencial'], saida = [];
+  mods.forEach(function (m) { var l = _ageLocalDe_(cfg, { modalidade: m, data: dataIso }); if (l) saida.push(l); });
+  return saida;
+}
+/** 14.39: o local como o paciente o ve (nome, tipo e endereco; nada de valor). */
+function _ageLocalPaciente_(l) {
+  return { id: l.id, nome: l.nome, tipo: l.tipo, endereco: l.tipo === 'online' ? '' : String(l.endereco || '') };
 }
 
 /** O horario cabe inteiro numa janela aberta da Grade? */
@@ -7720,7 +7767,8 @@ function _ageReagendadaDe_(ctx, x) {
 function _ageReagendar_(ctx, agora, x, data, hora, extra) {
   var novoId = ('rg-' + x.id).slice(0, 60), semCobranca = x.cobrada === 'Sim' || !!x.reposicao_de;
   var nova = { id: novoId, sigla: x.sigla, data: data, hora_inicio: hora, duracao_min: String(_ageDur_(x.duracao_min, ctx.cfg.duracao_slot_min)),
-    modalidade: x.modalidade, local: x.local || '', valor: x.valor, notas: x.notas || '', estado: 'agendada', cobrada: semCobranca ? 'Nao' : '',
+    modalidade: (extra && extra.local) ? extra.local.tipo : x.modalidade, local: (extra && extra.local) ? extra.local.id : (x.local || ''), // 14.39: o local escolhido no pedido
+    valor: x.valor, notas: x.notas || '', estado: 'agendada', cobrada: semCobranca ? 'Nao' : '',
     reposicao_de: x.reposicao_de || (x.cobrada === 'Sim' ? x.id : ''), origem: extra.origem, avisos: x.avisos,
     criado_em: agora.carimbo, criado_por: extra.criado_por, atualizado_em: agora.carimbo };
   _ageNovaSessao_(ctx, agora, nova);
@@ -7796,7 +7844,8 @@ function _agePedidosPendentes_(ctx, pacs) {
     var pac = pacs[_siglaChave_(p.sigla)] || { nome: p.sigla };
     return { id: p.id, sigla: p.sigla, nome: pac.nome, tipo: p.tipo, sessao_id: p.sessao_id, sessao_data: x.data || '',
       sessao_hora: _lemHora_(x.hora_inicio), data: p.data, hora: _lemHora_(p.hora), criado_em: p.criado_em, sugestao: p.sugestao || '', // 14.5
-      modalidade: p.tipo === 'agendar' ? (p.modalidade === 'online' ? 'online' : 'presencial') : '' }; // 14.7
+      modalidade: p.tipo === 'agendar' ? (p.modalidade === 'online' ? 'online' : 'presencial') : '', // 14.7
+      local: p.local || '', local_nome: (function (l) { return l ? l.nome : ''; })(((ctx.cfg && ctx.cfg.locais) || []).filter(function (y) { return y.id === p.local; })[0]) }; // 14.39
   });
 }
 
@@ -8557,6 +8606,13 @@ function profApagarLembreteAgenda(s, id, periodo) {
 }
 
 /** Aprova (a sessao nasce, muda ou a reposicao nasce) ou recusa um pedido do paciente. `quando` { data, hora }: aprovar em outro horario. */
+/** 14.39: o local gravado num pedido, se ainda existe e vale na data (senao null). Pura. */
+function _agePedidoLocal_(cfg, localId, dataIso) {
+  var id = String(localId === undefined || localId === null ? '' : localId).trim();
+  if (!id) return null;
+  var l = ((cfg && cfg.locais) || []).filter(function (y) { return y.id === id; })[0];
+  return _ageLocalValeEm_(l, dataIso) ? l : null;
+}
 function profDecidirPedido(s, id, aprovar, periodo, quando) {
   var alvo = _ageProf_(s);
   if (!alvo.ok) return alvo;
@@ -8586,14 +8642,23 @@ function profDecidirPedido(s, id, aprovar, periodo, quando) {
     var durA = ctx.cfg.duracao_slot_min;
     if (_ageOcupado_(ctx, dataPed, hora, durA, null)) return { ok: false, codigo: 'ocupado', erro: MSG_AGE_PEDIDO_OCUPADO };
     // a modalidade pedida vale se a Grade a oferece naquele horario; senao, a que a Grade oferece
-    var modA = p.modalidade === 'online' ? 'online' : 'presencial', modsA = [], dowA = _ageDow_(_lemDia_(dataPed)), iniA = _ageMin_(hora);
+    var modA = p.modalidade === 'online' ? 'online' : 'presencial', modsA = [], locsA = [], dowA = _ageDow_(_lemDia_(dataPed)), iniA = _ageMin_(hora);
     _ageJanelas_(alvo.controle).forEach(function (j) {
       if (j.dia_semana !== dowA || iniA < j.ini || iniA + durA > j.fim) return;
-      (j.modalidade === 'ambas' ? ['presencial', 'online'] : [j.modalidade === 'online' ? 'online' : 'presencial']).forEach(function (m) { if (modsA.indexOf(m) === -1) modsA.push(m); });
+      var lj = _ageJanelaLocais_(ctx.cfg, j, dataPed); // 14.39
+      lj.forEach(function (l) { if (!locsA.some(function (y) { return y.id === l.id; })) locsA.push(l); });
+      (lj.length ? lj.map(function (l) { return l.tipo; }) : (j.modalidade === 'ambas' ? ['presencial', 'online'] : [j.modalidade === 'online' ? 'online' : 'presencial'])).forEach(function (m) { if (modsA.indexOf(m) === -1) modsA.push(m); });
     });
-    if (modsA.length && modsA.indexOf(modA) === -1) modA = modsA[0];
+    // 14.39: o local do pedido vale se ainda existe e vale na data aprovada (o profissional pode ter escolhido outro horario)
+    var locA = _agePedidoLocal_(ctx.cfg, p.local, dataPed);
+    if (locA && locsA.length && !locsA.some(function (y) { return y.id === locA.id; })) locA = null; // a Grade nao oferece esse local no horario aprovado
+    if (locA) modA = locA.tipo;
+    else if (modsA.length && modsA.indexOf(modA) === -1) modA = modsA[0];
+    if (!locA) locA = locsA.filter(function (l) { return l.tipo === modA; })[0] || null;
+    if (locA && locA.duracao_min && locA.duracao_min <= durA) durA = locA.duracao_min; // a duracao padrao do local, se cabe no horario da Grade
     var idS = 'ag-' + p.id.slice(0, 56);
-    var nova = { id: idS, sigla: p.sigla, data: dataPed, hora_inicio: hora, duracao_min: String(durA), modalidade: modA, valor: pac ? pac.valor : '', notas: '',
+    var nova = { id: idS, sigla: p.sigla, data: dataPed, hora_inicio: hora, duracao_min: String(durA), modalidade: modA, local: locA ? locA.id : '',
+      valor: (pac && String(pac.valor || '') !== '') ? pac.valor : (locA ? locA.valor : ''), notas: '',
       estado: 'agendada', origem: 'pedido', avisos: AGENDA_AVISOS.join(','), criado_em: agora.carimbo, criado_por: String(alvo.nome || ''), atualizado_em: agora.carimbo };
     _ageNovaSessao_(ctx, agora, nova);
     _ageGravar_(ctx.abaP, COLUNAS_PEDIDOS_AGENDA, p.__linha, { estado: 'aprovado', decidido_em: agora.carimbo, sessao_id: idS, data: dataPed, hora: hora });
@@ -8616,20 +8681,21 @@ function profDecidirPedido(s, id, aprovar, periodo, quando) {
   // 14.5.4 (decisao do usuario, 23/11/2026): o paciente SEMPRE confirma depois — mesmo quando foi ele quem pediu o horario.
   // Toda sessao remarcada ou reposta por pedido fica a confirmar e o e-mail "Pedido aprovado" leva o botao "Confirmar presenca".
   var idNova = 'rep-' + p.id.slice(0, 56);
+  var locR = _agePedidoLocal_(ctx.cfg, p.local, dataPed); // 14.39: o local que o paciente escolheu ao pedir (se ainda vale)
   if (p.tipo === 'remarcar') {
     if (legado) {
       var cobLeg = _ageCobrada_('cancel_paciente', true, !!x.reposicao_de, ctx.cfg);
       _ageGravar_(ctx.abaS, COLUNAS_SESSOES, x.__linha, { estado: 'cancelada', cancelada_em: agora.carimbo, cancelada_por: 'paciente', cancel_no_prazo: 'Sim', cobrada: cobLeg, atualizado_em: agora.carimbo });
       x.estado = 'cancelada'; x.cobrada = cobLeg;
     }
-    idNova = _ageReagendar_(ctx, agora, x, dataPed, hora, { origem: 'pedido', criado_por: String(alvo.nome || '') }).id;
+    idNova = _ageReagendar_(ctx, agora, x, dataPed, hora, { origem: 'pedido', criado_por: String(alvo.nome || ''), local: locR }).id;
   } else {
-    _ageNovaSessao_(ctx, agora, { id: 'rep-' + p.id.slice(0, 56), sigla: x.sigla, data: dataPed, hora_inicio: hora, duracao_min: String(dur), modalidade: x.modalidade,
-      valor: x.valor, notas: '', estado: 'agendada', cobrada: 'Nao', reposicao_de: x.id, origem: 'paciente', avisos: x.avisos,
+    _ageNovaSessao_(ctx, agora, { id: 'rep-' + p.id.slice(0, 56), sigla: x.sigla, data: dataPed, hora_inicio: hora, duracao_min: String(dur), modalidade: locR ? locR.tipo : x.modalidade,
+      local: locR ? locR.id : (x.local || ''), valor: x.valor, notas: '', estado: 'agendada', cobrada: 'Nao', reposicao_de: x.id, origem: 'paciente', avisos: x.avisos,
       criado_em: agora.carimbo, criado_por: String(alvo.nome || ''), atualizado_em: agora.carimbo });
   }
   _ageGravar_(ctx.abaP, COLUNAS_PEDIDOS_AGENDA, p.__linha, escolheu ? { estado: 'aprovado', decidido_em: agora.carimbo, data: dataPed, hora: hora } : { estado: 'aprovado', decidido_em: agora.carimbo });
-  var avA = !AGE_EMAIL_AUTOMATICO ? 'clique' : _ageAvisarPaciente_(ctx, alvo.profissionalId, pac, 'pedido_aprovado', { id: idNova, data: dataPed, hora_inicio: hora, modalidade: x.modalidade, avisos: '', duracao_min: String(dur) }, ''); // 14.13
+  var avA = !AGE_EMAIL_AUTOMATICO ? 'clique' : _ageAvisarPaciente_(ctx, alvo.profissionalId, pac, 'pedido_aprovado', { id: idNova, data: dataPed, hora_inicio: hora, modalidade: locR ? locR.tipo : x.modalidade, local: locR ? locR.id : (x.local || ''), avisos: '', duracao_min: String(dur) }, ''); // 14.13
   return _ageResposta_(alvo, { ok: true, aprovado: true, data: dataPed, hora: hora, aviso: avA, pedido: p.id }, periodo, agora);
 }
 
@@ -8852,7 +8918,8 @@ function _ageMinhas_(ctx, alvo, agora) {
     if (p.estado === 'pendente') return true;
     var dec = _lemDia_(String(p.decidido_em || '').slice(0, 10));
     return p.estado === 'recusado' && dec !== null && hojeN - dec <= 7;
-  }).map(function (p) { return { id: p.id, estado: p.estado, data: p.data, hora: _lemHora_(p.hora), modalidade: p.modalidade === 'online' ? 'online' : 'presencial' }; })
+  }).map(function (p) { return { id: p.id, estado: p.estado, data: p.data, hora: _lemHora_(p.hora), modalidade: p.modalidade === 'online' ? 'online' : 'presencial',
+      local_nome: (function (l) { return l ? l.nome : ''; })(((ctx.cfg && ctx.cfg.locais) || []).filter(function (y) { return y.id === p.local; })[0]) }; }) // 14.39
     .sort(function (a, b) { var p = a.data + ' ' + a.hora, q = b.data + ' ' + b.hora; return p < q ? -1 : (p > q ? 1 : 0); });
   return { ok: true, hoje: agora.data, agora_hora: agora.hora, antecedencia_horas: horas, cobra_fora_prazo: ctx.cfg.cobrar_cancel_fora === 'Sim', // 14.22
     confirmar_abre_horas: ctx.cfg.confirmar_abre_horas, // 14.26.1
@@ -8912,7 +8979,7 @@ function _ageAgendarLimites_(cfg, agora) {
 /**
  * Horarios livres para o paciente em `dias` dias a partir de `deIso`: janelas da Grade, de
  * `duracao_slot_min` em `duracao_slot_min`, menos sessoes, bloqueios, feriados e o que esta a menos
- * que a antecedencia combinada. Saida: [ { data, hora, modalidades: ['presencial', 'online'] } ].
+ * que a antecedencia combinada. Saida: [ { data, hora, modalidades: ['presencial', 'online'], locais: [{ id, nome, tipo, endereco }] } ] (14.39).
  */
 function _ageLivres_(ctx, janelas, deIso, dias, agora, horas) {
   var ini = _lemDia_(deIso), dur = ctx.cfg.duracao_slot_min, mapa = {}, lista = [];
@@ -8927,6 +8994,8 @@ function _ageLivres_(ctx, janelas, deIso, dias, agora, horas) {
     if (lim && (iso < lim.de || (lim.ate && iso > lim.ate))) continue; // 14.20
     janelas.forEach(function (j) {
       if (j.dia_semana !== dow) return;
+      var locsJ = _ageJanelaLocais_(ctx.cfg, j, iso); // 14.39: onde o profissional atende nesse periodo, nessa data
+      if (!locsJ.length && (j.locais || []).length) return; // os locais marcados nao valem nessa data: o periodo nao oferece horario
       for (var t = j.ini; t + dur <= j.fim; t += dur) {
         var hora = ('0' + Math.floor(t / 60)).slice(-2) + ':' + ('0' + (t % 60)).slice(-2);
         if (!_ageNoPrazo_(iso, hora, agora, prazo) || _ageMinutosAte_(iso, hora, agora) <= 0) continue; // 14.5: horario que ja comecou nunca e livre
@@ -8935,9 +9004,11 @@ function _ageLivres_(ctx, janelas, deIso, dias, agora, horas) {
         var abs = (ini + k) * 1440 + t;
         if (externos.some(function (e) { return abs < e.fim && e.ini < abs + dur; })) continue;
         var mods = j.modalidade === 'ambas' ? ['presencial', 'online'] : [j.modalidade === 'online' ? 'online' : 'presencial'];
+        if (locsJ.length) { mods = []; locsJ.forEach(function (l) { if (mods.indexOf(l.tipo) === -1) mods.push(l.tipo); }); } // 14.39: a modalidade vem dos locais
         var chave = iso + ' ' + hora;
-        if (!mapa[chave]) { mapa[chave] = { data: iso, hora: hora, modalidades: [] }; lista.push(mapa[chave]); }
+        if (!mapa[chave]) { mapa[chave] = { data: iso, hora: hora, modalidades: [], locais: [] }; lista.push(mapa[chave]); }
         mods.forEach(function (m) { if (mapa[chave].modalidades.indexOf(m) === -1) mapa[chave].modalidades.push(m); });
+        locsJ.forEach(function (l) { if (!mapa[chave].locais.some(function (y) { return y.id === l.id; })) mapa[chave].locais.push(_ageLocalPaciente_(l)); });
       }
     });
   }
@@ -9026,13 +9097,25 @@ function pacienteAgendarSessao(sigla, dados) {
   var data = String(d.data || '').trim(), hora = _lemHora_(d.hora);
   var slot = (_lemDia_(data) !== null && hora) ? _ageSlotLivre_(ctx, alvo.controle, data, hora, agora) : null;
   if (!slot) return { ok: false, codigo: 'ocupado', erro: MSG_AGE_ACABOU };
-  var modalidade = slot.modalidades.indexOf(d.modalidade) !== -1 ? d.modalidade : slot.modalidades[0];
+  var locP = _ageLocalDoSlot_(slot, d.local, d.modalidade); // 14.39: o local escolhido pelo paciente, se o horario o oferece
+  var modalidade = locP ? locP.tipo : (slot.modalidades.indexOf(d.modalidade) !== -1 ? d.modalidade : slot.modalidades[0]);
   _ageGravar_(ctx.abaP, COLUNAS_PEDIDOS_AGENDA, 0, { id: id, sigla: alvo.sigla, tipo: 'agendar', sessao_id: '', data: data, hora: hora, estado: 'pendente',
-    criado_em: agora.carimbo, modalidade: modalidade });
-  _ageAvisarProfissional_(ctx, alvo.profissionalId, alvo.nome + ' pediu para agendar uma sessão em ' + _ageDiaMes_(data) + ' às ' + hora + '.');
+    criado_em: agora.carimbo, modalidade: modalidade, local: locP ? locP.id : '' });
+  _ageAvisarProfissional_(ctx, alvo.profissionalId, alvo.nome + ' pediu para agendar uma sessão em ' + _ageDiaMes_(data) + ' às ' + hora + (locP ? ' (' + locP.nome + ')' : '') + '.');
   return _ageMinhas_(_ageCtx_(alvo.controle, false), alvo, agora);
 }
 
+/**
+ * 14.39: o local de um horario livre para o pedido do paciente: o que ele escolheu, se o horario o oferece; senao o primeiro da
+ * modalidade pedida; senao o primeiro que o horario oferece (null se o horario nao traz locais).
+ */
+function _ageLocalDoSlot_(slot, localId, modalidade) {
+  var ls = (slot && slot.locais) || [], id = String(localId === undefined || localId === null ? '' : localId).trim();
+  var escolhido = id ? ls.filter(function (l) { return l.id === id; })[0] : null;
+  if (escolhido) return escolhido;
+  var daMod = ls.filter(function (l) { return l.tipo === modalidade; })[0];
+  return daMod || ls[0] || null;
+}
 /** Sessao do proprio paciente pelo id (ou null). */
 function _ageDoPaciente_(ctx, alvo, id) {
   var x = ctx.sessoes.filter(function (y) { return y.id === String(id || '').trim(); })[0];
@@ -9115,9 +9198,13 @@ function pacientePedirAgenda(sigla, dados) {
       _ageDiaMes_(x.data) + ' e prefere ' + _ageDiaMes_(data) + ' às ' + hora + (sugestao ? ' (' + sugestao + ')' : '') + '.');
     return _ageMinhas_(_ageCtx_(alvo.controle, false), alvo, agora);
   }
-  if (_lemDia_(data) === null || !hora || !_ageSlotLivre_(ctx, alvo.controle, data, hora, agora)) return { ok: false, codigo: 'ocupado', erro: MSG_AGE_ACABOU };
+  var slotR = (_lemDia_(data) === null || !hora) ? null : _ageSlotLivre_(ctx, alvo.controle, data, hora, agora);
+  if (!slotR) return { ok: false, codigo: 'ocupado', erro: MSG_AGE_ACABOU };
+  // 14.39: o paciente escolhe o local tambem ao reagendar; sem escolha, vale o da sessao original se o horario o oferece
+  var locR = _ageLocalDoSlot_(slotR, d.local || x.local, x.modalidade === 'online' ? 'online' : 'presencial');
   if (tipo === 'remarcar') _ageCancelarPeloPaciente_(ctx, x, agora); // 14.22
-  _ageGravar_(ctx.abaP, COLUNAS_PEDIDOS_AGENDA, 0, { id: id, sigla: alvo.sigla, tipo: tipo, sessao_id: x.id, data: data, hora: hora, estado: 'pendente', criado_em: agora.carimbo });
+  _ageGravar_(ctx.abaP, COLUNAS_PEDIDOS_AGENDA, 0, { id: id, sigla: alvo.sigla, tipo: tipo, sessao_id: x.id, data: data, hora: hora, estado: 'pendente', criado_em: agora.carimbo,
+    local: locR ? locR.id : '' });
   _ageAvisarProfissional_(ctx, alvo.profissionalId, tipo === 'remarcar'
     ? alvo.nome + ' pediu remarcação de ' + _ageDiaMes_(x.data) + ' às ' + _lemHora_(x.hora_inicio) + ' para ' + _ageDiaMes_(data) + ' às ' + hora + '.'
     : alvo.nome + ' pediu reposição da sessão de ' + _ageDiaMes_(x.data) + ', em ' + _ageDiaMes_(data) + ' às ' + hora + '.');

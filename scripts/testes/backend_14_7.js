@@ -175,7 +175,7 @@ tenta('E', () => {
   h.EMAILS.length = 0;
   const uF = uuid();
   let r = pedir(P2, '2026-12-21', '10:00', 'presencial', uF);
-  ok('E1 pedir: só o aviso ao profissional, com a frase nova; nada ao paciente', r.ok === true && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Agenda — movimento de paciente' && h.EMAILS[0].to !== 'p2@exemplo.test' && h.EMAILS[0].body.indexOf('Pedro Segundo pediu para agendar uma sessão em 21/12 às 10:00.') !== -1, h.EMAILS.map(e => e.to + ' · ' + e.subject));
+  ok('E1 pedir: só o aviso ao profissional, com a frase nova; nada ao paciente', r.ok === true && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Agenda — movimento de paciente' && h.EMAILS[0].to !== 'p2@exemplo.test' && h.EMAILS[0].body.indexOf('Pedro Segundo pediu para agendar uma sessão em 21/12 às 10:00') !== -1, h.EMAILS.map(e => e.to + ' · ' + e.subject));
   h.EMAILS.length = 0;
   r = decidir(uF, true);
   const e = h.EMAILS[0];
@@ -216,7 +216,7 @@ console.log('T. Listas, colunas e versão');
 tenta('T', () => {
   const fonteJs = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 nenhuma ação nova: as mesmas da trava, e o pedido continua gravando dentro dela', S('ACOES_COM_TRAVA').indexOf('pacienteAgendarSessao') !== -1 && S('ACOES_COM_TRAVA').indexOf('profDecidirPedido') !== -1 && S('ACOES_SO_LEITURA').indexOf('profLerHorariosLivres') !== -1);
-  ok('T2 a coluna nova do pedido fica no fim e é criada na planilha', S('COLUNAS_PEDIDOS_AGENDA').slice(-2).join(',') === 'sugestao,modalidade' && h.cab(aba('Pedidos_Agenda')).indexOf('modalidade') !== -1 && S('COLUNAS_SESSOES').join(',').indexOf('gcal_evento,gcal_sinc,meet_link') !== -1); // 14.24: as colunas do 14.19, 14.20 e 14.22 vieram depois destas
+  ok('T2 a coluna nova do pedido fica no fim e é criada na planilha', S('COLUNAS_PEDIDOS_AGENDA').slice(-3).join(',') === 'sugestao,modalidade,local' && h.cab(aba('Pedidos_Agenda')).indexOf('modalidade') !== -1 && S('COLUNAS_SESSOES').join(',').indexOf('gcal_evento,gcal_sinc,meet_link') !== -1); // 14.24: as colunas do 14.19, 14.20 e 14.22 vieram depois destas
   const bruta = aba('Pedidos_Agenda').getRange(h.linhaDe(aba('Pedidos_Agenda'), 'id', uA), h.cab(aba('Pedidos_Agenda')).indexOf('hora') + 1).getValue();
   ok('T3 as células do pedido são texto literal (a hora não vira número)', String(bruta).replace(/^'/, '') === '10:00', bruta);
   ok('T4 o limite não existe mais no servidor (a versão é conferida em backend_16_11.js)', fonteJs.indexOf('limite_agendamentos') === -1 && fonteJs.indexOf('_ageLimite_') === -1);

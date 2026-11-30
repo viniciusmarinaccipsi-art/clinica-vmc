@@ -258,7 +258,7 @@ tenta('D', () => {
 console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
-  ok('T1 VERSAO_PACOTE é 14.33 ou 14.38 (os dois pacotes saíram no mesmo dia; o número de hoje é conferido em backend_16_11.js)', ['14.33', '14.38'].indexOf(S('VERSAO_PACOTE')) !== -1);
+  ok('T1 VERSAO_PACOTE é 14.33 ou 14.38 (os dois pacotes saíram no mesmo dia; o número de hoje é conferido em backend_16_11.js)', ['14.33', '14.38', '14.39'].indexOf(S('VERSAO_PACOTE')) !== -1);
   ok('T2 nenhuma ação nova no 14.33: 104 no doPost (a 104ª é profSalvarLocal, do 14.38)', (src.match(/\n      case '/g) || []).length === 104);
   ok('T3 a coluna nova entra no fim de Sessoes e a de Mensagens no fim da aba', S('COLUNAS_SESSOES').slice(-2)[0] === 'lembrete_dia_em' && S('COLUNAS_MENSAGENS').slice(-1)[0] === 'confirmar');
   ok('T4 cinco caixas de aviso por sessão', S('AGENDA_AVISOS').join(',') === 'confirmacao,lembrete48,lembrete,lembrete_dia,cancelamento');

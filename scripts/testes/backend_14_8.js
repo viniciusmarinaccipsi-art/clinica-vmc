@@ -306,7 +306,7 @@ tenta('T', () => {
   const novas = ['profAgendaConectar', 'profAgendaDesconectar', 'profAgendaOpcao'];
   ok('T1 as três ações novas estão na trava, exigem crachá e não são leitura', novas.every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1 && S('ACOES_PUBLICAS').indexOf(a) === -1 && S('ACOES_SO_LEITURA').indexOf(a) === -1));
   ok('T2 VERSAO_PACOTE do 14.8.1 em diante (o número exato é conferido em backend_16_11.js)', /^(14\.(8\.[1-9]|9|\d{2})|[12]\d\.)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T3 o 14.8 não criou coluna nas abas da agenda (a conexão mora na Config_Agenda e no cofre do script; as colunas depois de meet_link são do 14.19 em diante)', S('COLUNAS_SESSOES').join(',').indexOf('gcal_evento,gcal_sinc,meet_link,cancel_motivo') !== -1 && S('COLUNAS_PEDIDOS_AGENDA').slice(-2).join(',') === 'sugestao,modalidade');
+  ok('T3 o 14.8 não criou coluna nas abas da agenda (a conexão mora na Config_Agenda e no cofre do script; as colunas depois de meet_link são do 14.19 em diante)', S('COLUNAS_SESSOES').join(',').indexOf('gcal_evento,gcal_sinc,meet_link,cancel_motivo') !== -1 && S('COLUNAS_PEDIDOS_AGENDA').slice(-3).join(',') === 'sugestao,modalidade,local');
   const esperados = logServidor.filter(l => /agenda externa: o Google nao devolveu a permissao \(400\)/.test(l)).length;
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l) && !/agenda externa: o Google nao devolveu a permissao \(400\)/.test(l));
   ok('T4 o servidor só registrou a recusa provocada do Google (B9)', esperados === 1 && inesperados.length === 0, inesperados.slice(0, 5));

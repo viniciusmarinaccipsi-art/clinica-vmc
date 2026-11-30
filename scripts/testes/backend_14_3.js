@@ -390,7 +390,7 @@ tenta('V', () => {
   h.EMAILS.length = 0;
   const uW = uuid(), idW = 'ag-' + uW;
   r = pac(P2, 'pacienteAgendarSessao', { dados: { id: uW, data: '2026-12-11', hora: '10:00' } });
-  ok('V13 paciente pede o agendamento: só o aviso ao profissional', r.ok && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Agenda — movimento de paciente' && h.EMAILS[0].body.indexOf('Pedro Segundo pediu para agendar uma sessão em 11/12 às 10:00.') !== -1 && h.EMAILS[0].to !== 'p2@exemplo.test', h.EMAILS.map(e => e.to + ' · ' + e.subject));
+  ok('V13 paciente pede o agendamento: só o aviso ao profissional', r.ok && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Agenda — movimento de paciente' && h.EMAILS[0].body.indexOf('Pedro Segundo pediu para agendar uma sessão em 11/12 às 10:00') !== -1 && h.EMAILS[0].to !== 'p2@exemplo.test', h.EMAILS.map(e => e.to + ' · ' + e.subject));
   h.EMAILS.length = 0;
   r = prof('profDecidirPedido', { id: uW, aprovar: true, periodo: PER });
   ok('V13b aprovado: "Pedido aprovado" ao paciente, com o horário', r.ok && h.EMAILS.length === 1 && h.EMAILS[0].to === 'p2@exemplo.test' && h.EMAILS[0].subject === 'Pedido aprovado — COGNIATIVO' && h.EMAILS[0].body.indexOf('11/12/2026, às 10:00') !== -1, h.EMAILS.map(e => e.to + ' · ' + e.subject));
