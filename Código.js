@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.33';
+var VERSAO_PACOTE = '14.34';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -538,6 +538,13 @@ function _despachar_(acao, payload, s) {
       case 'confirmarSessaoPorLink':
         resposta = confirmarSessaoPorLink(payload.t);
         break;
+      // Pacote 14.34 - cancelar e reagendar pelo link do e-mail (publicas; o token vale so para aquela sessao e aquela acao)
+      case 'cancelarSessaoPorLink':
+        resposta = cancelarSessaoPorLink(payload.t, payload.confirmar === true);
+        break;
+      case 'reagendarSessaoPorLink':
+        resposta = reagendarSessaoPorLink(payload.t, payload.de, payload.dados);
+        break;
 
       // Pacote 14.8 - conta conectada (Google Agenda por profissional)
       case 'profAgendaConectar':
@@ -743,7 +750,8 @@ var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessa
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
   'profDecidirPedido', 'profAvisarSessao', 'profMarcarEventosVistos', 'profMarcarStatusLote',
-  'pacienteAgendarSessao', 'pacienteConfirmarSessao', 'pacienteCancelarSessao', 'pacientePedirAgenda', 'confirmarSessaoPorLink'];
+  'pacienteAgendarSessao', 'pacienteConfirmarSessao', 'pacienteCancelarSessao', 'pacientePedirAgenda', 'confirmarSessaoPorLink',
+  'cancelarSessaoPorLink', 'reagendarSessaoPorLink']; // 14.34
 
 // ---------- 18.11: cache do script (CacheService) ----------
 // Tres coisas moram no cache do script, para a chamada comum nao abrir a Sistema_VMC:
@@ -910,6 +918,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarMensagem', // 14.30
   'pacienteAgendarSessao', 'pacienteConfirmarSessao', 'pacienteCancelarSessao', 'pacientePedirAgenda', // 14.3
   'confirmarSessaoPorLink', 'profMarcarEventosVistos', 'profAvisarSessao', // 14.4
+  'cancelarSessaoPorLink', 'reagendarSessaoPorLink', // 14.34
   'profAgendaConectar', 'profAgendaDesconectar', 'profAgendaOpcao', // 14.8
   'profSalvarValorSessao', // 14.6
   'profSalvarCadastroFinanceiro', 'profSalvarConfigFinanceiro', 'profSalvarPagamento', 'profEstornarPagamento', 'profDecidirComprovante', // Fase 20
@@ -1179,6 +1188,7 @@ var SITE_URL = 'https://viniciusmarinaccipsi-art.github.io/clinica-vmc/index-dev
 var POLITICA_VERSAO = '2026-11';
 var ACOES_PUBLICAS = ['ping', 'autenticar', 'pedirRedefinicao', 'definirSenha',
   'confirmarSessaoPorLink', // 14.4: o link do e-mail e do WhatsApp so confirma a presenca daquela sessao (token assinado)
+  'cancelarSessaoPorLink', 'reagendarSessaoPorLink', // 14.34: os botoes "Cancelar" e "Reagendar" do e-mail (um token por sessao e por acao)
   'concluirConexaoAgenda']; // 14.8.1: a volta do Google so conclui o pedido de conexao que o proprio servidor assinou (`state`)
 var PERFIS = ['paciente', 'profissional', 'admin'];
 var SESSAO_HORAS = 6;
@@ -1532,6 +1542,15 @@ function _layoutEmail_(p) {
   linhas.push(esp(22));
   linhas.push('<tr><td><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#4C4A8F" style="background-color:#4C4A8F;border-radius:999px;"><a href="' + link + '" target="_blank" style="display:block;' + F + 'font-size:15px;line-height:16px;font-weight:600;color:#FFFFFF;text-decoration:none;padding:14px 26px;border-radius:999px;">' + _escHtml_(p.botao) + '</a></td></tr></table></td></tr>');
   if (p.sobBotao) linhas.push(esp(12), par(_escHtml_(p.sobBotao), 13, 20, '#5E5B73')); // 19.2.1: linha sob o botao (lembrete)
+  // 14.34: botoes secundarios do e-mail de sessao ("Reagendar" e "Cancelar"), lado a lado, com contorno
+  if (p.acoes && p.acoes.length) {
+    linhas.push(esp(14), '<tr><td><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>' + p.acoes.map(function (a, i) {
+      return (i ? '<td style="width:10px;font-size:0;line-height:0;">&nbsp;</td>' : '') +
+        '<td bgcolor="#FFFFFF" style="background-color:#FFFFFF;border:1px solid #4C4A8F;border-radius:999px;"><a href="' + _escHtml_(a.url) + '" target="_blank" style="display:block;' + F +
+        'font-size:15px;line-height:16px;font-weight:600;color:#4C4A8F;text-decoration:none;padding:12px 22px;border-radius:999px;">' + _escHtml_(a.rotulo) + '</a></td>';
+    }).join('') + '</tr></table></td></tr>');
+    if (p.sobAcoes) linhas.push(esp(12), par(_escHtml_(p.sobAcoes), 13, 20, '#5E5B73'));
+  }
   linhas.push(esp(18), par(_escHtml_(EMAIL_LINK_RESERVA) + '<br><a href="' + link + '" target="_blank" style="color:#4C4A8F;text-decoration:underline;word-break:break-all;">' + link + '</a>', 13, 20, '#5E5B73'));
   }
   linhas.push(esp(24), '<tr><td><div style="height:1px;line-height:1px;font-size:0;background-color:#E2E1EE;">&nbsp;</div></td></tr>', esp(24));
@@ -7437,22 +7456,118 @@ function _ageConfigLer_(controle) {
 // ---------- 14.4: link de confirmacao, eventos e marcas dos lembretes ----------
 
 /** Token do link de confirmacao: corpo (conf|profissional|sessao) + assinatura com o segredo da sessao. Nao expira sozinho: quem o invalida e o estado da sessao. */
-function _ageTokenConfirmar_(profId, sessaoId) {
-  var corpo = _b64url_(['conf', String(profId), String(sessaoId)].join('|'));
+function _ageTokenConfirmar_(profId, sessaoId) { return _ageTokenLink_('conf', profId, sessaoId); }
+/** 14.34: o mesmo token para as tres acoes do e-mail; a acao (conf | canc | reag) vai assinada junto — o link de confirmar nao cancela. */
+function _ageTokenLink_(acao, profId, sessaoId) {
+  var corpo = _b64url_([acao, String(profId), String(sessaoId)].join('|'));
   return corpo + '.' + _hmacHex_(corpo, _segredoSessao_()).slice(0, 32);
 }
 function _ageLinkConfirmar_(profId, sessaoId) {
   return (profId && sessaoId) ? SITE_URL + '?confirmar=' + _ageTokenConfirmar_(profId, sessaoId) : '';
 }
+function _ageLinkCancelar_(profId, sessaoId) { return (profId && sessaoId) ? SITE_URL + '?cancelar=' + _ageTokenLink_('canc', profId, sessaoId) : ''; }
+function _ageLinkReagendar_(profId, sessaoId) { return (profId && sessaoId) ? SITE_URL + '?reagendar=' + _ageTokenLink_('reag', profId, sessaoId) : ''; }
 /** Confere a assinatura; devolve { profId, sessaoId } ou null. */
-function _ageLerTokenConfirmar_(token) {
+function _ageLerTokenConfirmar_(token) { return _ageLerTokenLink_(token, 'conf'); }
+/**
+ * 14.34: limite de tentativas dos links sem senha, em janelas de LINK_TENTATIVAS_MIN minutos. (1) Token com assinatura errada
+ * conta num contador unico; passando de LINK_TENTATIVAS_MAX, o token errado recebe "muitas tentativas" (quem tem o link certo
+ * nunca e barrado pela tentativa de outro). (2) Cada link certo de cancelar ou reagendar tem um limite proprio de usos
+ * (LINK_USOS_MAX), para que um link que vazou nao sirva para vigiar a agenda. O contador mora no cache do script; sem cache, nao limita.
+ */
+var LINK_TENTATIVAS_MAX = 20, LINK_TENTATIVAS_MIN = 10, LINK_USOS_MAX = 40;
+var MSG_LINK_MUITAS = 'Muitas tentativas. Aguarde alguns minutos e abra o link de novo.';
+var _LINK_ERRADAS_ = 0; // quantas erradas a janela ja tinha quando este pedido errou
+function _linkContar_(chave) {
+  try {
+    var c = CacheService.getScriptCache(), n = (parseInt(c.get(chave), 10) || 0) + 1;
+    c.put(chave, String(n), LINK_TENTATIVAS_MIN * 60);
+    return n;
+  } catch (e) { return 0; }
+}
+function _linkTentativaErrada_() { _LINK_ERRADAS_ = _linkContar_('link:erradas'); return _LINK_ERRADAS_; }
+function _ageLerTokenLink_(token, acao) {
   var partes = String(token === undefined || token === null ? '' : token).split('.');
-  if (partes.length !== 2 || !partes[0] || partes[1].length !== 32 || partes[0].length > 300) return null;
-  if (!_iguaisTempoConstante_(_hmacHex_(partes[0], _segredoSessao_()).slice(0, 32), partes[1])) return null;
+  if (partes.length !== 2 || !partes[0] || partes[1].length !== 32 || partes[0].length > 300) { _linkTentativaErrada_(); return null; }
+  if (!_iguaisTempoConstante_(_hmacHex_(partes[0], _segredoSessao_()).slice(0, 32), partes[1])) { _linkTentativaErrada_(); return null; }
   var campos;
   try { campos = _deB64url_(partes[0]).split('|'); } catch (e) { return null; }
-  if (campos.length !== 3 || campos[0] !== 'conf' || !campos[1] || !campos[2]) return null;
+  if (campos.length !== 3 || campos[0] !== acao || !campos[1] || !campos[2]) return null;
   return { profId: campos[1], sessaoId: campos[2] };
+}
+var MSG_LINK_VENCIDO = 'Este link não vale mais. Entre no COGNIATIVO para ver suas sessões.';
+/**
+ * 14.34: o alvo de um link de cancelar ou reagendar — a sessao do token, se ainda esta agendada e nao comecou, e o paciente dela.
+ * Devolve { ok, alvo (o mesmo de _agePaciente_), ctx, x, agora } ou a resposta "vencido". Nenhum dado sai daqui para a resposta.
+ */
+function _ageLinkAlvo_(token, acao) {
+  var vencido = { ok: false, codigo: 'vencido', erro: MSG_LINK_VENCIDO };
+  _LINK_ERRADAS_ = 0;
+  var t = _ageLerTokenLink_(token, acao);
+  if (!t) return _LINK_ERRADAS_ > LINK_TENTATIVAS_MAX ? { ok: false, codigo: 'muitas', erro: MSG_LINK_MUITAS } : vencido;
+  if (_linkContar_('link:uso:' + String(token).slice(-32)) > LINK_USOS_MAX) return { ok: false, codigo: 'muitas', erro: MSG_LINK_MUITAS };
+  var prof = buscarProfissional(t.profId);
+  if (!prof || !_estaAtivo_(prof.ativo)) return vencido;
+  var controle = abrirControleDoProfissional(t.profId);
+  if (!controle) return vencido;
+  var agora = _lemAgora_(), ctx = _ageCtx_(controle, false);
+  var x = ctx.sessoes.filter(function (y) { return y.id === t.sessaoId; })[0];
+  if (!x || _ageSemRegistro_(x)) return vencido;
+  var alvo = _agePaciente_(x.sigla);
+  if (!alvo.ok || String(alvo.profissionalId) !== String(t.profId)) return vencido;
+  return { ok: true, alvo: alvo, ctx: ctx, x: x, agora: agora, profId: t.profId };
+}
+/** O que a pagina do link pode mostrar da sessao: dia, hora, modalidade, onde e o prazo. Nenhum nome, e-mail ou telefone. */
+function _ageLinkSessao_(a) {
+  var x = a.x, cfg = a.ctx.cfg, online = x.modalidade === 'online', horas = cfg.prazo_cancelar_horas;
+  var noPrazo = _ageNoPrazo_(x.data, x.hora_inicio, a.agora, horas), ender = online ? '' : _ageEndereco_(cfg, x.data);
+  return { id: x.id, data: x.data, hora: _lemHora_(x.hora_inicio), modalidade: online ? 'online' : 'presencial', estado: 'agendada', futura: true,
+    no_prazo: noPrazo, cobra_fora: !noPrazo && !x.reposicao_de && cfg.cobrar_cancel_fora === 'Sim', endereco: ender, mapa: _ageMapa_(ender) };
+}
+/**
+ * Acao PUBLICA (14.34): o botao "Cancelar" do e-mail, em dois toques. Sem `confirmar`, so MOSTRA a sessao e o que acontece
+ * (nada e gravado). Com `confirmar: true`, cancela pelo mesmo caminho do paciente dentro do aplicativo (pacienteCancelarSessao:
+ * prazo, politica de cobranca, pedido fechado, aviso ao profissional). Devolve so dia, hora, modalidade e o resultado.
+ */
+function cancelarSessaoPorLink(token, confirmar) {
+  var a = _ageLinkAlvo_(token, 'canc');
+  if (!a.ok) return a;
+  var x = a.x, quando = { data: x.data, hora: _lemHora_(x.hora_inicio) };
+  if (x.estado === 'cancelada') return { ok: true, ja_cancelada: true, data: quando.data, hora: quando.hora };
+  if ((x.estado !== 'agendada' && x.estado !== '') || !(_ageMinutosAte_(x.data, x.hora_inicio, a.agora) > 0)) return { ok: false, codigo: 'vencido', erro: MSG_LINK_VENCIDO };
+  var s = _ageLinkSessao_(a);
+  if (!confirmar) return { ok: true, passo: 'ver', sessao: s, antecedencia_horas: a.ctx.cfg.prazo_cancelar_horas, hoje: a.agora.data };
+  _AGE_ATOR_ = 'paciente';
+  var r = pacienteCancelarSessao(a.alvo.sigla, x.id);
+  if (!r || !r.ok) return { ok: false, erro: (r && r.erro) || MSG_LINK_VENCIDO };
+  return { ok: true, cancelada: true, data: quando.data, hora: quando.hora, no_prazo: s.no_prazo, cobrada: s.cobra_fora };
+}
+/**
+ * Acao PUBLICA (14.34): o botao "Reagendar" do e-mail. Sem `dados`, devolve a sessao e os horarios livres da semana de `de`
+ * (com as sugestoes do 14.29) — a mesma leitura de lerHorariosLivres. Com `dados` ({ id, data, hora, preferido, sugestao }),
+ * faz o pedido pelo mesmo caminho do aplicativo (pacientePedirAgenda, tipo `remarcar`: a sessao e cancelada na hora e o
+ * horario novo depende do profissional). Nada sobre cobranca volta daqui.
+ */
+function reagendarSessaoPorLink(token, de, dados) {
+  var a = _ageLinkAlvo_(token, 'reag');
+  if (!a.ok) return a;
+  var x = a.x, d = dados && typeof dados === 'object' ? dados : null;
+  var quando = { data: x.data, hora: _lemHora_(x.hora_inicio) };
+  var pend = a.ctx.pedidos.filter(function (p) { return p.sessao_id === x.id && p.estado === 'pendente'; })[0];
+  if (d && pend && pend.id === String(d.id || '').trim()) return { ok: true, pedido: true, duplicado: true, data: quando.data, hora: quando.hora }; // o mesmo envio de novo
+  if (pend) return { ok: true, ja_pedido: true, data: quando.data, hora: quando.hora };
+  if ((x.estado !== 'agendada' && x.estado !== '') || !(_ageMinutosAte_(x.data, x.hora_inicio, a.agora) > 0)) return { ok: false, codigo: 'vencido', erro: MSG_LINK_VENCIDO };
+  if (!d) {
+    var l = lerHorariosLivres(a.alvo.sigla, de, x.id);
+    if (!l || !l.ok) return { ok: false, erro: 'Não foi possível ler os horários agora.' };
+    var s = _ageLinkSessao_(a);
+    s.cobra_fora = false; // palavra do usuario: no reagendamento o paciente nao le nada sobre cobranca
+    return { ok: true, passo: 'ver', sessao: s, hoje: l.hoje, de: l.de, agenda_ate: l.agenda_ate, livres: l.livres, sugeridos: l.sugeridos || [], janela_dias: l.janela_dias || 0 };
+  }
+  _AGE_ATOR_ = 'paciente';
+  var r = pacientePedirAgenda(a.alvo.sigla, { id: d.id, tipo: 'remarcar', sessao_id: x.id, data: d.data, hora: d.hora, preferido: d.preferido === true, sugestao: d.sugestao });
+  if (!r || !r.ok) return { ok: false, codigo: (r && r.codigo) || '', erro: (r && r.erro) || MSG_LINK_VENCIDO };
+  return { ok: true, pedido: true, data: quando.data, hora: quando.hora };
 }
 
 /**
@@ -7464,7 +7579,7 @@ function _ageLerTokenConfirmar_(token) {
  */
 function confirmarSessaoPorLink(token) {
   var t = _ageLerTokenConfirmar_(token);
-  var vencido = { ok: false, codigo: 'vencido', erro: 'Este link não vale mais. Entre no COGNIATIVO para ver suas sessões.' };
+  var vencido = { ok: false, codigo: 'vencido', erro: MSG_LINK_VENCIDO };
   if (!t) return vencido;
   var prof = buscarProfissional(t.profId);
   if (!prof || !_estaAtivo_(prof.ativo)) return vencido;
@@ -7878,25 +7993,25 @@ function _ageValidarSessao_(d, cfg) {
 // O padrao mora aqui; a aba `Mensagens` da Controle guarda so o que o profissional mudou (uma linha por e-mail, texto literal).
 // Marcadores do texto: {paciente} {profissional} {dia} {quando} {antes} {depois} {quantas} {pedido} {onde} {prazo}.
 var ABA_MENSAGENS = 'Mensagens';
-var COLUNAS_MENSAGENS = ['id', 'ligado', 'horas', 'assunto', 'titulo', 'texto', 'atualizado_em', 'confirmar']; // 14.33: `confirmar` = o e-mail leva o botao "Confirmar presenca"
+var COLUNAS_MENSAGENS = ['id', 'ligado', 'horas', 'assunto', 'titulo', 'texto', 'atualizado_em', 'confirmar', 'reagendar', 'cancelar']; // 14.34: os botoes "Reagendar" e "Cancelar" de cada e-mail; // 14.33: `confirmar` = o e-mail leva o botao "Confirmar presenca"
 var MSG_HORAS = [72, 48, 36, 24, 12, 6, 3];
 var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado'];
 var MSG_PADRAO = {
-  confirmacao: { nome: 'Sessão agendada', auto: false, confirma: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Sessão agendada — COGNIATIVO', titulo: 'Sua sessão está agendada',
+  confirmacao: { nome: 'Sessão agendada', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Sessão agendada — COGNIATIVO', titulo: 'Sua sessão está agendada',
     texto: 'Sua sessão com {profissional} está marcada para {dia}.' },
   serie: { nome: 'Sessões recorrentes agendadas', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'quantas', 'dia', 'onde'], assunto: 'Sessões agendadas — COGNIATIVO', titulo: 'Suas sessões estão agendadas',
     texto: 'Foram marcadas {quantas} sessões com {profissional}. A primeira é {dia}. Todas as datas estão em Minhas sessões.' },
-  lembrete48: { nome: 'Primeiro lembrete', auto: true, confirma: true, horas: 48, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão é em dois dias',
+  lembrete48: { nome: 'Primeiro lembrete', auto: true, confirma: true, acoes: true, horas: 48, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão é em dois dias',
     texto: 'Lembrete da sua sessão com {profissional}: {dia}.' },
-  lembrete: { nome: 'Segundo lembrete', auto: true, confirma: true, horas: 36, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão está chegando',
+  lembrete: { nome: 'Segundo lembrete', auto: true, confirma: true, acoes: true, horas: 36, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão está chegando',
     texto: 'Lembrete da sua sessão com {profissional}: {dia}.' },
-  lembrete_dia: { nome: 'Lembrete do dia', auto: true, confirma: true, horas: 3, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão está próxima',
+  lembrete_dia: { nome: 'Lembrete do dia', auto: true, confirma: true, acoes: false, horas: 3, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Lembrete de sessão — COGNIATIVO', titulo: 'Sua sessão está próxima',
     texto: 'Lembrete da sua sessão com {profissional}: {dia}.' }, // 14.33
   cancelamento: { nome: 'Sessão cancelada', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'quando'], assunto: 'Sessão cancelada — COGNIATIVO', titulo: 'Sessão cancelada',
     texto: 'A sessão de {quando} com {profissional} foi cancelada. Para marcar outra data, acesse Minhas sessões.' },
-  remarcacao: { nome: 'Sessão reagendada', auto: false, confirma: true, horas: 0, marcas: ['paciente', 'profissional', 'antes', 'depois', 'onde'], assunto: 'Sessão remarcada — COGNIATIVO', titulo: 'Sua sessão mudou de horário',
+  remarcacao: { nome: 'Sessão reagendada', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'antes', 'depois', 'onde'], assunto: 'Sessão remarcada — COGNIATIVO', titulo: 'Sua sessão mudou de horário',
     texto: 'Sua sessão com {profissional} passou de {antes} para {depois}.' },
-  pedido_aprovado: { nome: 'Pedido aprovado', auto: false, confirma: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde'], assunto: 'Pedido aprovado — COGNIATIVO', titulo: 'Seu pedido foi aprovado',
+  pedido_aprovado: { nome: 'Pedido aprovado', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde'], assunto: 'Pedido aprovado — COGNIATIVO', titulo: 'Seu pedido foi aprovado',
     texto: '{profissional} aprovou o seu pedido. A sessão está marcada para {dia}.' },
   pedido_recusado: { nome: 'Pedido não aprovado', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'pedido'], assunto: 'Pedido respondido — COGNIATIVO', titulo: 'Seu pedido não foi aprovado',
     texto: '{profissional} não pôde aprovar o horário pedido ({pedido}). Veja outros horários em Minhas sessões ou fale diretamente com {profissional}.' }
@@ -7909,7 +8024,9 @@ function _msgLer_(controle) {
   if (aba) _ageLer_(aba).forEach(function (l) { salvas[l.id] = l; });
   MSG_ORDEM.forEach(function (tipo) {
     var p = MSG_PADRAO[tipo], g = salvas[tipo] || null, h = g ? parseInt(g.horas, 10) : NaN;
-    mapa[tipo] = { ligado: !(g && String(g.ligado).toLowerCase() === 'nao'), confirmar: !!p.confirma && !(g && String(g.confirmar).toLowerCase() === 'nao'), horas: (p.auto && MSG_HORAS.indexOf(h) !== -1) ? h : p.horas,
+    // 14.34: caixa vazia (linha salva antes do pacote) = o padrao daquele e-mail
+    var caixa = function (col) { var v = g ? String(g[col] || '').toLowerCase() : ''; return p.acoes !== undefined && (v === 'sim' ? true : (v === 'nao' ? false : p.acoes === true)); };
+    mapa[tipo] = { ligado: !(g && String(g.ligado).toLowerCase() === 'nao'), confirmar: !!p.confirma && !(g && String(g.confirmar).toLowerCase() === 'nao'), reagendar: caixa('reagendar'), cancelar: caixa('cancelar'), horas: (p.auto && MSG_HORAS.indexOf(h) !== -1) ? h : p.horas,
       assunto: (g && g.assunto) || p.assunto, titulo: (g && g.titulo) || p.titulo, texto: (g && g.texto) || p.texto, padrao: !g };
   });
   return mapa;
@@ -7934,8 +8051,8 @@ function _msgSaida_(controle) {
   var m = _msgLer_(controle);
   return MSG_ORDEM.map(function (tipo) {
     var p = MSG_PADRAO[tipo], x = m[tipo];
-    return { id: tipo, nome: p.nome, auto: p.auto, ligado: x.ligado, pode_confirmar: !!p.confirma, confirmar: x.confirmar, horas: x.horas, assunto: x.assunto, titulo: x.titulo, texto: x.texto, mudou: !x.padrao, marcas: p.marcas,
-      padrao: { horas: p.horas, assunto: p.assunto, titulo: p.titulo, texto: p.texto } };
+    return { id: tipo, nome: p.nome, auto: p.auto, ligado: x.ligado, pode_confirmar: !!p.confirma, confirmar: x.confirmar, pode_acoes: p.acoes !== undefined, reagendar: x.reagendar, cancelar: x.cancelar, horas: x.horas, assunto: x.assunto, titulo: x.titulo, texto: x.texto, mudou: !x.padrao, marcas: p.marcas,
+      padrao: { horas: p.horas, assunto: p.assunto, titulo: p.titulo, texto: p.texto, acoes: p.acoes === true } };
   });
 }
 function profLerMensagens(s) {
@@ -7962,7 +8079,10 @@ function profSalvarMensagem(s, id, dados) {
   if (!texto) return { ok: false, erro: 'Escreva o texto.' };
   if (p.auto && MSG_HORAS.indexOf(h) === -1) return { ok: false, erro: 'Escolha quando o e-mail sai.' };
   var campos = { id: tipo, ligado: d.ligado === false ? 'Nao' : 'Sim', horas: p.auto ? String(h) : '', assunto: assunto, titulo: titulo, texto: texto, atualizado_em: _lemAgora_().carimbo,
-    confirmar: (p.confirma && d.confirmar === false) ? 'Nao' : 'Sim' }; // 14.33
+    confirmar: (p.confirma && d.confirmar === false) ? 'Nao' : 'Sim', // 14.33
+    // 14.34: quem nao manda a caixa (tela antiga) deixa o padrao daquele e-mail
+    reagendar: (p.acoes === undefined || d.reagendar === undefined) ? '' : (d.reagendar === false ? 'Nao' : 'Sim'),
+    cancelar: (p.acoes === undefined || d.cancelar === undefined) ? '' : (d.cancelar === false ? 'Nao' : 'Sim') };
   _ageGravar_(aba, COLUNAS_MENSAGENS, linha ? linha.__linha : 0, campos);
   return { ok: true, mensagens: _msgSaida_(alvo.controle) };
 }
@@ -8027,6 +8147,16 @@ function montarEmailSessao(tipo, p) {
   if (t.confirma && p.confirmada) { t.paragrafo += ' Sua presença já está confirmada.'; t.botao = 'Ver minhas sessões'; }
   else if (t.confirma && p.link) { link = p.link; sob = t.sob; }
   else if (t.confirma) { t.botao = 'Ver minhas sessões'; }
+  // 14.34: os botoes "Reagendar" e "Cancelar" (links sem senha daquela sessao). Com eles, a linha do prazo deixa de mandar entrar no sistema.
+  var acoes = [];
+  if (p.link_reagendar) acoes.push({ rotulo: 'Reagendar', url: p.link_reagendar });
+  if (p.link_cancelar) acoes.push({ rotulo: 'Cancelar', url: p.link_cancelar });
+  var sobAcoes = '';
+  if (acoes.length) {
+    var oQue = acoes.length === 2 ? 'reagendar ou cancelar' : acoes[0].rotulo.toLowerCase();
+    if (pz && (!p.agora || (pz.data + ' ' + pz.hora) > p.agora)) sobAcoes = 'O prazo para ' + oQue + ' vai até ' + _ageDiaNome_(pz.data) + ', ' + _ageDiaMes_(pz.data) + ', às ' + pz.hora + '.';
+    if (link !== SITE_URL) sob = '';
+  }
   // 14.5: onde a sessao acontece — endereco (com link do mapa) na presencial, sala do Meet na on-line
   var extra = null;
   if (['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'remarcacao', 'pedido_aprovado'].indexOf(tipo) !== -1) {
@@ -8041,9 +8171,12 @@ function montarEmailSessao(tipo, p) {
   if (tipo === 'pedido_recusado' && !x.data) t.paragrafo = prof + ' não pôde atender ao horário que você sugeriu. Veja outros horários em Minhas sessões ou fale diretamente com ' + prof + '.';
   var ola = p.nome ? 'Olá, ' + p.nome + '.' : 'Olá.';
   var ass = p.assinatura || [];
-  var texto = [EMAIL_DESTAQUE, '', ola, '', t.paragrafo, ''].concat(extra ? [extra.rotulo + ': ' + extra.url, ''] : []).concat([link, '']).concat(link !== SITE_URL ? [sob, ''] : []).concat(t.aviso ? [t.aviso, ''] : []).concat(ass).join('\n');
+  var textoAcoes = [];
+  acoes.forEach(function (a) { textoAcoes.push(a.rotulo + ': ' + a.url, ''); });
+  if (sobAcoes) textoAcoes.push(sobAcoes, '');
+  var texto = [EMAIL_DESTAQUE, '', ola, '', t.paragrafo, ''].concat(extra ? [extra.rotulo + ': ' + extra.url, ''] : []).concat([link, '']).concat((link !== SITE_URL && sob) ? [sob, ''] : []).concat(textoAcoes).concat(t.aviso ? [t.aviso, ''] : []).concat(ass).join('\n');
   var html = _layoutEmail_({ previa: t.titulo, titulo: t.titulo, acompanhamento: '', ola: ola, paragrafo: t.paragrafo, botao: t.botao,
-    sobBotao: sob, link: link, aviso: t.aviso, assinatura: ass, linkExtra: extra });
+    sobBotao: sob, link: link, aviso: t.aviso, assinatura: ass, linkExtra: extra, acoes: acoes, sobAcoes: sobAcoes });
   return { assunto: t.assunto, texto: texto, html: html };
 }
 
@@ -8066,6 +8199,10 @@ function _ageAvisarPaciente_(ctx, profId, pac, tipo, sessao, caixa, extra) {
     assinatura: _assinaturaDoProfissional_(profId), confirmada: !!sessao.confirmada_em,
     agora: _lemAgora_().carimbo,
     link: (sessao.data && !(msgDoTipo && msgDoTipo.confirmar === false) && _ageConfirmaAberta_(sessao.data, sessao.hora_inicio || sessao.hora, _lemAgora_(), ctx.cfg)) ? _ageLinkConfirmar_(profId, sessao.id) : '' }; // 14.26.1: o botao de confirmar so vai no e-mail com a confirmacao aberta; 14.33: e com a caixa "Confirmar presenca" daquele e-mail marcada
+  // 14.34: "Reagendar" e "Cancelar" so vao no e-mail de uma sessao ainda agendada e que nao comecou, com a caixa daquele e-mail marcada
+  var podeAgir = !!(msgDoTipo && sessao.id && sessao.data && (sessao.estado === 'agendada' || !sessao.estado) && _ageMinutosAte_(sessao.data, sessao.hora_inicio || sessao.hora, _lemAgora_()) > 0);
+  if (podeAgir && msgDoTipo.reagendar) p.link_reagendar = _ageLinkReagendar_(profId, sessao.id);
+  if (podeAgir && msgDoTipo.cancelar) p.link_cancelar = _ageLinkCancelar_(profId, sessao.id);
   for (var k in (extra || {})) p[k] = extra[k];
   p.msg = msgDoTipo; // 14.30
   // 14.5: endereco (presencial), sala do Meet (on-line: espelha a sessao agora se ainda nao ha link) e o evento em anexo

@@ -233,7 +233,7 @@ console.log('T. Estrutura e versão');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 VERSAO_PACOTE do 14.11 em diante (o número exato é conferido em backend_16_11.js)', /^(14\.(1[1-9]|[2-9]\d)|[12]\d\.)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 nenhuma ação nova e nenhuma ação pública nova', S('ACOES_PUBLICAS').join(',') === 'ping,autenticar,pedirRedefinicao,definirSenha,confirmarSessaoPorLink,concluirConexaoAgenda');
+  ok('T2 nenhuma ação nova e nenhuma ação pública nova', S('ACOES_PUBLICAS').join(',') === 'ping,autenticar,pedirRedefinicao,definirSenha,confirmarSessaoPorLink,cancelarSessaoPorLink,reagendarSessaoPorLink,concluirConexaoAgenda');
   ok('T3 a conferência do Google roda no gatilho, antes do espelho, e só lê o Google (nenhum envio, nenhum cancelamento)', /r\.recolocados \+= _calRecolocar_\(controle, prof\.profissional_id, agora\);[^\n]*\n\s*r\.calendar \+= /.test(src) && (() => { const f = src.slice(src.indexOf('function _calRecolocar_('), src.indexOf('/** Ao ligar o espelho')); return !/_enviarEmail_|_ageAvisar|estado:|cancelada/.test(f) && /_calApi_\('get'/.test(src.slice(src.indexOf('function _calEventosVivos_('), src.indexOf('function _calRecolocar_('))); })());
   ok('T4 a resposta do link público continua sem nada do Google (só dia, hora, modalidade e onde)', (() => { const r = pub({ t: tokenDe(idA2) }); return Object.keys(r).sort().join(',') === 'data,endereco,estado,hora,ja_confirmada,mapa,meet_link,modalidade,ok'; })());
   ok('T5 o token do Google nunca vai para o log', logServidor.join(' ').indexOf('tok') === -1);

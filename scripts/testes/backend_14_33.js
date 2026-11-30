@@ -240,17 +240,17 @@ tenta('D', () => {
   h.EMAILS.length = 0;
   avisar(sD);
   let e = aoPaciente()[0];
-  ok('D1 a linha abaixo do botão diz até quando, pelo prazo da Grade, sem a palavra cobrança', !!e && e.body.indexOf('Para reagendar ou cancelar, entre no COGNIATIVO. O prazo vai até quinta, 26/11, às 09:00.') !== -1 && !/cobran/i.test(e.body), e && e.body.slice(0, 500));
+  ok('D1 a linha abaixo do botão diz até quando, pelo prazo da Grade, sem a palavra cobrança', !!e && e.body.indexOf('O prazo para reagendar ou cancelar vai até quinta, 26/11, às 09:00.') !== -1 && !/cobran/i.test(e.body), e && e.body.slice(0, 500));
   grade({ avisos_sessao: 'Sim', prazo_cancelar_horas: 12, endereco: 'Rua de Exemplo, 100 - Campinas' });
   h.EMAILS.length = 0;
   avisar(sD);
   e = aoPaciente()[0];
-  ok('D2 mudou o prazo na Grade, muda a frase', !!e && e.body.indexOf('O prazo vai até quinta, 26/11, às 21:00.') !== -1, e && e.body.slice(0, 500));
+  ok('D2 mudou o prazo na Grade, muda a frase', !!e && e.body.indexOf('O prazo para reagendar ou cancelar vai até quinta, 26/11, às 21:00.') !== -1, e && e.body.slice(0, 500));
   irPara(2026, 11, 26, 22, 0);
   h.EMAILS.length = 0;
   avisar(sD, { tipo: 'lembrete' });
   e = aoPaciente()[0];
-  ok('D3 prazo já passado: a frase volta a ser só "entre no COGNIATIVO", sem prazo', !!e && e.body.indexOf('Para reagendar ou cancelar, entre no COGNIATIVO.') !== -1 && e.body.indexOf('O prazo vai até') === -1, e && e.body.slice(0, 500));
+  ok('D3 prazo já passado: os botões continuam e a frase do prazo some', !!e && e.body.indexOf('?cancelar=') !== -1 && e.body.indexOf('O prazo para') === -1 && e.body.indexOf('vai até') === -1, e && e.body.slice(0, 500));
   irPara(2026, 11, 25, 14, 0);
 });
 
@@ -258,9 +258,9 @@ tenta('D', () => {
 console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
-  ok('T1 VERSAO_PACOTE = 14.33', S('VERSAO_PACOTE') === '14.33');
-  ok('T2 nenhuma ação nova: 103 no doPost', (src.match(/\n      case '/g) || []).length === 103);
-  ok('T3 a coluna nova entra no fim de Sessoes e a de Mensagens no fim da aba', S('COLUNAS_SESSOES').slice(-1)[0] === 'lembrete_dia_em' && S('COLUNAS_MENSAGENS').slice(-1)[0] === 'confirmar');
+  ok('T1 VERSAO_PACOTE do 14.33 em diante', parseFloat(S('VERSAO_PACOTE').slice(3)) >= 33);
+  ok('T2 nenhuma ação nova neste pacote (105 no doPost desde o 14.34)', (src.match(/\n      case '/g) || []).length === 105);
+  ok('T3 a coluna nova entra no fim de Sessoes e a de Mensagens no fim da aba', S('COLUNAS_SESSOES').slice(-1)[0] === 'lembrete_dia_em' && S('COLUNAS_MENSAGENS').indexOf('confirmar') === 7);
   ok('T4 cinco caixas de aviso por sessão', S('AGENDA_AVISOS').join(',') === 'confirmacao,lembrete48,lembrete,lembrete_dia,cancelamento');
   ok('T5 o e-mail desligado é barrado antes de qualquer reserva de cota', src.indexOf("return 'desligado_msg';") < src.indexOf("var forcar = !!(extra && extra.forcar);") && src.indexOf("return 'desligado_msg';") > src.indexOf('function _ageAvisarPaciente_'));
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));

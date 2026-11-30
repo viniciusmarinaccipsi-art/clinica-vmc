@@ -373,7 +373,7 @@ tenta('V', () => {
   h.EMAILS.length = 0;
   const idV = uuid();
   r = sessao(P1, { id: idV, data: '2026-12-08', hora: '10:00', modalidade: 'online' });
-  ok('V7 criar com a caixa marcada: confirmação ao paciente, com o prazo', r.ok && r.aviso === '' && h.EMAILS.length === 1 && h.EMAILS[0].to === 'p1@exemplo.test' && h.EMAILS[0].subject === 'Sessão agendada — COGNIATIVO' && h.EMAILS[0].body.indexOf('terça, 08/12/2026, às 10:00 (On-line)') !== -1 && h.EMAILS[0].body.indexOf('Para reagendar ou cancelar, entre no COGNIATIVO.') !== -1, [r.aviso, h.EMAILS.map(e => e.subject)]);
+  ok('V7 criar com a caixa marcada: confirmação ao paciente, com o prazo', r.ok && r.aviso === '' && h.EMAILS.length === 1 && h.EMAILS[0].to === 'p1@exemplo.test' && h.EMAILS[0].subject === 'Sessão agendada — COGNIATIVO' && h.EMAILS[0].body.indexOf('terça, 08/12/2026, às 10:00 (On-line)') !== -1 && h.EMAILS[0].body.indexOf('O prazo para reagendar ou cancelar vai até') !== -1, [r.aviso, h.EMAILS.map(e => e.subject)]);
   h.EMAILS.length = 0;
   r = sessao(P1, { data: '2026-12-08', hora: '11:00', avisos: ['lembrete'] });
   ok('V8 criar sem a caixa da confirmação: nenhum e-mail', r.ok && r.aviso === 'caixa' && h.EMAILS.length === 0, r.aviso);

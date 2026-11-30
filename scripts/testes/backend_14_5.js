@@ -345,10 +345,10 @@ tenta('U', () => {
 console.log('V. 14.5.4 — o paciente sempre confirma depois (e-mails de remarcação e de pedido aprovado com o botão)');
 tenta('V', () => {
   grade({ avisos_sessao: 'Sim', endereco: ATUAL, endereco_novo: '', endereco_novo_desde: '' });
-  const SOB = 'Para reagendar ou cancelar, entre no COGNIATIVO.';
+  const SOB = 'O prazo para reagendar ou cancelar vai até';
   const JA = 'Sua presença já está confirmada.';
   const pede = e => e.body.indexOf('?confirmar=') !== -1 && html(e).indexOf('?confirmar=') !== -1 && html(e).indexOf('Confirmar presença') !== -1 && e.body.indexOf(SOB) !== -1 && html(e).indexOf(SOB) !== -1 && e.body.indexOf(JA) === -1;
-  const naoPede = e => e.body.indexOf('?confirmar=') === -1 && html(e).indexOf('?confirmar=') === -1 && html(e).indexOf('Confirmar presença') === -1 && html(e).indexOf('Ver minhas sessões') !== -1 && e.body.indexOf(JA) !== -1 && html(e).indexOf(JA) !== -1 && e.body.indexOf(SOB) === -1;
+  const naoPede = e => e.body.indexOf('?confirmar=') === -1 && html(e).indexOf('?confirmar=') === -1 && html(e).indexOf('Confirmar presença') === -1 && html(e).indexOf('Ver minhas sessões') !== -1 && e.body.indexOf(JA) !== -1 && html(e).indexOf(JA) !== -1;
   const tokDe = e => (e.body.match(/\?confirmar=([A-Za-z0-9_.-]+)/) || [])[1];
   const eventosConf = id => prof('profLerAgenda', PER).eventos.filter(ev => ev.tipo === 'confirmou' && ev.sigla === P1 && ev.data === lida(id).data && ev.hora === lida(id).hora);
   const pedir = (id, d) => { const idP = uuid(); const r = pac(P1, 'pacientePedirAgenda', { dados: Object.assign({ id: idP, tipo: 'remarcar', sessao_id: id }, d) }); if (!r.ok) throw new Error('pedido: ' + JSON.stringify(r).slice(0, 200)); return idP; };
