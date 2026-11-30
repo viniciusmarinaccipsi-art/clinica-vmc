@@ -27729,7 +27729,7 @@ function locRender_() {
   document.getElementById('locBtnSalvar').disabled = LOC.ocupado;
 }
 function locTipoMudou_() { locLer_(); LOC.p.erro = ''; locRender_(); }
-function locCorEscolher_(cor) { if (!LOC.p || LOC.ocupado) return; locLer_(); LOC.p.cor = cor; locRender_(); }
+function locCorEscolher_(cor) { if (!LOC.p || LOC.ocupado) return; locLer_(); LOC.p.cor = cor; if (LOC.p.nome) LOC.p.erro = ''; locRender_(); } // o aviso de nome some quando o nome já foi escrito
 function locFechar_() {
   var m = document.getElementById('locModal');
   if (m) m.classList.remove('show');
