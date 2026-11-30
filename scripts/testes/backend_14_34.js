@@ -331,7 +331,7 @@ console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 VERSAO_PACOTE = 14.34', S('VERSAO_PACOTE') === '14.34');
-  ok('T2 duas ações novas: 105 no doPost', (src.match(/\n      case '/g) || []).length === 105, (src.match(/\n      case '/g) || []).length);
+  ok('T2 duas ações novas: 106 no doPost', (src.match(/\n      case '/g) || []).length === 106, (src.match(/\n      case '/g) || []).length);
   ok('T3 as duas são públicas e rodam dentro da trava', ['cancelarSessaoPorLink', 'reagendarSessaoPorLink'].every(a => S('ACOES_PUBLICAS').indexOf(a) !== -1 && S('ACOES_COM_TRAVA').indexOf(a) !== -1));
   ok('T4 as colunas novas entram no fim de Mensagens', S('COLUNAS_MENSAGENS').slice(-2).join(',') === 'reagendar,cancelar');
   ok('T5 a ação vai assinada no token: os três começam diferente', S('_ageTokenLink_')('conf', 'A', 'B') !== S('_ageTokenLink_')('canc', 'A', 'B') && S('_ageTokenLink_')('canc', 'A', 'B') !== S('_ageTokenLink_')('reag', 'A', 'B') &&

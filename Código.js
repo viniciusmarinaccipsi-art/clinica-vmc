@@ -481,6 +481,10 @@ function _despachar_(acao, payload, s) {
         resposta = profApagarBloqueio(s, payload.id, payload.periodo);
         break;
 
+      case 'profSalvarLocal': // 14.38
+        resposta = profSalvarLocal(s, payload.dados, payload.periodo);
+        break;
+
       case 'profSalvarLembreteAgenda': // 14.26
         resposta = profSalvarLembreteAgenda(s, payload.dados, payload.periodo);
         break;
@@ -747,6 +751,7 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
 // 14.12: gravacoes da Agenda — nenhuma delas muda a aba Profissionais, entao o cadastro do profissional e lido uma vez por chamada
 var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio',
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
+  'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
   'profDecidirPedido', 'profAvisarSessao', 'profMarcarEventosVistos', 'profMarcarStatusLote',
@@ -914,6 +919,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarLembrete', 'profEncerrarLembrete', 'profLembrarAgora', // 19.2.1
   'profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio', 'profDecidirPedido', // 14.3; profApagarSessao no 14.24
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
+  'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
   'pacienteAgendarSessao', 'pacienteConfirmarSessao', 'pacienteCancelarSessao', 'pacientePedirAgenda', // 14.3
@@ -7076,7 +7082,7 @@ var COLUNAS_SESSOES = ['id', 'sigla', 'data', 'hora_inicio', 'duracao_min', 'mod
   'cancel_no_prazo', // 14.20: 'Sim' = o paciente avisou dentro do prazo; 'Nao' = fora do prazo; vazio = nao foi o paciente
   'reagendada_para', // 14.22: id da sessao nova. A original continua `estado = cancelada`; com esta coluna preenchida a tela a mostra como "Reagendada"
   'aviso_ultimo', // 14.27: o ultimo e-mail enviado ao paciente sobre a sessao, 'tipo|AAAA-MM-DD HH:mm' (o balao da grade mostra)
-  'lembrete_dia_em']; // 14.33: marca do lembrete do dia (terceiro automatico); 'dispensado' = a sessao nasceu ja dentro do prazo dele
+  'lembrete_dia_em', 'local']; // 14.38: `local` = id do local de atendimento (vazio = o padrao da modalidade naquela data) · 14.33: marca do lembrete do dia (terceiro automatico); 'dispensado' = a sessao nasceu ja dentro do prazo dele
 // 14.27: historico de eventos da sessao. Uma linha por evento, texto literal; a aba nasce no primeiro evento.
 // tipo: mudou | status | cancelada | apagada | reagendada | confirmou | email | whatsapp. quem: profissional | paciente | sistema.
 var ABA_EVENTOS_SESSOES = 'Eventos_Sessoes';
@@ -7414,12 +7420,14 @@ function _ageConfig_(controle) {
   // 14.12: uma leitura por chamada; quem recebe leva uma copia, e _ageConfigGravar_ e a Grade esquecem a guardada
   if (_MEMO_.age && controle) {
     var pronta = _MEMO_.age.cfg.get(controle);
-    if (!pronta) { pronta = _ageConfigLer_(controle); _MEMO_.age.cfg.set(controle, pronta); }
+    if (!pronta) { pronta = _ageConfigLer_(controle); pronta.locais = _locaisLer_(controle, pronta); _MEMO_.age.cfg.set(controle, pronta); } // 14.38: os locais vao junto com a configuracao
     var copia = {};
     for (var k in pronta) copia[k] = pronta[k];
     return copia;
   }
-  return _ageConfigLer_(controle);
+  var semMemo = _ageConfigLer_(controle);
+  semMemo.locais = _locaisLer_(controle, semMemo); // 14.38
+  return semMemo;
 }
 
 function _ageConfigLer_(controle) {
@@ -7593,7 +7601,7 @@ function confirmarSessaoPorLink(token) {
   var cedo = !ja && !_ageConfirmaAberta_(x.data, x.hora_inicio, agora, cfgL); // 14.26.1
   if (!ja && !cedo) _ageGravar_(aba, COLUNAS_SESSOES, x.__linha, { confirmada_em: agora.carimbo, atualizado_em: agora.carimbo, gcal_sinc: 'pendente' }); // 14.11: a confirmacao vai ao evento do Google na rodada seguinte
   var online = x.modalidade === 'online';
-  var ender = online ? '' : _ageEndereco_(cfgL, x.data);
+  var ender = online ? '' : _ageEndereco_(cfgL, x.data, x.local);
   if (cedo) return { ok: false, codigo: 'cedo', erro: _ageConfirmaAbreFrase_(x.data, x.hora_inicio, cfgL), abre: _ageConfirmaAbreEm_(x.data, x.hora_inicio, cfgL), data: x.data, hora: _lemHora_(x.hora_inicio),
     modalidade: online ? 'online' : 'presencial', estado: 'agendada', endereco: ender, mapa: _ageMapa_(ender), meet_link: online ? String(x.meet_link || '') : '' };
   return { ok: true, ja_confirmada: ja, data: x.data, hora: _lemHora_(x.hora_inicio), modalidade: online ? 'online' : 'presencial',
@@ -7827,7 +7835,7 @@ function _ageReagendadaDe_(ctx, x) {
 function _ageReagendar_(ctx, agora, x, data, hora, extra) {
   var novoId = ('rg-' + x.id).slice(0, 60), semCobranca = x.cobrada === 'Sim' || !!x.reposicao_de;
   var nova = { id: novoId, sigla: x.sigla, data: data, hora_inicio: hora, duracao_min: String(_ageDur_(x.duracao_min, ctx.cfg.duracao_slot_min)),
-    modalidade: x.modalidade, valor: x.valor, notas: x.notas || '', estado: 'agendada', cobrada: semCobranca ? 'Nao' : '',
+    modalidade: x.modalidade, local: x.local || '', valor: x.valor, notas: x.notas || '', estado: 'agendada', cobrada: semCobranca ? 'Nao' : '',
     reposicao_de: x.reposicao_de || (x.cobrada === 'Sim' ? x.id : ''), origem: extra.origem, avisos: x.avisos,
     criado_em: agora.carimbo, criado_por: extra.criado_por, atualizado_em: agora.carimbo };
   _ageNovaSessao_(ctx, agora, nova);
@@ -7845,6 +7853,7 @@ function _ageSessaoProf_(ctx, x, pacs) {
   var p = pacs[_siglaChave_(x.sigla)] || { nome: x.sigla, telefone: '', email: '' };
   return { id: x.id, sigla: x.sigla, nome: p.nome, data: x.data, hora: _lemHora_(x.hora_inicio),
     duracao_min: _ageDur_(x.duracao_min, ctx.cfg.duracao_slot_min), modalidade: x.modalidade === 'online' ? 'online' : 'presencial',
+    local: (function (l) { return l ? l.id : ''; })(_ageLocalDe_(ctx.cfg, x)), // 14.38: o local que vale para a sessao (o gravado ou o padrao)
     valor: x.valor, notas: x.notas, serie_id: x.serie_id, estado: x.estado || 'agendada', cobrada: x.cobrada,
     reposicao_de: x.reposicao_de, reposta_em: _ageRepostaEm_(ctx, x.id), pode_repor: _agePodeRepor_(ctx, x), origem: x.origem || 'profissional',
     pode_apagar: _agePodeApagar_(ctx, x), // 14.24
@@ -7855,8 +7864,8 @@ function _ageSessaoProf_(ctx, x, pacs) {
     reagendada_de: (function (o) { return o ? { id: o.id, data: o.data, hora: _lemHora_(o.hora_inicio) } : null; })(_ageReagendadaDe_(ctx, x)),
     pedido_reagendar: ctx.pedidos.some(function (q) { return q.sessao_id === x.id && q.tipo === 'remarcar' && q.estado === 'pendente'; }),
     link_confirmar: ((x.estado === 'agendada' || x.estado === '') && ctx.profId) ? _ageLinkConfirmar_(ctx.profId, x.id) : '', // 14.4
-    meet_link: x.modalidade === 'online' ? (x.meet_link || '') : '', endereco: x.modalidade === 'online' ? '' : _ageEndereco_(ctx.cfg, x.data), // 14.5
-    mapa: x.modalidade === 'online' ? '' : _ageMapa_(_ageEndereco_(ctx.cfg, x.data)), no_calendar: !!x.gcal_evento,
+    meet_link: x.modalidade === 'online' ? (x.meet_link || '') : '', endereco: x.modalidade === 'online' ? '' : _ageEndereco_(ctx.cfg, x.data, x.local), // 14.5
+    mapa: x.modalidade === 'online' ? '' : _ageMapa_(_ageEndereco_(ctx.cfg, x.data, x.local)), no_calendar: !!x.gcal_evento,
     telefone: p.telefone, tem_email: !!p.email,
     proxima: _ageProximaDoPaciente_(ctx, x), confirmada_em: x.confirmada_em || '', aviso_ultimo: _ageAvisoUltimo_(x), // 14.27: o balao da grade
     credito: _ageViraCredito_(ctx, x), // 14.28: cancelada sem cobranca que ja estava paga
@@ -7979,12 +7988,18 @@ function _ageIdValido_(id) { return /^[A-Za-z0-9-]{8,64}$/.test(String(id === un
 function _ageValidarSessao_(d, cfg) {
   var v = { data: String(d.data || '').trim(), hora: _lemHora_(d.hora), dur: _ageDur_(d.duracao_min, cfg.duracao_slot_min),
     modalidade: d.modalidade === 'online' ? 'online' : 'presencial',
+    local: undefined, // 14.38
     valor: String(d.valor === undefined || d.valor === null ? '' : d.valor).replace(/[^0-9.,]/g, '').slice(0, 12),
     notas: String(d.notas === undefined || d.notas === null ? '' : d.notas).replace(/\s+/g, ' ').trim().slice(0, AGENDA_NOTAS_MAX),
     avisos: (function (l) { return l.join(',') + (l.indexOf('lembrete_dia') === -1 ? (l.length ? ',' : '') + AVISO_SEM_DIA : ''); })(_ageAvisosLista_(d.avisos)) }; // 14.33: sem o lembrete do dia, grava a marca
   if (_lemDia_(v.data) === null) return { ok: false, erro: 'Escolha a data.' };
   if (!v.hora) return { ok: false, erro: 'Escolha o horário.' };
   if (_ageMin_(v.hora) + v.dur > 1440) return { ok: false, erro: 'Escolha o horário.' };
+  if (d.local !== undefined && d.local !== null && String(d.local) !== '') { // 14.38: o local escolhido na janela manda na modalidade
+    var locV = ((cfg && cfg.locais) || []).filter(function (l) { return l.id === String(d.local); })[0];
+    if (!locV) return { ok: false, codigo: 'sem_local', erro: 'Escolha o local.' };
+    v.local = locV.id; v.modalidade = locV.tipo;
+  }
   v.ok = true;
   return v;
 }
@@ -8162,7 +8177,7 @@ function montarEmailSessao(tipo, p) {
   if (['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'remarcacao', 'pedido_aprovado'].indexOf(tipo) !== -1) {
     var ondeFrase = '';
     if (x.modalidade === 'online' && p.meet) { ondeFrase = 'A sessão acontece pelo Google Meet.'; extra = { rotulo: 'Iniciar sessão on-line', url: p.meet }; } // 14.17: o mesmo nome para o profissional e para o paciente
-    else if (x.modalidade !== 'online' && p.endereco) { ondeFrase = 'Endereço: ' + p.endereco + '.'; extra = { rotulo: 'Abrir o endereço no mapa', url: _ageMapa_(p.endereco) }; }
+    else if (x.modalidade !== 'online' && p.endereco) { ondeFrase = 'Endereço: ' + (p.local_nome ? p.local_nome + ', ' : '') + p.endereco + '.'; extra = { rotulo: 'Abrir o endereço no mapa', url: _ageMapa_(p.endereco) }; }
     // 14.30: com o marcador {onde} no texto, a frase do local entra onde o profissional pos; sem ele, vai no fim, como sempre
     if (t.paragrafo.indexOf('{onde}') !== -1) t.paragrafo = t.paragrafo.replace(/\s*\{onde\}/g, ondeFrase ? ' ' + ondeFrase : '').trim();
     else if (ondeFrase) t.paragrafo += ' ' + ondeFrase;
@@ -8210,7 +8225,11 @@ function _ageAvisarPaciente_(ctx, profId, pac, tipo, sessao, caixa, extra) {
     if (!sessao.meet_link && sessao.id && ctx.controle && tipo !== 'cancelamento' && tipo !== 'pedido_recusado') sessao.meet_link = _calSincronizar_(ctx.controle, profId, { ids: [sessao.id], max: 1 })[sessao.id] || '';
     p.meet = sessao.meet_link || '';
   } else if (sessao.data) {
-    p.endereco = _ageEndereco_(ctx.cfg, sessao.data);
+    var locId = sessao.local; // 14.38: o objeto da sessao que chega aqui nem sempre traz o local; a planilha traz
+    if (locId === undefined && sessao.id && ctx.abaS) { var gravadaLoc = _ageLer_(ctx.abaS).filter(function (y) { return y.id === sessao.id; })[0]; locId = gravadaLoc ? gravadaLoc.local : ''; }
+    var locE = _ageLocalDe_(ctx.cfg, { modalidade: 'presencial', data: sessao.data, local: locId });
+    p.endereco = _ageEndereco_(ctx.cfg, sessao.data, locId);
+    p.local_nome = (locE && !locE.deduzido) ? locE.nome : '';
   }
   var email = montarEmailSessao(tipo, p);
   var icsDe = { confirmacao: 'PUBLISH', serie: 'PUBLISH', remarcacao: 'PUBLISH', pedido_aprovado: 'PUBLISH', cancelamento: 'CANCEL' }[tipo];
@@ -8318,7 +8337,7 @@ function profSalvarSessao(s, dados, periodo) {
       conflito: oc, avisos: avisoDe(v.data), seguintes: seguintes.length } };
     if (oc) return _ageRecusa_(oc);
     var anterior = { data: existente.data, hora_inicio: existente.hora_inicio };
-    var campos = { data: v.data, hora_inicio: v.hora, duracao_min: String(v.dur), modalidade: v.modalidade, valor: existente.reposicao_de ? existente.valor : v.valor,
+    var campos = { data: v.data, hora_inicio: v.hora, duracao_min: String(v.dur), modalidade: v.modalidade, local: v.local !== undefined ? v.local : (existente.local || ''), valor: existente.reposicao_de ? existente.valor : v.valor,
       notas: v.notas, avisos: v.avisos, atualizado_em: agora.carimbo };
     if (mudouQuando) { // 14.4: a confirmacao cai e os lembretes voltam a valer para a data nova
       var marcas = _ageMarcasLembrete_(v.data, v.hora, agora, _msgLer_(ctx.controle));
@@ -8332,7 +8351,7 @@ function profSalvarSessao(s, dados, periodo) {
     _ageGravar_(ctx.abaS, COLUNAS_SESSOES, existente.__linha, campos);
     var naoAlteradas = plano.puladas;
     plano.movidas.forEach(function (m) {
-      var x = m.x, camposSeg = { hora_inicio: v.hora, duracao_min: String(v.dur), modalidade: v.modalidade, valor: v.valor, notas: v.notas, avisos: v.avisos, atualizado_em: agora.carimbo };
+      var x = m.x, camposSeg = { hora_inicio: v.hora, duracao_min: String(v.dur), modalidade: v.modalidade, local: v.local !== undefined ? v.local : (x.local || ''), valor: v.valor, notas: v.notas, avisos: v.avisos, atualizado_em: agora.carimbo };
       if (m.data !== m.de || m.horaDe !== v.hora) { // mudou o dia ou a hora: o paciente confirma de novo e os lembretes valem para a data nova
         var marcasSeg = _ageMarcasLembrete_(m.data, v.hora, agora, _msgLer_(ctx.controle));
         camposSeg.data = m.data; camposSeg.confirmada_em = ''; camposSeg.ultimo_aviso_em = marcasSeg.ultimo_aviso_em; camposSeg.lembrete48_em = marcasSeg.lembrete48_em; camposSeg.lembrete_dia_em = marcasSeg.lembrete_dia_em;
@@ -8354,7 +8373,7 @@ function profSalvarSessao(s, dados, periodo) {
     return _ageResposta_(alvo, resp, periodo, agora);
   }
 
-  var base = { sigla: alvo.sigla, hora_inicio: v.hora, duracao_min: String(v.dur), modalidade: v.modalidade, valor: v.valor, notas: v.notas,
+  var base = { sigla: alvo.sigla, hora_inicio: v.hora, duracao_min: String(v.dur), modalidade: v.modalidade, local: v.local || '', valor: v.valor, notas: v.notas,
     estado: 'agendada', origem: 'profissional', avisos: v.avisos, criado_em: agora.carimbo, criado_por: String(alvo.nome || ''), atualizado_em: agora.carimbo };
 
   var repoe = String(d.reposicao_de || '').trim();
@@ -8957,8 +8976,8 @@ function _ageMinhas_(ctx, alvo, agora) {
       reagendada_de: (function (o) { return o ? { data: o.data, hora: _lemHora_(o.hora_inicio) } : null; })(_ageReagendadaDe_(ctx, x)),
       pode_repor: _agePodeRepor_(ctx, x) && !pend,
       meet_link: (agendada && futura && x.modalidade === 'online') ? (x.meet_link || '') : '', // 14.5
-      endereco: (agendada && futura && x.modalidade !== 'online') ? _ageEndereco_(ctx.cfg, x.data) : '',
-      mapa: (agendada && futura && x.modalidade !== 'online') ? _ageMapa_(_ageEndereco_(ctx.cfg, x.data)) : '',
+      endereco: (agendada && futura && x.modalidade !== 'online') ? _ageEndereco_(ctx.cfg, x.data, x.local) : '',
+      mapa: (agendada && futura && x.modalidade !== 'online') ? _ageMapa_(_ageEndereco_(ctx.cfg, x.data, x.local)) : '',
       pedido: ultimo ? { tipo: ultimo.tipo, estado: ultimo.estado, data: ultimo.data, hora: _lemHora_(ultimo.hora), sugestao: ultimo.sugestao || '' } : null };
   }).sort(function (a, b) { var p = a.data + ' ' + a.hora, q = b.data + ' ' + b.hora; return p < q ? -1 : (p > q ? 1 : 0); });
   // 14.7: pedidos de agendamento do paciente — o que espera resposta e o que foi recusado ha ate 7 dias (so de horario que ainda nao passou)
@@ -9523,9 +9542,99 @@ function rodarMonitorAgora() {
 
 function _age2_(n) { return ('0' + Math.floor(n)).slice(-2); }
 
+// ---------- 14.38: locais de atendimento ----------
+// Aba `Locais` na Controle, uma linha por local, texto literal (molde dos lembretes). O atendimento on-line e um local como os outros.
+// A aba nasce no primeiro Salvar; ate la os locais sao DEDUZIDOS da Config (o on-line, o endereco de hoje e o "novo endereco a partir de"),
+// e tudo funciona como antes. A sessao guarda o id do local na coluna `local`; sem ele, vale o local padrao da modalidade naquela data.
+var ABA_LOCAIS = 'Locais';
+var COLUNAS_LOCAIS = ['id', 'nome', 'tipo', 'endereco', 'cor', 'valor', 'duracao_min', 'desde', 'ativo', 'criado_em', 'atualizado_em'];
+var LOCAIS_CORES = ['azul', 'safira', 'turquesa', 'verde-agua', 'bambu', 'oliva', 'lilas', 'violeta', 'rosa', 'ameixa', 'areia', 'cinza'];
+var LOCAIS_MAX = 20;
+
+function _locaisDeduzidos_(cfg) {
+  var c = cfg || {}, ls = [
+    { id: 'loc-online', nome: 'On-line', tipo: 'online', endereco: '', cor: 'azul', valor: '', duracao_min: '', desde: '', ativo: true, deduzido: true },
+    { id: 'loc-consultorio', nome: 'Consultório', tipo: 'presencial', endereco: String(c.endereco || ''), cor: 'verde-agua', valor: '', duracao_min: '', desde: '', ativo: true, deduzido: true }];
+  if (c.endereco_novo && c.endereco_novo_desde) ls.push({ id: 'loc-consultorio-novo', nome: 'Consultório (novo endereço)', tipo: 'presencial', endereco: String(c.endereco_novo),
+    cor: 'lilas', valor: '', duracao_min: '', desde: String(c.endereco_novo_desde), ativo: true, deduzido: true });
+  return ls;
+}
+function _locaisLer_(controle, cfg) {
+  var aba = controle ? controle.getSheetByName(ABA_LOCAIS) : null;
+  var linhas = aba ? _lembretesLer_(aba) : [];
+  if (!linhas.length) return _locaisDeduzidos_(cfg);
+  return linhas.map(function (l) {
+    return { id: String(l.id), nome: String(l.nome || ''), tipo: l.tipo === 'online' ? 'online' : 'presencial', endereco: l.tipo === 'online' ? '' : String(l.endereco || ''),
+      cor: LOCAIS_CORES.indexOf(l.cor) !== -1 ? l.cor : 'cinza', valor: String(l.valor || ''), duracao_min: parseInt(l.duracao_min, 10) > 0 ? parseInt(l.duracao_min, 10) : '',
+      desde: _lemDia_(l.desde) === null ? '' : String(l.desde), ativo: String(l.ativo || '').toLowerCase() !== 'nao', deduzido: false };
+  });
+}
+/** O local de uma sessao: o gravado nela (se ainda combina com a modalidade); senao o padrao — o on-line, ou o presencial que vale naquela data. Funcao pura. */
+function _ageLocalDe_(cfg, x) {
+  var ls = (cfg && cfg.locais) || [], online = x && x.modalidade === 'online', tipo = online ? 'online' : 'presencial';
+  var gravado = (x && x.local) ? ls.filter(function (l) { return l.id === x.local; })[0] : null;
+  if (gravado && gravado.tipo === tipo) return gravado;
+  var data = String((x && x.data) || '');
+  var doTipo = ls.filter(function (l) { return l.tipo === tipo && l.ativo; });
+  if (online) return doTipo[0] || null;
+  var valem = doTipo.filter(function (l) { return !l.desde || !data || l.desde <= data; }), melhor = null;
+  valem.forEach(function (l) { if (!melhor || String(l.desde || '') > String(melhor.desde || '')) melhor = l; });
+  return melhor || doTipo[0] || null;
+}
+/**
+ * Cria ou edita um local de atendimento. `dados`: { id, nome, tipo, endereco, cor, valor, duracao_min, desde, ativo }.
+ * No primeiro Salvar a aba nasce com os locais deduzidos (os ids nao mudam) e depois recebe a mudanca. O tipo de um local que ja tem
+ * sessao nao muda (a sessao perderia o sentido); desativar some das listas e as sessoes antigas continuam com ele.
+ */
+function profSalvarLocal(s, dados, periodo) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _ageProf_(s);
+  if (!alvo.ok) return alvo;
+  if (!_ageIdValido_(d.id)) return { ok: false, erro: 'Parametros incompletos' };
+  var id = String(d.id).trim(), agora = _lemAgora_();
+  var limpa = function (v, max) { return String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max); };
+  var nome = limpa(d.nome, 60), tipo = d.tipo === 'online' ? 'online' : 'presencial', cor = String(d.cor || '');
+  if (!nome) return { ok: false, codigo: 'sem_nome', erro: 'Escreva o nome do local.' };
+  if (LOCAIS_CORES.indexOf(cor) === -1) return { ok: false, codigo: 'sem_cor', erro: 'Escolha a cor do local.' };
+  var desde = String(d.desde || '').trim();
+  if (desde && _lemDia_(desde) === null) return { ok: false, erro: 'Data inválida.' };
+  var dur = parseInt(d.duracao_min, 10);
+  var cfg = _ageConfig_(alvo.controle), atuais = cfg.locais || [];
+  var aba = _ageAba_(alvo.controle, ABA_LOCAIS, COLUNAS_LOCAIS, true);
+  if (!_lembretesLer_(aba).length) { // primeira vez: os deduzidos viram linhas, com os mesmos ids
+    _locaisDeduzidos_(cfg).forEach(function (l) {
+      _ageGravar_(aba, COLUNAS_LOCAIS, 0, { id: l.id, nome: l.nome, tipo: l.tipo, endereco: l.endereco, cor: l.cor, valor: '', duracao_min: '', desde: l.desde, ativo: 'Sim', criado_em: agora.carimbo, atualizado_em: agora.carimbo });
+    });
+  }
+  var linhas = _lembretesLer_(aba), existente = linhas.filter(function (x) { return x.id === id; })[0];
+  if (!existente && linhas.length >= LOCAIS_MAX) return { ok: false, erro: 'Limite de locais atingido.' };
+  if (linhas.some(function (x) { return x.id !== id && String(x.nome || '').toLowerCase() === nome.toLowerCase(); })) return { ok: false, codigo: 'nome_repetido', erro: 'Já existe um local com esse nome.' };
+  if (existente && existente.tipo !== tipo) {
+    var usado = _ageLer_(_ageAba_(alvo.controle, ABA_SESSOES, COLUNAS_SESSOES, false)).some(function (x) { return x.local === id; }) || atuais.filter(function (l) { return l.tipo === existente.tipo && l.ativo; }).length <= 1;
+    if (usado) return { ok: false, codigo: 'tipo_em_uso', erro: 'O tipo deste local não pode mudar: ele já tem sessões ou é o único desse tipo. Crie outro local.' };
+  }
+  var ativo = d.ativo !== false;
+  if (!ativo) { // sempre sobra um local ativo de cada tipo que ja existe: a sessao sem local precisa de um padrao
+    var outros = linhas.filter(function (x) { return x.id !== id && x.tipo === tipo && String(x.ativo || '').toLowerCase() !== 'nao'; });
+    if (!outros.length) return { ok: false, codigo: 'ultimo', erro: 'Este é o único local ' + (tipo === 'online' ? 'on-line' : 'presencial') + ' ativo. Crie ou reative outro antes de desativar este.' };
+  }
+  var campos = { nome: nome, tipo: tipo, endereco: tipo === 'online' ? '' : limpa(d.endereco, 200), cor: cor,
+    valor: String(d.valor === undefined || d.valor === null ? '' : d.valor).replace(/[^0-9.,]/g, '').slice(0, 12), duracao_min: (dur >= 10 && dur <= 240) ? String(dur) : '',
+    desde: desde, ativo: ativo ? 'Sim' : 'Nao', atualizado_em: agora.carimbo };
+  if (!existente) { campos.id = id; campos.criado_em = agora.carimbo; }
+  _ageGravar_(aba, COLUNAS_LOCAIS, existente ? existente.__linha : 0, campos);
+  _ageEsquecer_(aba);
+  if (_MEMO_.age) _MEMO_.age.cfg = new Map(); // a configuracao guardada na chamada leva os locais: le de novo
+  return _ageResposta_(alvo, { ok: true }, periodo, agora);
+}
+
 /** Endereco do consultorio que vale na data da sessao (o novo a partir de `endereco_novo_desde`). */
-function _ageEndereco_(cfg, dataIso) {
+function _ageEndereco_(cfg, dataIso, localId) {
   var c = cfg || {};
+  if (c.locais && c.locais.length) { // 14.38: o endereco e o do local da sessao (ou o do local presencial que vale na data)
+    var loc = _ageLocalDe_(c, { modalidade: 'presencial', data: dataIso, local: localId });
+    if (loc) return loc.endereco || '';
+  }
   if (c.endereco_novo && c.endereco_novo_desde && String(dataIso || '') >= c.endereco_novo_desde) return c.endereco_novo;
   return c.endereco || '';
 }
@@ -9561,7 +9670,7 @@ function _ageIcs_(sessoes, profissional, cfg, metodo, utc) {
     var ini = _ageMin_(_lemHora_(x.hora_inicio || x.hora));
     if (ini === null || _lemDia_(x.data) === null || !x.id) return;
     var dur = _ageDur_(x.duracao_min, cfg.duracao_slot_min), online = x.modalidade === 'online';
-    var local = online ? (x.meet_link || 'On-line') : _ageEndereco_(cfg, x.data);
+    var local = online ? (x.meet_link || 'On-line') : _ageEndereco_(cfg, x.data, x.local);
     L.push('BEGIN:VEVENT', 'UID:' + x.id + '@cogniativo', 'DTSTAMP:' + utc.carimbo, 'SEQUENCE:' + utc.seq,
       'DTSTART:' + _ageIcsUtc_(x.data, ini), 'DTEND:' + _ageIcsUtc_(x.data, ini + dur), 'SUMMARY:' + icsTexto('Sessão com ' + profissional));
     if (local) L.push('LOCATION:' + icsTexto(local));
@@ -9646,7 +9755,7 @@ function _calEvento_(x, pac, cfg) {
   var ini = _ageMin_(_lemHora_(x.hora_inicio)), dur = _ageDur_(x.duracao_min, cfg.duracao_slot_min), online = x.modalidade === 'online';
   var ev = { summary: 'Sessão de Psicoterapia — ' + (pac ? pac.nome : x.sigla),
     start: { dateTime: _calQuando_(x.data, ini), timeZone: 'America/Sao_Paulo' }, end: { dateTime: _calQuando_(x.data, ini + dur), timeZone: 'America/Sao_Paulo' },
-    colorId: CAL_COR[online ? 'online' : 'presencial'], location: online ? '' : _ageEndereco_(cfg, x.data),
+    colorId: CAL_COR[online ? 'online' : 'presencial'], location: online ? '' : _ageEndereco_(cfg, x.data, x.local),
     description: 'Criado pelo COGNIATIVO.' + (x.reposicao_de ? ' Reposição.' : '') + (x.confirmada_em ? ' Presença confirmada pelo paciente.' : ''), // 14.11
     status: 'confirmed', extendedProperties: { 'private': { cogniativo: x.id } } };
   // um link do Meet por sessao on-line, nunca o mesmo: cada evento pede a sua propria sala
