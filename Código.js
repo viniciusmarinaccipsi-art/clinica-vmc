@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.39';
+var VERSAO_PACOTE = '14.35';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -2360,6 +2360,11 @@ function _enviarEmail_(para, email, profId) {
       de = _emailRemetente_(profId);
       if (!de) return false;
       if (de.modo === 'gmail') return _gmailEnviar_(profId, de, para, email);
+      // 14.35: o dono com a conta conectada manda o convite por ela; se o Gmail recusar, o e-mail sai como sempre, com o arquivo em anexo
+      if (email.convite && de.convite) {
+        if (_gmailEnviar_(profId, { modo: 'gmail', nome: de.nome, conta: de.contaConvite }, para, email)) return true;
+        email.anexo = { nome: 'sessao.ics', texto: email.convite.texto }; email.convite = null;
+      }
     }
     var msg = { to: para, subject: email.assunto, body: email.texto, htmlBody: email.html, name: de ? de.nome : 'COGNIATIVO' };
     var logo = _logoEmailBlob_();
@@ -2394,8 +2399,11 @@ function _emailRemetente_(profId) {
     var prof = buscarProfissional(profId) || {};
     var nome = String(prof.nome_completo || '').replace(/[\r\n"<>]/g, ' ').trim() || 'COGNIATIVO';
     var g = _gcalGuardada_(profId);
-    if (_calDoDono_(profId)) de = { modo: 'dono', nome: nome, conta: normalizarEmail(prof.email) };
-    else if (g && g.conta && String(g.escopos || '').indexOf(GCAL_ESCOPO_EMAIL) !== -1) de = { modo: 'gmail', nome: nome, conta: String(g.conta) };
+    var comEnvio = !!(g && g.conta && String(g.escopos || '').indexOf(GCAL_ESCOPO_EMAIL) !== -1);
+    // 14.35: `convite` = este remetente consegue mandar o e-mail no formato de convite de agenda (so pelo Gmail da conta conectada;
+    // o MailApp do dono anexa arquivo, mas nao manda convite). O dono que conectou a conta com a permissao de enviar tambem manda.
+    if (_calDoDono_(profId)) de = { modo: 'dono', nome: nome, conta: normalizarEmail(prof.email), convite: comEnvio, contaConvite: comEnvio ? String(g.conta) : '' };
+    else if (comEnvio) de = { modo: 'gmail', nome: nome, conta: String(g.conta), convite: true, contaConvite: String(g.conta) };
   } catch (e) { de = null; }
   _MEMO_.emailDe[profId] = de;
   return de;
@@ -2419,6 +2427,24 @@ function _mimeMontar_(de, para, email) {
   var parte = function (tipo, b64, extras) {
     return ['Content-Type: ' + tipo, 'Content-Transfer-Encoding: base64'].concat(extras || []).join(nl) + nl + nl + _mimeLinhas_(b64) + nl;
   };
+  // 14.35: convite de agenda — a estrutura que Gmail, Outlook e iPhone leem como convite (provada no Gmail em 24/11/2026):
+  // mixed > alternative (texto, [related: html + logo], calendario com o metodo) + o arquivo invite.ics
+  if (email.convite && email.convite.texto) {
+    var met = email.convite.metodo === 'CANCEL' ? 'CANCEL' : 'REQUEST';
+    var c = ['From: ' + _mimePalavra_(de.nome) + ' <' + limpo(de.conta) + '>', 'To: ' + limpo(para), 'Subject: ' + _mimePalavra_(limpo(email.assunto)),
+      'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + M + '"', '',
+      '--' + M, 'Content-Type: multipart/alternative; boundary="' + A + '"', '',
+      '--' + A, parte('text/plain; charset=UTF-8', _mimeB64_(email.texto || '')),
+      '--' + A, 'Content-Type: multipart/related; boundary="' + R + '"', '',
+      '--' + R, parte('text/html; charset=UTF-8', _mimeB64_(email.html || ''))];
+    if (EMAIL_LOGO_PNG_B64) c.push('--' + R, parte('image/png; name="cogniativo.png"', EMAIL_LOGO_PNG_B64, ['Content-ID: <logo>', 'Content-Disposition: inline; filename="cogniativo.png"']));
+    c.push('--' + R + '--', '',
+      '--' + A, parte('text/calendar; charset=UTF-8; method=' + met, _mimeB64_(email.convite.texto)),
+      '--' + A + '--', '',
+      '--' + M, parte('application/ics; name="invite.ics"', _mimeB64_(email.convite.texto), ['Content-Disposition: attachment; filename="invite.ics"']),
+      '--' + M + '--', '');
+    return c.join(nl);
+  }
   var linhas = ['From: ' + _mimePalavra_(de.nome) + ' <' + limpo(de.conta) + '>', 'To: ' + limpo(para), 'Subject: ' + _mimePalavra_(limpo(email.assunto)),
     'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + M + '"', '',
     '--' + M, 'Content-Type: multipart/related; boundary="' + R + '"', '',
@@ -8060,6 +8086,7 @@ function _ageValidarSessao_(d, cfg) {
 // O padrao mora aqui; a aba `Mensagens` da Controle guarda so o que o profissional mudou (uma linha por e-mail, texto literal).
 // Marcadores do texto: {paciente} {profissional} {dia} {quando} {antes} {depois} {quantas} {pedido} {onde} {prazo}.
 var ABA_MENSAGENS = 'Mensagens';
+var MSG_CONVITE_PRIMEIRA_VEZ = "Na primeira vez, toque em 'Adicionar à agenda' para a sessão entrar no seu calendário. As próximas sessões entrarão de forma automática."; // 14.35: redacao do usuario
 var COLUNAS_MENSAGENS = ['id', 'ligado', 'horas', 'assunto', 'titulo', 'texto', 'atualizado_em', 'confirmar', 'reagendar', 'cancelar']; // 14.34: os botoes "Reagendar" e "Cancelar" de cada e-mail; // 14.33: `confirmar` = o e-mail leva o botao "Confirmar presenca"
 var MSG_HORAS = [72, 48, 36, 24, 12, 6, 3];
 var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado'];
@@ -8236,6 +8263,8 @@ function montarEmailSessao(tipo, p) {
   }
   t.paragrafo = String(t.paragrafo).replace(/\s*\{onde\}/g, '').trim();
   if (tipo === 'pedido_recusado' && !x.data) t.paragrafo = prof + ' não pôde atender ao horário que você sugeriu. Veja outros horários em Minhas sessões ou fale diretamente com ' + prof + '.';
+  // 14.35: no e-mail do agendamento que vai como convite, a frase do usuario sobre a primeira vez
+  if (p.convite && (tipo === 'confirmacao' || tipo === 'serie')) t.aviso = (t.aviso ? t.aviso + ' ' : '') + MSG_CONVITE_PRIMEIRA_VEZ;
   var ola = p.nome ? 'Olá, ' + p.nome + '.' : 'Olá.';
   var ass = p.assinatura || [];
   var textoAcoes = [];
@@ -8283,9 +8312,19 @@ function _ageAvisarPaciente_(ctx, profId, pac, tipo, sessao, caixa, extra) {
     p.endereco = _ageEndereco_(ctx.cfg, sessao.data, locId);
     p.local_nome = (locE && !locE.deduzido) ? locE.nome : '';
   }
+  // 14.35: convite de agenda. Quando o remetente manda convite (conta conectada com a permissao de enviar), TODO e-mail de uma sessao
+  // leva o convite daquela sessao (mesma identificacao: a agenda do paciente nao duplica) — agendamento, os tres lembretes, reagendamento
+  // e pedido aprovado poem ou movem o evento; o cancelamento o retira. Nas recorrentes, o e-mail unico leva o convite da primeira data;
+  // as outras entram com o lembrete de cada uma. Sem convite, fica o arquivo em anexo de sempre (14.5).
+  var remet = _emailRemetente_(profId);
+  var conviteDe = { confirmacao: 'REQUEST', serie: 'REQUEST', lembrete48: 'REQUEST', lembrete: 'REQUEST', lembrete_dia: 'REQUEST', remarcacao: 'REQUEST', pedido_aprovado: 'REQUEST', cancelamento: 'CANCEL' }[tipo];
+  var vaiConvite = !!(remet && remet.convite && conviteDe && sessao.id && sessao.data && pac.email);
+  p.convite = vaiConvite && conviteDe === 'REQUEST';
   var email = montarEmailSessao(tipo, p);
   var icsDe = { confirmacao: 'PUBLISH', serie: 'PUBLISH', remarcacao: 'PUBLISH', pedido_aprovado: 'PUBLISH', cancelamento: 'CANCEL' }[tipo];
-  if (icsDe && sessao.id && sessao.data) {
+  if (vaiConvite) {
+    email.convite = { metodo: conviteDe, texto: _ageIcs_([sessao], p.profissional, ctx.cfg, conviteDe, _ageAgoraUtc_(), { de: remet.contaConvite, para: pac.email }) };
+  } else if (icsDe && sessao.id && sessao.data) {
     var lista = (p.sessoes && p.sessoes.length) ? p.sessoes : [sessao];
     email.anexo = { nome: 'sessao.ics', metodo: icsDe, texto: _ageIcs_(lista, p.profissional, ctx.cfg, icsDe, _ageAgoraUtc_()) };
   }
@@ -9758,9 +9797,11 @@ function _ageIcsUtc_(iso, minLocal) {
  * e o que aparece na agenda do paciente. Mesmo UID a cada envio: abrir o anexo de uma remarcacao atualiza o evento
  * guardado; o de cancelamento (METHOD:CANCEL) o retira.
  */
-function _ageIcs_(sessoes, profissional, cfg, metodo, utc) {
+function _ageIcs_(sessoes, profissional, cfg, metodo, utc, convite) {
   var icsTexto = function (t) { return String(t === undefined || t === null ? '' : t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); };
   var dobra = function (linha) { var partes = []; for (var i = 0; i < linha.length; i += 60) partes.push((i ? ' ' : '') + linha.slice(i, i + 60)); return partes.join('\r\n'); };
+  var icsParam = function (t) { return String(t === undefined || t === null ? '' : t).replace(/[\r\n";:,]/g, ' ').replace(/\s+/g, ' ').trim(); }; // valor de parametro: sem aspas nem separadores
+  var icsEnd = function (t) { return String(t === undefined || t === null ? '' : t).replace(/[\s<>";,]/g, ''); };
   var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//COGNIATIVO//Agenda//PT-BR', 'CALSCALE:GREGORIAN', 'METHOD:' + metodo];
   (sessoes || []).forEach(function (x) {
     var ini = _ageMin_(_lemHora_(x.hora_inicio || x.hora));
@@ -9770,6 +9811,10 @@ function _ageIcs_(sessoes, profissional, cfg, metodo, utc) {
     L.push('BEGIN:VEVENT', 'UID:' + x.id + '@cogniativo', 'DTSTAMP:' + utc.carimbo, 'SEQUENCE:' + utc.seq,
       'DTSTART:' + _ageIcsUtc_(x.data, ini), 'DTEND:' + _ageIcsUtc_(x.data, ini + dur), 'SUMMARY:' + icsTexto('Sessão com ' + profissional));
     if (local) L.push('LOCATION:' + icsTexto(local));
+    // 14.35: no convite, quem organiza e a conta que envia e o unico convidado e o paciente; RSVP=FALSE pede que o programa
+    // de e-mail dele nao mande resposta ("Aceito") ao profissional — nada e lido de volta
+    if (convite && convite.de && convite.para) L.push('ORGANIZER;CN=' + icsParam(profissional) + ':mailto:' + icsEnd(convite.de),
+      'ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:' + icsEnd(convite.para));
     L.push('DESCRIPTION:' + icsTexto(online ? ('Sessão on-line.' + (x.meet_link ? ' ' + x.meet_link : '')) : 'Sessão presencial.'),
       'STATUS:' + (metodo === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED'), 'TRANSP:OPAQUE', 'END:VEVENT');
   });
