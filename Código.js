@@ -7142,7 +7142,8 @@ var _AGE_LOG_N_ = 0;
 var _AGE_ATOR_ = 'sistema';  // quem esta agindo nesta execucao (o cracha decide; o gatilho e 'sistema')
 var COLUNAS_SERIES = ['id', 'sigla', 'cada', 'unidade', 'dias_semana', 'modo_mes', 'fim_tipo', 'fim_n', 'fim_data',
   'ocupado', 'criada_em', 'encerrada_em'];
-var COLUNAS_BLOQUEIOS = ['id', 'data_inicio', 'hora_inicio', 'data_fim', 'hora_fim', 'dia_todo', 'nome'];
+var COLUNAS_BLOQUEIOS = ['id', 'data_inicio', 'hora_inicio', 'data_fim', 'hora_fim', 'dia_todo', 'nome',
+  'local']; // 14.40: id do local que o bloqueio fecha (vazio = todos os locais, como sempre foi)
 var COLUNAS_PEDIDOS_AGENDA = ['id', 'sigla', 'tipo', 'sessao_id', 'data', 'hora', 'estado', 'criado_em', 'decidido_em',
   'sugestao',  // 14.5: "horario ideal" escrito pelo paciente quando nenhum horario livre serve (data e hora ficam vazias)
   'modalidade', // 14.7: modalidade que o paciente escolheu no pedido de agendamento
@@ -7178,6 +7179,7 @@ var CAL_LIVRES_DIAS_PROF = 14;    // dias da lista de horarios livres do profiss
 // Mensagens de tela (aprovadas pelo usuario em 22/11/2026)
 var MSG_AGE_OCUPADO = 'Este horário já está ocupado. Escolha outro.';
 var MSG_AGE_BLOQUEADO = 'Este horário está bloqueado. Escolha outro.';
+var MSG_AGE_BLOQUEADO_LOCAL = 'Este local está bloqueado neste horário. Escolha outro local ou outro horário.'; // 14.40
 var MSG_AGE_TETO = 'A repetição vai até 12 meses ou 60 sessões. Diminua o período.';
 var MSG_AGE_ACABOU = 'Este horário acabou de ser ocupado. Escolha outro.';
 var MSG_AGE_PEDIDO_OCUPADO = 'O horário pedido já foi ocupado. Recuse o pedido ou marque outro horário.';
@@ -7844,18 +7846,30 @@ function _ageBloqueioPega_(b, dataIso, ini, dur) {
 }
 
 /** '' (livre) | 'ocupado' (ha sessao) | 'bloqueado' (ha bloqueio). `ignorar`: ids de sessao fora da conta. */
-function _ageOcupado_(ctx, dataIso, hora, dur, ignorar) {
+/** 14.40: o id do local de uma sessao (o gravado, ou o padrao da modalidade naquela data); '' se nao ha locais. */
+function _ageLocalId_(cfg, x) { var l = _ageLocalDe_(cfg, x); return l ? l.id : ''; }
+/** 14.40: ha bloqueio DAQUELE local pegando o intervalo? (o bloqueio de todos os locais e conferido por _ageOcupado_) */
+function _ageBloqueioDoLocal_(ctx, dataIso, ini, dur, localId) {
+  if (!localId) return false;
+  for (var j = 0; j < ctx.bloqueios.length; j++) { var b = ctx.bloqueios[j]; if (b.local && b.local === localId && _ageBloqueioPega_(b, dataIso, ini, dur)) return true; }
+  return false;
+}
+// 14.40: `localId` = o local da sessao que quer o horario. Bloqueio de um local so so fecha o horario para sessao DAQUELE local
+// ('bloqueado_local'); sem `localId` (quem pergunta se o horario existe, como os horarios livres), ele nao conta — os livres tiram o local.
+function _ageOcupado_(ctx, dataIso, hora, dur, ignorar, localId) {
   var ini = _ageMin_(hora), fora = ignorar || {};
   for (var i = 0; i < ctx.sessoes.length; i++) {
     var x = ctx.sessoes[i];
     if (!_ageAtiva_(x) || x.data !== dataIso || fora[x.id]) continue;
     if (_ageSobrepoe_(ini, dur, _ageMin_(x.hora_inicio), _ageDur_(x.duracao_min, ctx.cfg.duracao_slot_min))) return 'ocupado';
   }
-  for (var j = 0; j < ctx.bloqueios.length; j++) if (_ageBloqueioPega_(ctx.bloqueios[j], dataIso, ini, dur)) return 'bloqueado';
+  for (var j = 0; j < ctx.bloqueios.length; j++) if (!ctx.bloqueios[j].local && _ageBloqueioPega_(ctx.bloqueios[j], dataIso, ini, dur)) return 'bloqueado';
+  if (_ageBloqueioDoLocal_(ctx, dataIso, ini, dur, localId)) return 'bloqueado_local';
   return '';
 }
 
 function _ageRecusa_(motivo) {
+  if (motivo === 'bloqueado_local') return { ok: false, codigo: 'bloqueado', local: true, erro: MSG_AGE_BLOQUEADO_LOCAL }; // 14.40
   return { ok: false, codigo: motivo, erro: motivo === 'bloqueado' ? MSG_AGE_BLOQUEADO : MSG_AGE_OCUPADO };
 }
 
@@ -8013,7 +8027,8 @@ function _ageLeitura_(ctx, de, ate, pacs, agora) {
   });
   var externa = ctx.profId ? _calEstadoTela_(ctx.profId, ctx.cfg) : null; // 14.8
   var bloqSaida = function (x) { return { id: x.id, data_inicio: x.data_inicio, hora_inicio: _lemHora_(x.hora_inicio), data_fim: x.data_fim || x.data_inicio,
-    hora_fim: _lemHora_(x.hora_fim), dia_todo: String(x.dia_todo || '').toLowerCase() === 'sim', nome: x.nome }; };
+    hora_fim: _lemHora_(x.hora_fim), dia_todo: String(x.dia_todo || '').toLowerCase() === 'sim', nome: x.nome,
+    local: x.local || '', local_nome: (function (l) { return l ? l.nome : ''; })(x.local ? (ctx.cfg.locais || []).filter(function (y) { return y.id === x.local; })[0] : null) }; }; // 14.40
   var bloqueios = ctx.bloqueios.filter(function (x) { return x.data_inicio <= ateIso && (x.data_fim || x.data_inicio) >= deIso; }).map(bloqSaida);
   // 14.16: a tela "Bloquear datas" lista todos os bloqueios de hoje em diante, e nao so os do periodo mostrado na grade
   var bloqFuturos = ctx.bloqueios.filter(function (x) { return (x.data_fim || x.data_inicio) >= hoje; }).map(bloqSaida)
@@ -8424,7 +8439,8 @@ function profSalvarSessao(s, dados, periodo) {
     var plano = _ageSeguintesPlano_(ctx, seguintes, delta, v.hora, v.dur, id);
     var proprio = {}; proprio[id] = true;
     plano.movidas.forEach(function (m) { proprio[m.x.id] = true; }); // as que saem do lugar nao contam como ocupacao
-    var oc = mudouQuando ? _ageOcupado_(ctx, v.data, v.hora, v.dur, proprio) : '';
+    var locEd = _ageLocalId_(ctx.cfg, { modalidade: v.modalidade, data: v.data, local: v.local !== undefined ? v.local : (existente.local || '') }); // 14.40
+    var oc = (mudouQuando || locEd !== _ageLocalId_(ctx.cfg, existente)) ? _ageOcupado_(ctx, v.data, v.hora, v.dur, proprio, locEd) : '';
     if (simular) return { ok: true, simulacao: { datas: oc ? [] : [v.data].concat(plano.movidas.map(function (m) { return m.data; })), puladas: (oc ? [v.data] : []).concat(plano.puladas),
       conflito: oc, avisos: avisoDe(v.data), seguintes: seguintes.length } };
     if (oc) return _ageRecusa_(oc);
@@ -8478,7 +8494,7 @@ function profSalvarSessao(s, dados, periodo) {
   if (d.repeticao && !repoe) {
     var rg = _ageRegra_(d.repeticao);
     if (!rg.ok) return rg;
-    var serie = _ageSerie_(rg.regra, v.data, function (iso) { return !!_ageOcupado_(ctx, iso, v.hora, v.dur, null); });
+    var serie = _ageSerie_(rg.regra, v.data, function (iso) { return !!_ageOcupado_(ctx, iso, v.hora, v.dur, null, _ageLocalId_(ctx.cfg, { modalidade: v.modalidade, data: iso, local: v.local || '' })); });
     if (!serie.ok) return serie;
     var sim = { datas: serie.datas, puladas: serie.puladas, feriados: serie.feriados, pulados_feriado: serie.pulados_feriado,
       fora_grade: serie.datas.filter(function (iso) { return !_ageNaGrade_(janelas, iso, iniMin, v.dur); }),
@@ -8500,7 +8516,7 @@ function profSalvarSessao(s, dados, periodo) {
     return _ageResposta_(alvo, respS, periodo, agora);
   }
 
-  var ocN = _ageOcupado_(ctx, v.data, v.hora, v.dur, null);
+  var ocN = _ageOcupado_(ctx, v.data, v.hora, v.dur, null, _ageLocalId_(ctx.cfg, { modalidade: v.modalidade, data: v.data, local: v.local || '' })); // 14.40
   if (simular) return { ok: true, simulacao: { datas: ocN ? [] : [v.data], puladas: ocN ? [v.data] : [], conflito: ocN, avisos: avisoDe(v.data) } };
   if (ocN) return _ageRecusa_(ocN);
   base.id = id; base.data = v.data;
@@ -8538,7 +8554,7 @@ function profEditarSerie(s, dados, periodo) {
   var fora = {}; fora[ref.id] = true; saem.forEach(function (x) { fora[x.id] = true; });
   var hora = _lemHora_(ref.hora_inicio), dur = _ageDur_(ref.duracao_min, ctx.cfg.duracao_slot_min);
   var serie = desfazer ? { ok: true, datas: [ref.data], puladas: [], feriados: [], pulados_feriado: [] }
-    : _ageSerie_(rg.regra, ref.data, function (iso) { return !!_ageOcupado_(ctx, iso, hora, dur, fora); });
+    : _ageSerie_(rg.regra, ref.data, function (iso) { return !!_ageOcupado_(ctx, iso, hora, dur, fora, _ageLocalId_(ctx.cfg, { modalidade: ref.modalidade, data: iso, local: ref.local || '' })); });
   if (!serie.ok) return serie;
   // 14.15: a sessao que ja existe numa data que continua na regra nao e tocada — guarda a confirmacao do paciente e o pedido pendente
   var naRegra = {}; serie.datas.forEach(function (iso) { naRegra[iso] = true; });
@@ -8596,7 +8612,7 @@ function profCancelarSessao(s, id, opcoes, periodo) {
     if (_lemDia_(rg.data) === null || !rg.hora) return { ok: false, codigo: 'sem_horario', erro: 'Escolha o horário.' };
     if (rg.data === ref.data && rg.hora === _lemHora_(ref.hora_inicio)) return { ok: false, codigo: 'mesmo', erro: 'Escolha um horário diferente do atual.' };
     var foraRg = {}; foraRg[ref.id] = true;
-    if (_ageOcupado_(ctx, rg.data, rg.hora, _ageDur_(ref.duracao_min, ctx.cfg.duracao_slot_min), foraRg)) return { ok: false, codigo: 'ocupado', erro: MSG_AGE_OCUPADO };
+    if (_ageOcupado_(ctx, rg.data, rg.hora, _ageDur_(ref.duracao_min, ctx.cfg.duracao_slot_min), foraRg, _ageLocalId_(ctx.cfg, { modalidade: ref.modalidade, data: rg.data, local: ref.local || '' }))) return { ok: false, codigo: 'ocupado', erro: MSG_AGE_OCUPADO };
   }
   var lista = [ref];
   if (!rg && o.escopo === 'seguintes' && ref.serie_id) {
@@ -8721,7 +8737,8 @@ function profSalvarBloqueio(s, dados, periodo) {
   var todo = d.dia_todo === true || String(d.dia_todo).toLowerCase() === 'sim';
   var b = { id: String(d.id).trim(), data_inicio: String(d.data_inicio || '').trim(), data_fim: String(d.data_fim || d.data_inicio || '').trim(),
     hora_inicio: todo ? '' : _lemHora_(d.hora_inicio), hora_fim: todo ? '' : _lemHora_(d.hora_fim), dia_todo: todo ? 'Sim' : 'Nao',
-    nome: String(d.nome === undefined || d.nome === null ? '' : d.nome).replace(/\s+/g, ' ').trim().slice(0, 80) };
+    nome: String(d.nome === undefined || d.nome === null ? '' : d.nome).replace(/\s+/g, ' ').trim().slice(0, 80),
+    local: String(d.local === undefined || d.local === null ? '' : d.local).trim() }; // 14.40: '' = todos os locais
   var di = _lemDia_(b.data_inicio), df = _lemDia_(b.data_fim);
   if (di === null || df === null) return { ok: false, erro: 'Escolha a data.' };
   if (!todo && (!b.hora_inicio || !b.hora_fim)) return { ok: false, erro: 'Escolha o horário.' };
@@ -8729,8 +8746,10 @@ function profSalvarBloqueio(s, dados, periodo) {
   if (df - di > AGENDA_SERIE_DIAS) return { ok: false, erro: MSG_AGE_TETO };
   var ctx = _ageCtx_(alvo.controle, true);
   var agora = _lemAgora_();
+  if (b.local && !((ctx.cfg.locais || []).some(function (l) { return l.id === b.local; }))) return { ok: false, codigo: 'sem_local', erro: 'Escolha o local.' }; // 14.40
   var pega = ctx.sessoes.some(function (x) {
-    return (x.estado === 'agendada' || x.estado === '') && _ageBloqueioPega_(b, x.data, _ageMin_(x.hora_inicio), _ageDur_(x.duracao_min, ctx.cfg.duracao_slot_min));
+    return (x.estado === 'agendada' || x.estado === '') && (!b.local || _ageLocalId_(ctx.cfg, x) === b.local) && // 14.40: o bloqueio de um local so esbarra nas sessoes dele
+      _ageBloqueioPega_(b, x.data, _ageMin_(x.hora_inicio), _ageDur_(x.duracao_min, ctx.cfg.duracao_slot_min));
   });
   if (pega) return { ok: false, codigo: 'sessoes', erro: MSG_AGE_BLOQ_SESSOES };
   var existente = ctx.bloqueios.filter(function (x) { return x.id === b.id; })[0];
@@ -8836,6 +8855,7 @@ function profDecidirPedido(s, id, aprovar, periodo, quando) {
     else if (modsA.length && modsA.indexOf(modA) === -1) modA = modsA[0];
     if (!locA) locA = locsA.filter(function (l) { return l.tipo === modA; })[0] || null;
     if (locA && locA.duracao_min && locA.duracao_min <= durA) durA = locA.duracao_min; // a duracao padrao do local, se cabe no horario da Grade
+    if (_ageBloqueioDoLocal_(ctx, dataPed, _ageMin_(hora), durA, locA ? locA.id : _ageLocalId_(ctx.cfg, { modalidade: modA, data: dataPed, local: '' }))) return { ok: false, codigo: 'ocupado', erro: MSG_AGE_BLOQUEADO_LOCAL }; // 14.40
     var idS = 'ag-' + p.id.slice(0, 56);
     var nova = { id: idS, sigla: p.sigla, data: dataPed, hora_inicio: hora, duracao_min: String(durA), modalidade: modA, local: locA ? locA.id : '',
       valor: (pac && String(pac.valor || '') !== '') ? pac.valor : (locA ? locA.valor : ''), notas: '',
@@ -8858,6 +8878,8 @@ function profDecidirPedido(s, id, aprovar, periodo, quando) {
     return { ok: false, erro: 'Esta sessão não pode ser reposta.' };
   }
   if (_ageOcupado_(ctx, dataPed, hora, dur, fora)) return { ok: false, codigo: 'ocupado', erro: MSG_AGE_PEDIDO_OCUPADO };
+  var locPed = _agePedidoLocal_(ctx.cfg, p.local, dataPed); // 14.40: o local em que a sessao vai nascer nao pode estar bloqueado ali
+  if (_ageBloqueioDoLocal_(ctx, dataPed, _ageMin_(hora), dur, locPed ? locPed.id : _ageLocalId_(ctx.cfg, { modalidade: x.modalidade, data: dataPed, local: x.local || '' }))) return { ok: false, codigo: 'ocupado', erro: MSG_AGE_BLOQUEADO_LOCAL };
   // 14.5.4 (decisao do usuario, 23/11/2026): o paciente SEMPRE confirma depois — mesmo quando foi ele quem pediu o horario.
   // Toda sessao remarcada ou reposta por pedido fica a confirmar e o e-mail "Pedido aprovado" leva o botao "Confirmar presenca".
   var idNova = 'rep-' + p.id.slice(0, 56);
@@ -8894,7 +8916,7 @@ function _ageSeguintesPlano_(ctx, seguintes, delta, hora, dur, idAberta) {
     var destino = _lemIso_(_lemDia_(x.data) + delta);
     var fora = {}; for (var k in pendentes) fora[k] = true; // as que ainda nao foram decididas (vao andar na mesma direcao) + ela mesma
     fora[idAberta] = true; // a sessao aberta tambem sai do lugar antigo
-    if (_ageOcupado_(ctx, destino, hora, dur, fora)) { plano.puladas.push(x.data); delete pendentes[x.id]; return; } // fica: passa a contar como ocupacao
+    if (_ageOcupado_(ctx, destino, hora, dur, fora, _ageLocalId_(ctx.cfg, { modalidade: x.modalidade, data: destino, local: x.local || '' }))) { plano.puladas.push(x.data); delete pendentes[x.id]; return; } // fica: passa a contar como ocupacao
     plano.movidas.push({ x: x, data: destino, de: x.data, horaDe: _lemHora_(x.hora_inicio) });
     delete pendentes[x.id];
     x.data = destino; x.hora_inicio = hora; x.duracao_min = String(dur); // ja no lugar novo: e ali que ela ocupa para as proximas da fila
@@ -9183,12 +9205,14 @@ function _ageLivres_(ctx, janelas, deIso, dias, agora, horas) {
         if (reservas.some(function (v) { return v.data === iso && _ageSobrepoe_(t, dur, v.ini, v.dur); })) continue;
         var abs = (ini + k) * 1440 + t;
         if (externos.some(function (e) { return abs < e.fim && e.ini < abs + dur; })) continue;
+        var locsT = locsJ.filter(function (l) { return !_ageBloqueioDoLocal_(ctx, iso, t, dur, l.id); }); // 14.40: local bloqueado nesse horario nao e oferecido
+        if (locsJ.length && !locsT.length) continue;
         var mods = j.modalidade === 'ambas' ? ['presencial', 'online'] : [j.modalidade === 'online' ? 'online' : 'presencial'];
-        if (locsJ.length) { mods = []; locsJ.forEach(function (l) { if (mods.indexOf(l.tipo) === -1) mods.push(l.tipo); }); } // 14.39: a modalidade vem dos locais
+        if (locsT.length) { mods = []; locsT.forEach(function (l) { if (mods.indexOf(l.tipo) === -1) mods.push(l.tipo); }); } // 14.39: a modalidade vem dos locais
         var chave = iso + ' ' + hora;
         if (!mapa[chave]) { mapa[chave] = { data: iso, hora: hora, modalidades: [], locais: [] }; lista.push(mapa[chave]); }
         mods.forEach(function (m) { if (mapa[chave].modalidades.indexOf(m) === -1) mapa[chave].modalidades.push(m); });
-        locsJ.forEach(function (l) { if (!mapa[chave].locais.some(function (y) { return y.id === l.id; })) mapa[chave].locais.push(_ageLocalPaciente_(l)); });
+        locsT.forEach(function (l) { if (!mapa[chave].locais.some(function (y) { return y.id === l.id; })) mapa[chave].locais.push(_ageLocalPaciente_(l)); });
       }
     });
   }
