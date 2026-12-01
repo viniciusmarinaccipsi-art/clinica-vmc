@@ -171,6 +171,16 @@ tenta('B', () => {
   ok('B15 a leitura da Agenda traz o bloqueio do local também em bloqueios_futuros', prof('profLerAgenda', PER).bloqueios_futuros.filter(b => b.local === 'loc-consultorio').length === 3);
 });
 
+console.log('C. Sessões recorrentes e o bloqueio de um local');
+tenta('C', () => {
+  bloq({ local: CAM, data_inicio: '2026-12-21', data_fim: '2026-12-21', dia_todo: true, hora_inicio: '', hora_fim: '' });
+  const rep = { cada: 1, unidade: 'semana', dias_semana: [1], fim_tipo: 'n', fim_n: 3 };
+  let r = sessao(P1, { data: '2026-12-14', hora: '09:00', local: CAM, simular: true, repeticao: rep });
+  ok('C1 recorrentes no local bloqueado em 21/12: a data é pulada e a série segue (14/12, 28/12 e 04/01)', r.ok === true && r.simulacao.datas.join() === '2026-12-14,2026-12-28,2027-01-04' && r.simulacao.puladas.join() === '2026-12-21', r.simulacao || r);
+  r = sessao(P1, { data: '2026-12-14', hora: '09:00', modalidade: 'online', simular: true, repeticao: rep });
+  ok('C2 as mesmas recorrentes on-line não pulam nada: o bloqueio é só do Cambuí', r.ok === true && r.simulacao.datas.join() === '2026-12-14,2026-12-21,2026-12-28' && r.simulacao.puladas.length === 0, r.simulacao || r);
+});
+
 console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
