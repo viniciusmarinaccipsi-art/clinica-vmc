@@ -264,7 +264,7 @@ tenta('E', () => {
   const rt3 = JSON.parse(h.PROPS['gcal:PROF_NP']).rt;
   h.memo(); S('_gcalDesligar_')('PROF_NP');
   const fonteJs = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
-  ok('E8 profissional desativado pelo administrador: a permissão é retirada e apagada', G.revogados.indexOf(rt3) !== -1 && h.PROPS['gcal:PROF_NP'] === undefined && /function desativarProfissional\(s, profissionalId\) \{\s+var r = _alterarStatusProfissional\(s, profissionalId, 'nao'\);\s+if \(r && r\.ok\) _gcalDesligar_\(profissionalId\);/.test(fonteJs));
+  ok('E8 profissional desativado pelo administrador: a permissão é retirada e apagada', G.revogados.indexOf(rt3) !== -1 && h.PROPS['gcal:PROF_NP'] === undefined && /function desativarProfissional\(s, profissionalId\) \{\s+var r = _alterarStatusProfissional\(s, profissionalId, 'nao'\);\s+if \(r && r\.ok\) \{ _gcalDesligar_\(profissionalId\);/.test(fonteJs));
   prof('profAgendaDesconectar', { periodo: PER });
 });
 
