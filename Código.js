@@ -2362,7 +2362,7 @@ function _enviarEmail_(para, email, profId) {
       if (de.modo === 'gmail') return _gmailEnviar_(profId, de, para, email);
       // 14.35: o dono com a conta conectada manda o convite por ela; se o Gmail recusar, o e-mail sai como sempre, com o arquivo em anexo
       if (email.convite && de.convite) {
-        if (_gmailEnviar_(profId, { modo: 'gmail', nome: de.nome, conta: de.contaConvite }, para, email)) return true;
+        if (_gmailEnviar_(profId, { modo: 'gmail', nome: de.nome, conta: de.contaConvite, envio: de.envio }, para, email)) return true;
         email.anexo = { nome: 'sessao.ics', texto: email.convite.texto }; email.convite = null;
       }
     }
@@ -2402,7 +2402,8 @@ function _emailRemetente_(profId) {
     var comEnvio = !!(g && g.conta && String(g.escopos || '').indexOf(GCAL_ESCOPO_EMAIL) !== -1);
     // 14.35: `convite` = este remetente consegue mandar o e-mail no formato de convite de agenda (so pelo Gmail da conta conectada;
     // o MailApp do dono anexa arquivo, mas nao manda convite). O dono que conectou a conta com a permissao de enviar tambem manda.
-    if (_calDoDono_(profId)) de = { modo: 'dono', nome: nome, conta: normalizarEmail(prof.email), convite: comEnvio, contaConvite: comEnvio ? String(g.conta) : '' };
+    var ev = _envioGuardada_(profId); // 14.35: a permissao so de envio do dono
+    if (_calDoDono_(profId)) de = { modo: 'dono', nome: nome, conta: normalizarEmail(prof.email), convite: !!ev || comEnvio, contaConvite: ev ? String(ev.conta) : (comEnvio ? String(g.conta) : ''), envio: !!ev };
     else if (comEnvio) de = { modo: 'gmail', nome: nome, conta: String(g.conta), convite: true, contaConvite: String(g.conta) };
   } catch (e) { de = null; }
   _MEMO_.emailDe[profId] = de;
@@ -2464,7 +2465,7 @@ function _mimeMontar_(de, para, email) {
 /** Envia pela conta do Google que o profissional conectou (fica nos Enviados dele; a resposta volta para ele). Nunca lanca. */
 function _gmailEnviar_(profId, de, para, email) {
   try {
-    var token = _gcalToken_(profId);
+    var token = de.envio ? _envioToken_(profId) : _gcalToken_(profId); // 14.35: o dono envia pela permissao so de envio
     if (!token) return false;
     var r = UrlFetchApp.fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'post', muteHttpExceptions: true,
       contentType: 'application/json', headers: { Authorization: 'Bearer ' + token },
@@ -10178,6 +10179,65 @@ function _gcalEsquecer_(profId) {
   if (_MEMO_.emailDe) delete _MEMO_.emailDe[profId];
   _cacheEsquecer_(['gcalat:' + profId]);
 }
+/**
+ * 14.35: permissao SO DE ENVIO do dono do script — { rt, conta }, na propriedade `envio:<profissional>`. Existe para o e-mail
+ * de sessao dele poder sair como convite de agenda (pelo Gmail); nao da acesso a agenda nem a caixa de entrada, e nada do espelho
+ * da agenda a le. O `rt` nunca sai do servidor.
+ */
+function _envioGuardada_(profId) {
+  if (!profId) return null;
+  if (_MEMO_.envio === undefined) _MEMO_.envio = {};
+  if (_MEMO_.envio[profId] !== undefined) return _MEMO_.envio[profId];
+  var g = null;
+  try { var bruto = PropertiesService.getScriptProperties().getProperty('envio:' + profId); g = bruto ? JSON.parse(bruto) : null; } catch (e) { g = null; }
+  if (g && (!g.rt || !g.conta)) g = null;
+  _MEMO_.envio[profId] = g;
+  return g;
+}
+function _envioGuardar_(profId, dados) {
+  PropertiesService.getScriptProperties().setProperty('envio:' + profId, JSON.stringify(dados));
+  if (_MEMO_.envio === undefined) _MEMO_.envio = {};
+  _MEMO_.envio[profId] = dados;
+  if (_MEMO_.emailDe) delete _MEMO_.emailDe[profId];
+}
+function _envioEsquecer_(profId) {
+  try { PropertiesService.getScriptProperties().deleteProperty('envio:' + profId); } catch (e) { /* nada guardado */ }
+  if (_MEMO_.envio === undefined) _MEMO_.envio = {};
+  _MEMO_.envio[profId] = null;
+  if (_MEMO_.emailDe) delete _MEMO_.emailDe[profId];
+  _cacheEsquecer_(['envioat:' + profId]);
+}
+/** Retira no Google a permissao de envio e esquece. Nunca lanca. */
+function _envioDesligar_(profId) {
+  var g = _envioGuardada_(profId);
+  if (g && g.rt) {
+    try { UrlFetchApp.fetch('https://oauth2.googleapis.com/revoke', { method: 'post', muteHttpExceptions: true, payload: { token: g.rt } }); }
+    catch (e) { console.error('convite de agenda: a permissao de envio nao foi retirada no Google'); }
+  }
+  _envioEsquecer_(profId);
+}
+/** Token de acesso da permissao de envio (55 minutos no cache). '' se nao ha ou se caiu (caiu: esquece; o e-mail volta a sair pelo script). */
+function _envioToken_(profId) {
+  var g = _envioGuardada_(profId);
+  if (!g) return '';
+  var guardado = _cacheLer_('envioat:' + profId);
+  if (guardado) return guardado;
+  var cli = _gcalCliente_();
+  if (!cli) return '';
+  try {
+    var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', muteHttpExceptions: true,
+      payload: { client_id: cli.id, client_secret: cli.segredo, refresh_token: g.rt, grant_type: 'refresh_token' } });
+    var d = _gcalJson_(r);
+    if (r.getResponseCode() === 200 && d && d.access_token) {
+      _cacheGuardar_('envioat:' + profId, d.access_token, Math.max(60, (parseInt(d.expires_in, 10) || 3600) - 300));
+      return d.access_token;
+    }
+    if (d && d.error === 'invalid_grant') _envioEsquecer_(profId);
+  } catch (e) {
+    console.error('convite de agenda: nao renovei o acesso de envio (' + String(e && e.message || e).slice(0, 120) + ')');
+  }
+  return '';
+}
 /** Retira a permissao no Google e esquece o que estava guardado (desconectar, profissional desativado). Nunca lanca. */
 function _gcalDesligar_(profId) {
   var g = _gcalGuardada_(profId);
@@ -10189,8 +10249,8 @@ function _gcalDesligar_(profId) {
 }
 
 /** Pedido de conexao assinado: gcal|profissional|validade|ocupado. E o `state` que vai ao Google e volta. */
-function _gcalEstado_(profId, ocupado, agoraMs) {
-  var corpo = _b64url_(['gcal', String(profId), String(agoraMs + GCAL_ESTADO_MIN * 60000), ocupado ? '1' : '0'].join('|'));
+function _gcalEstado_(profId, ocupado, agoraMs, soEnvio) {
+  var corpo = _b64url_(['gcal', String(profId), String(agoraMs + GCAL_ESTADO_MIN * 60000), soEnvio ? 'e' : (ocupado ? '1' : '0')].join('|')); // 14.35: 'e' = pedido so de envio (dono)
   return corpo + '.' + _hmacHex_(corpo, _segredoSessao_()).slice(0, 32);
 }
 function _gcalLerEstado_(estado, agoraMs) {
@@ -10199,7 +10259,7 @@ function _gcalLerEstado_(estado, agoraMs) {
   var c;
   try { c = _deB64url_(partes[0]).split('|'); } catch (e) { return null; }
   if (c.length !== 4 || c[0] !== 'gcal' || !c[1] || !(parseInt(c[2], 10) > agoraMs)) return null;
-  return { profId: c[1], ocupado: c[3] === '1' };
+  return { profId: c[1], ocupado: c[3] === '1', soEnvio: c[3] === 'e' };
 }
 
 /**
@@ -10212,11 +10272,13 @@ function _gcalVolta_() {
 }
 
 /** Endereco da tela de permissao do Google ('' se a chave do botao nao esta configurada). */
-function _gcalUrl_(profId, ocupado) {
+function _gcalUrl_(profId, ocupado, soEnvio) {
   var cli = _gcalCliente_(), volta = _gcalVolta_();
   if (!cli || !volta) return '';
-  var q = { client_id: cli.id, redirect_uri: volta, response_type: 'code', scope: GCAL_ESCOPOS.concat([GCAL_ESCOPO_EMAIL]).concat(ocupado ? [GCAL_ESCOPO_OCUPADO] : []).join(' '), // 14.10: pede tambem o envio de e-mails
-    access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state: _gcalEstado_(profId, ocupado, Date.now()) };
+  // 14.35: `soEnvio` (dono do script) pede so a identificacao da conta e o envio de e-mails — nenhuma permissao de agenda
+  var escopos = soEnvio ? ['openid', 'email', GCAL_ESCOPO_EMAIL] : GCAL_ESCOPOS.concat([GCAL_ESCOPO_EMAIL]).concat(ocupado ? [GCAL_ESCOPO_OCUPADO] : []); // 14.10: pede tambem o envio de e-mails
+  var q = { client_id: cli.id, redirect_uri: volta, response_type: 'code', scope: escopos.join(' '),
+    access_type: 'offline', prompt: 'consent', include_granted_scopes: soEnvio ? 'false' : 'true', state: _gcalEstado_(profId, ocupado, Date.now(), soEnvio) };
   return 'https://accounts.google.com/o/oauth2/v2/auth?' + Object.keys(q).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&');
 }
 
@@ -10230,7 +10292,7 @@ function _gcalConta_(idToken) {
 
 /**
  * Volta do Google (concluirConexaoAgenda): troca o codigo pela permissao e liga o espelho do profissional do `state`.
- * Devolve 'conectada' | 'negada' (o profissional nao permitiu) | 'erro'. Nunca lanca.
+ * Devolve 'conectada' | 'envio' (14.35: so a permissao de envio do dono) | 'negada' (o profissional nao permitiu) | 'erro'. Nunca lanca.
  */
 function _gcalRetorno_(par) {
   try {
@@ -10248,6 +10310,16 @@ function _gcalRetorno_(par) {
     var d = _gcalJson_(r);
     if (r.getResponseCode() !== 200 || !d || !d.refresh_token) { console.error('agenda externa: o Google nao devolveu a permissao (' + r.getResponseCode() + ')'); return 'erro'; }
     var conta = _gcalConta_(d.id_token), escopos = String(d.scope || '');
+    // 14.35: pedido so de envio (dono do script) — guarda a parte; nenhuma configuracao da agenda muda
+    if (est.soEnvio) {
+      if (!_calDoDono_(est.profId) || !conta || escopos.indexOf(GCAL_ESCOPO_EMAIL) === -1) {
+        try { UrlFetchApp.fetch('https://oauth2.googleapis.com/revoke', { method: 'post', muteHttpExceptions: true, payload: { token: d.refresh_token } }); } catch (erroRevoga2) { /* nada a retirar */ }
+        return 'negada';
+      }
+      _envioGuardar_(est.profId, { rt: d.refresh_token, conta: conta });
+      if (d.access_token) _cacheGuardar_('envioat:' + est.profId, d.access_token, Math.max(60, (parseInt(d.expires_in, 10) || 3600) - 300));
+      return 'envio';
+    }
     var temOcupado = escopos.indexOf(GCAL_ESCOPO_OCUPADO) !== -1;
     // 14.10: a tela do Google mostra caixas — o profissional pode permitir a agenda, o envio de e-mails, os dois ou nenhum
     var temAgenda = escopos.indexOf(GCAL_ESCOPO_AGENDA) !== -1, temEmail = escopos.indexOf(GCAL_ESCOPO_EMAIL) !== -1;
@@ -10285,7 +10357,7 @@ function _gcalRetorno_(par) {
 function concluirConexaoAgenda(dados) {
   var d = dados && typeof dados === 'object' ? dados : {};
   var resultado = d.state ? _gcalRetorno_({ state: String(d.state), code: d.code ? String(d.code) : '', error: d.error ? String(d.error) : '' }) : 'erro';
-  return { ok: resultado === 'conectada', resultado: resultado };
+  return { ok: resultado === 'conectada' || resultado === 'envio', resultado: resultado };
 }
 
 /** A permissao caiu no Google (retirada pelo profissional ou vencida): esquece, desliga o espelho e deixa o aviso para a tela. */
@@ -10343,7 +10415,10 @@ function _calEstadoTela_(profId, cfg) {
   if (conectada) { try { conta = g ? String(g.conta || '') : normalizarEmail(Session.getEffectiveUser().getEmail()); } catch (e) { conta = ''; } }
   return { servico: 'google', disponivel: !!g || dono || !!_gcalCliente_(), direta: dono, conectada: conectada, conta: conta, // `direta`: o dono do script liga sem ir ao Google
     ocupado: conectada && cfg.agenda_ocupado === 'Sim', aviso: conectada ? '' : String((cfg && cfg.agenda_aviso) || ''),
-    ligada: !!g, email: _emailPermitido_(profId), email_conta: _emailPermitido_(profId) ? String(_emailRemetente_(profId).conta || '') : '' };
+    ligada: !!g, email: _emailPermitido_(profId), email_conta: _emailPermitido_(profId) ? String(_emailRemetente_(profId).conta || '') : '',
+    // 14.35: os e-mails de sessao saem como convite de agenda? `convite_pedir`: o dono do script ainda pode dar a permissao so de envio
+    convite: !!((_emailRemetente_(profId) || {}).convite), convite_conta: String((_emailRemetente_(profId) || {}).contaConvite || ''),
+    convite_pedir: _calDoDono_(profId) && !_envioGuardada_(profId) && !g && !!_gcalCliente_(), convite_retirar: _calDoDono_(profId) && !!_envioGuardada_(profId) };
 }
 
 /** Compromissos pessoais do periodo como a Agenda os desenha: [ { data, hora_inicio, hora_fim } ], um pedaco por dia, sem titulo. */
@@ -10369,6 +10444,15 @@ function profAgendaConectar(s, dados, periodo) {
   var alvo = _ageProf_(s);
   if (!alvo.ok) return alvo;
   var d = dados && typeof dados === 'object' ? dados : {};
+  // 14.35: o dono do script permite (ou retira) so o envio pelo Gmail, para o e-mail de sessao sair como convite de agenda.
+  // `dados.envio`: true devolve o endereco da tela do Google; false retira a permissao. Nada da agenda muda.
+  if (d.envio === true || d.envio === false) {
+    if (!_calDoDono_(alvo.profissionalId)) return { ok: false, erro: 'Parametros incompletos' };
+    if (d.envio === false) { _envioDesligar_(alvo.profissionalId); return _ageResposta_(alvo, { ok: true, convite: false }, periodo, _lemAgora_()); }
+    var urlE = _gcalUrl_(alvo.profissionalId, false, true);
+    if (!urlE) return { ok: false, codigo: 'indisponivel', erro: MSG_GCAL_INDISPONIVEL };
+    return { ok: true, conectada: false, url: urlE };
+  }
   if (!_gcalGuardada_(alvo.profissionalId) && _calDoDono_(alvo.profissionalId)) {
     _ageConfigGravar_(alvo.controle, 'google_calendar', 'Sim');
     _ageConfigGravar_(alvo.controle, 'agenda_aviso', '');

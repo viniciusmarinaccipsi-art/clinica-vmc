@@ -55,11 +55,12 @@
 (function () {
   var APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx7kHrVq7KizCWCVeEhTpsBFcU36Vc1zUBWF1AuJxdPD3iO5K4LIPuZs2vXXr1OK94eAg/exec';
   var FRASE_OK = 'Agenda conectada. Você já pode fechar esta aba e voltar ao COGNIATIVO.';
+  var FRASE_ENVIO = 'Permissão concedida. Você já pode fechar esta aba e voltar ao COGNIATIVO.'; // 14.35: só o envio de e-mails (convite de agenda)
   var FRASE_NAO = 'A conexão com o Google não foi concluída. Feche esta aba e tente de novo no COGNIATIVO.';
   var msg = document.getElementById('cxMsg');
   function mostrar(resultado) {
     msg.setAttribute('data-resultado', resultado);
-    msg.textContent = resultado === 'conectada' ? FRASE_OK : FRASE_NAO;
+    msg.textContent = resultado === 'conectada' ? FRASE_OK : (resultado === 'envio' ? FRASE_ENVIO : FRASE_NAO);
   }
   var par;
   try { par = new URLSearchParams(window.location.search); } catch (e) { par = null; }
@@ -72,7 +73,7 @@
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ acao: 'concluirConexaoAgenda', state: estado, code: codigo || '', error: recusa || '' })
   }).then(function (r) { return r.json(); })
-    .then(function (d) { mostrar(d && d.resultado === 'conectada' ? 'conectada' : (d && d.resultado === 'negada' ? 'negada' : 'erro')); })
+    .then(function (d) { mostrar(d && d.resultado === 'conectada' ? 'conectada' : (d && d.resultado === 'envio' ? 'envio' : (d && d.resultado === 'negada' ? 'negada' : 'erro'))); })
     .catch(function () { mostrar('erro'); });
 })();
 </script>

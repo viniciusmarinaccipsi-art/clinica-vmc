@@ -24988,7 +24988,7 @@ async function ageCarregar_(forcar, quieto) {
   var r = quieto ? await iniLerQuieto('profLerAgenda', agePeriodo_()) : await chamarServidor('profLerAgenda', agePeriodo_());
   AGE.carregando = false;
   if (geracao !== VMC_GERACAO_SESSAO) return;
-  if (quieto && (AGE.p || AGE.ocupado)) return;
+  if (quieto && ((AGE.p && AGE.p.tipo !== 'conta') || AGE.ocupado)) return; // 14.35: o quadro da conta espera justamente esta leitura (antes, o "Já permiti" nunca via a permissão dada)
   if (!r || !r.ok) { if (!quieto) ageMsg_((r && r.erro) || 'Não foi possível ler a agenda agora.', true); return; }
   ageAplicar_({ agenda: r });
 }
@@ -26727,7 +26727,7 @@ function profRenderEventosAgenda_(ativos) {
    profissional mora só na memória desta página; ao voltar para cá, a Agenda é relida e o quadro mostra o resultado.
    ============================================================ */
 function ageExterna_() {
-  return (AGE.agenda && AGE.agenda.agenda_externa) || { disponivel: false, direta: false, conectada: false, conta: '', ocupado: false, aviso: '', ligada: false, email: false, email_conta: '' };
+  return (AGE.agenda && AGE.agenda.agenda_externa) || { disponivel: false, direta: false, conectada: false, conta: '', ocupado: false, aviso: '', ligada: false, email: false, email_conta: '', convite: false, convite_conta: '', convite_pedir: false, convite_retirar: false };
 }
 function ageContaAbrir_() {
   AGE.p = { tipo: 'conta' }; AGE.vista = 'conta'; AGE.contaMsg = ''; AGE.contaErro = ''; AGE.contaEspera = '';
@@ -26756,20 +26756,46 @@ function ageRenderConta_(titulo, corpo, acoes) {
   if (e.conectada || e.ligada) { // 14.10: duas linhas — o que foi permitido na tela do Google
     corpo.innerHTML = topo + '<p class="age-texto" id="ageContaEstado"><strong>' + esc(e.conectada ? 'Agenda: conectada.' : 'Agenda: não permitido.') + '</strong></p>' +
       '<p class="age-texto" id="ageContaEmail"><strong>' + esc(e.email ? 'E-mails aos pacientes: saem de ' + e.email_conta + '.' : 'E-mails aos pacientes: não permitido.') + '</strong></p>' +
+      ageContaConviteHtml_(e) +
       (e.conectada ? '<label class="age-check age-check-longo" for="ageContaOcupado"><input type="checkbox" id="ageContaOcupado"' + (e.ocupado ? ' checked' : '') + ' onchange="ageContaMudou_()"> ' +
       '<span>Fechar no Cogniativo os horários em que tenho compromisso na minha agenda pessoal</span></label>' +
       '<p class="age-dica">O Cogniativo vê só que o horário está ocupado, não o que é. Esses horários aparecem na sua Agenda como "Ocupado" e não são oferecidos aos pacientes.</p>' : '');
     acoes.innerHTML = ageBtn_('Fechar', 'ageFecharDeVez_()', false) + ageBtn_('Desconectar', 'ageContaVista_(\'contaSair\')', false, 'ageBtnDesconectar') +
       (!e.conectada ? ageBtn_('Conectar conta do Google', 'ageContaConectar_()', true, 'ageBtnOk') : (!e.email && !e.direta ? ageBtn_('Permitir e-mails', 'ageContaConectar_(\'email\')', true, 'ageBtnEmail') : '')) +
+      (e.convite_pedir ? ageBtn_('Permitir convite de agenda', 'ageContaConvite_(true)', true, 'ageBtnConvite') : '') +
       (e.conectada ? ageBtn_('Salvar', 'ageContaOpcao_()', true, 'ageBtnContaSalvar') : '');
     ageContaMudou_();
     return;
   }
   corpo.innerHTML = topo + (e.aviso === 'caiu' && !AGE.contaErro ? '<p class="age-msg age-msg-erro" id="ageContaCaiu" role="alert">A conexão com o Google caiu. Conecte de novo.</p>' : '') +
     '<p class="age-texto" id="ageContaConvite">Conecte a sua conta para que as sessões apareçam na sua agenda pessoal e os e-mails aos seus pacientes saiam do seu endereço.</p>' +
+    ageContaConviteHtml_(e) +
     (!e.disponivel ? '<p class="age-dica" id="ageContaIndisp">A conexão com o Google ainda não está disponível.</p>'
       : (e.direta ? '' : '<p class="age-dica" id="ageContaAvisoGoogle">O Google vai mostrar um aviso de "app não verificado". Toque em "Avançado" e depois em "Acessar clasp COGNIATIVO".</p>'));
-  acoes.innerHTML = ageBtn_('Fechar', 'ageFecharDeVez_()', !e.disponivel) + (e.disponivel ? ageBtn_('Conectar conta do Google', 'ageContaConectar_()', true, 'ageBtnOk') : '');
+  acoes.innerHTML = ageBtn_('Fechar', 'ageFecharDeVez_()', !e.disponivel) + (e.convite_pedir ? ageBtn_('Permitir convite de agenda', 'ageContaConvite_(true)', false, 'ageBtnConvite') : '') +
+    (e.disponivel ? ageBtn_('Conectar conta do Google', 'ageContaConectar_()', true, 'ageBtnOk') : '');
+}
+/* 14.35: convite de agenda nos e-mails de sessão — o estado, a explicação de quem ainda pode permitir e o caminho de retirar */
+function ageContaConviteHtml_(e) {
+  if (!e.convite && !e.convite_pedir) return '';
+  return '<p class="age-texto" id="ageContaConviteEstado"><strong>' + esc(e.convite ? 'Convite de agenda nos e-mails: ligado' + (e.convite_conta ? ', pela conta ' + e.convite_conta : '') + '.' : 'Convite de agenda nos e-mails: ainda não permitido.') + '</strong></p>' +
+    (e.convite_pedir ? '<p class="age-dica" id="ageContaConviteDica">Com a permissão, a sessão entra na agenda do paciente pelo próprio e-mail. O Google pede só o envio de e-mails pela sua conta: o Cogniativo não lê a sua caixa de entrada. ' +
+      'O Google vai mostrar um aviso de "app não verificado". Toque em "Avançado" e depois em "Acessar clasp COGNIATIVO".</p>' : '') +
+    (e.convite_retirar ? '<p class="age-dica"><button type="button" class="age-link" id="ageBtnConviteRetirar" onclick="ageContaConvite_(false)">Retirar a permissão de envio</button></p>' : '');
+}
+/* Permitir (abre a tela do Google em outra aba, só com o envio de e-mails) ou retirar a permissão de envio. O espelho da agenda não muda. */
+async function ageContaConvite_(quer) {
+  if (AGE.ocupado) return;
+  var aba = quer ? window.open('about:blank', '_blank') : null; // a aba abre no próprio clique, senão o bloqueador de pop-up a barraria
+  ageOcupar_(true);
+  var r = await chamarServidor('profAgendaConectar', { dados: { envio: !!quer }, periodo: agePeriodo_() });
+  ageOcupar_(false);
+  if (!AGE.p || AGE.p.tipo !== 'conta') { if (aba) aba.close(); return; }
+  if (!r || !r.ok) { if (aba) aba.close(); AGE.contaMsg = ''; AGE.contaErro = (r && r.erro) || 'A conexão com o Google não foi concluída. Tente de novo.'; ageRender_(); return; }
+  if (r.url) { ageContaIrAoGoogle_(aba, r.url, 'convite'); return; }
+  if (aba) aba.close();
+  AGE.contaMsg = 'Permissão de envio retirada.'; AGE.contaErro = '';
+  ageAplicar_(r);
 }
 /* Leva a aba aberta no clique para a tela do Google (ou mostra o link, se o navegador barrou a aba) e passa a esperar a volta */
 function ageContaIrAoGoogle_(aba, url, espera) {
@@ -26830,8 +26856,8 @@ async function ageContaConferir_(pedido) {
   var espera = AGE.contaEspera;
   await ageCarregar_(true, true);
   if (!AGE.p || AGE.p.tipo !== 'conta' || AGE.contaEspera !== espera) return;
-  var e = ageExterna_(), deu = espera === 'ocupado' ? e.ocupado : (espera === 'email' ? e.email : (e.conectada || e.email));
-  if (deu) { AGE.contaEspera = ''; AGE.contaUrl = ''; AGE.contaErro = ''; AGE.contaMsg = espera === 'conectar' ? 'Conta conectada.' : ''; }
+  var e = ageExterna_(), deu = espera === 'ocupado' ? e.ocupado : (espera === 'email' ? e.email : (espera === 'convite' ? e.convite : (e.conectada || e.email)));
+  if (deu) { AGE.contaEspera = ''; AGE.contaUrl = ''; AGE.contaErro = ''; AGE.contaMsg = espera === 'conectar' ? 'Conta conectada.' : (espera === 'convite' ? 'Convite de agenda ligado.' : ''); }
   else if (pedido) { AGE.contaEspera = ''; AGE.contaUrl = ''; AGE.contaMsg = ''; AGE.contaErro = 'A conexão com o Google não foi concluída. Tente de novo.'; }
   ageRender_();
 }

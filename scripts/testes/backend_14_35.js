@@ -283,6 +283,58 @@ tenta('E', () => {
   DONO = 'dono@exemplo.test'; h.memo();
 });
 
+/* ---------------------------------------------------------------- F */
+console.log('F. O dono do script dá só a permissão de envio (o espelho da agenda dele não muda)');
+tenta('F', () => {
+  irPara(2026, 12, 8, 14, 0);
+  prof('profAgendaDesconectar', { periodo: PER });            // some a conexão da profissional (ainda não é a dona)
+  r0: {
+    const rN = prof('profAgendaConectar', { dados: { envio: true }, periodo: PER });
+    ok('F1 quem não é o dono do script não tem esse caminho', rN.ok === false && !rN.url, rN);
+  }
+  DONO = 'np@exemplo.test'; h.memo(); CACHE.clear();
+  prof('profAgendaConectar', { dados: {}, periodo: PER });    // o dono liga o espelho direto, como hoje
+  const cfgAntes = JSON.stringify(['google_calendar', 'agenda_conta', 'gcal_id', 'agenda_ocupado'].map(k => S('_ageConfig_')(h.ctrl)[k]));
+  let e = externa();
+  ok('F2 antes: e-mails pelo script, sem convite; a tela sabe que o dono pode pedir', e.conectada === true && e.convite === false && e.convite_pedir === true && e.convite_retirar === false && h.PROPS['envio:PROF_NP'] === undefined, e);
+  const r = prof('profAgendaConectar', { dados: { envio: true }, periodo: PER });
+  const q = r.url ? par(r.url) : {};
+  ok('F3 o pedido leva à tela do Google pedindo só a identificação e o envio de e-mails — nenhuma permissão de agenda', r.ok === true && /gmail\.send/.test(q.scope || '') && !/calendar/.test(q.scope || '') && q.redirect_uri === VOLTA, q.scope);
+  let v = volta({ state: q.state, code: 'cod:' + CONTA + ':a' });
+  ok('F4 se ele não marcar o envio na tela do Google: "negada", nada é guardado', v.ok === false && v.resultado === 'negada' && h.PROPS['envio:PROF_NP'] === undefined, v);
+  const r2 = prof('profAgendaConectar', { dados: { envio: true }, periodo: PER });
+  v = volta({ state: par(r2.url).state, code: 'cod:' + CONTA + ':e' });
+  h.memo();
+  ok('F5 permitido: a permissão de envio fica guardada à parte', v.ok === true && v.resultado === 'envio' && !!h.PROPS['envio:PROF_NP'] && JSON.parse(h.PROPS['envio:PROF_NP']).conta === CONTA && h.PROPS['gcal:PROF_NP'] === undefined, [v, Object.keys(h.PROPS).filter(k => /^(envio|gcal):/.test(k))]);
+  ok('F6 nada do espelho da agenda mudou (mesma configuração de antes)', JSON.stringify(['google_calendar', 'agenda_conta', 'gcal_id', 'agenda_ocupado'].map(k => S('_ageConfig_')(h.ctrl)[k])) === cfgAntes, cfgAntes);
+  e = externa();
+  ok('F7 a tela passa a mostrar: convite ligado, pela conta que deu a permissão', e.convite === true && e.convite_conta === CONTA && e.convite_pedir === false && e.convite_retirar === true && e.conectada === true, e);
+  const sF = uuid();
+  sessao(P1, { id: sF, data: '2026-12-23', hora: '11:00', avisos: TRES });
+  zera();
+  const calAntes = doCalendar().length;
+  let a = avisar(sF);
+  let m = GMAIL[0], cv = m && convite(m);
+  ok('F8 o e-mail de sessão do dono sai como convite, pelo Gmail da conta que deu a permissão', a.enviado === true && GMAIL.length === 1 && h.EMAILS.length === 0 && !!cv && m.de === CONTA && /mailto:paula\.consultorio@gmail\.test$/.test(campo(cv.texto, 'ORGANIZER')), [a, GMAIL.length, h.EMAILS.length]);
+  ok('F9 a agenda do dono continua indo direto pelo script (nenhuma chamada do Calendar com a conta do envio)', doCalendar().slice(calAntes).every(c => c.quem === 'SCRIPT'), doCalendar().slice(calAntes).map(c => c.quem));
+  zera(); CACHE.clear();
+  h.post({ acao: 'pedirRedefinicao', tipo: 'profissional', email: 'np@exemplo.test' });
+  ok('F10 e-mail do sistema continua pelo script', h.EMAILS.length === 1 && GMAIL.length === 0);
+  // a permissão caiu no Google: o dono não fica sem avisar
+  G.caidos.push(JSON.parse(h.PROPS['envio:PROF_NP']).rt); CACHE.clear(); h.memo(); zera();
+  a = avisar(sF);
+  ok('F11 se a permissão cair no Google, o e-mail sai pelo script, com o arquivo em anexo, e a permissão é esquecida', a.enviado === true && h.EMAILS.length === 1 && (h.EMAILS[0].attachments || []).length === 1 && GMAIL.length === 0 && h.PROPS['envio:PROF_NP'] === undefined, [a, h.EMAILS.length, GMAIL.length]);
+  // dá de novo e retira pela tela
+  const r3 = prof('profAgendaConectar', { dados: { envio: true }, periodo: PER });
+  volta({ state: par(r3.url).state, code: 'cod:' + CONTA + ':e' }); h.memo();
+  const revAntes = G.revogados.length;
+  const t = prof('profAgendaConectar', { dados: { envio: false }, periodo: PER });
+  ok('F12 "retirar": a permissão é devolvida ao Google e esquecida; a agenda continua conectada', t.ok === true && h.PROPS['envio:PROF_NP'] === undefined && G.revogados.length === revAntes + 1 && externa().convite === false && externa().conectada === true, t.erro);
+  const logE = logServidor.join(' ');
+  ok('F13 a permissão nunca aparece em resposta nem em registro', !/rt-/.test(JSON.stringify(t)) && !/rt-/.test(JSON.stringify(externa())) && !/rt-/.test(logE));
+  DONO = 'dono@exemplo.test'; h.memo();
+});
+
 /* ---------------------------------------------------------------- M */
 console.log('M. A mensagem');
 tenta('M', () => {
