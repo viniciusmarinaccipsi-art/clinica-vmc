@@ -283,6 +283,50 @@ tenta('E', () => {
   DONO = 'dono@exemplo.test'; h.memo();
 });
 
+/* ---------------------------------------------------------------- R */
+console.log('R. Reagendamento: o evento muda de lugar na agenda do paciente');
+tenta('R', () => {
+  irPara(2026, 12, 8, 13, 30);
+  const sO = uuid();
+  sessao(P2, { id: sO, data: '2026-12-29', hora: '15:00', avisos: TRES });
+  zera();
+  avisar(sO);
+  const uidO = campo(convite(GMAIL[0]).texto, 'UID');
+  // o profissional reagenda pelo campo "Status da sessão": nasce uma sessão nova (rg-...)
+  let r = prof('profCancelarSessao', { id: sO, opcoes: { quem: 'profissional', reagendar: { data: '2026-12-30', hora: '16:00' } }, periodo: PER });
+  const nova = prof('profLerAgenda', PER).sessoes.filter(x => x.id === 'rg-' + sO)[0];
+  ok('R0 reagendar pelo status cria a sessão nova', r.ok === true && !!nova && nova.data === '2026-12-30', [r.erro, !!nova]);
+  zera();
+  r = avisar(nova.id, { tipo: 'remarcacao', anterior: { data: '2026-12-29', hora: '15:00' } });
+  let cv = GMAIL[0] && convite(GMAIL[0]);
+  ok('R1 o convite da sessão nova usa a identificação da original: o evento muda de dia, não nasce outro', r.enviado === true && !!cv && campo(cv.texto, 'UID') === uidO && uidO === sO + '@cogniativo' && campo(cv.texto, 'DTSTART') === '20261230T190000Z' && cv.texto.indexOf('METHOD:REQUEST') !== -1, cv && [campo(cv.texto, 'UID'), campo(cv.texto, 'DTSTART')]);
+  // cancelar a nova retira o mesmo evento
+  prof('profCancelarSessao', { id: nova.id, opcoes: { quem: 'profissional' }, periodo: PER });
+  zera();
+  r = avisar(nova.id, { tipo: 'cancelamento' });
+  cv = GMAIL[0] && convite(GMAIL[0]);
+  ok('R2 cancelar a sessão reagendada retira o mesmo evento', r.enviado === true && !!cv && cv.texto.indexOf('METHOD:CANCEL') !== -1 && campo(cv.texto, 'UID') === uidO, cv && campo(cv.texto, 'UID'));
+  // pedido de reagendar do paciente, recusado: o e-mail retira o evento da sessão que o pedido cancelou
+  const sP = uuid();
+  sessao(P2, { id: sP, data: '2026-12-31', hora: '09:00', avisos: TRES });
+  const idPed = uuid();
+  const pp = pac(P2, 'pacientePedirAgenda', { dados: { id: idPed, tipo: 'remarcar', sessao_id: sP, data: '2027-01-04', hora: '09:00', preferido: true } });
+  prof('profDecidirPedido', { id: idPed, aprovar: false, periodo: PER });
+  zera();
+  r = avisar('', { pedido: idPed });
+  cv = GMAIL[0] && convite(GMAIL[0]);
+  ok('R3 pedido de reagendar recusado: o e-mail leva a retirada do evento da sessão cancelada', pp.ok === true && r.enviado === true && r.tipo === 'pedido_recusado' && !!cv && cv.texto.indexOf('METHOD:CANCEL') !== -1 && campo(cv.texto, 'UID') === sP + '@cogniativo', [pp.erro, r, cv && campo(cv.texto, 'UID')]);
+  // o Gmail recusa só o formato de convite: o e-mail vai de novo com o arquivo
+  let n = 0; const fetchAntes = global.UrlFetchApp.fetch;
+  global.UrlFetchApp.fetch = (url, op) => { if (/gmail\.googleapis/.test(String(url)) && n++ === 0) return { getResponseCode: () => 400, getContentText: () => '{}' }; return fetchAntes(url, op); };
+  const sQ = uuid();
+  sessao(P1, { id: sQ, data: '2027-01-05', hora: '10:00', avisos: TRES });
+  zera();
+  r = avisar(sQ);
+  global.UrlFetchApp.fetch = fetchAntes;
+  ok('R4 se o Gmail recusar o formato de convite, o mesmo e-mail sai pela mesma conta com o arquivo em anexo', r.enviado === true && GMAIL.length === 1 && !convite(GMAIL[0]) && GMAIL[0].anexos.some(a => a.nome === 'sessao.ics') && h.EMAILS.length === 0, [r, GMAIL.length]);
+});
+
 /* ---------------------------------------------------------------- F */
 console.log('F. O dono do script dá só a permissão de envio (o espelho da agenda dele não muda)');
 tenta('F', () => {
@@ -331,6 +375,11 @@ tenta('F', () => {
   const t = prof('profAgendaConectar', { dados: { envio: false }, periodo: PER });
   ok('F12 "retirar": a permissão é devolvida ao Google e esquecida; a agenda continua conectada', t.ok === true && h.PROPS['envio:PROF_NP'] === undefined && G.revogados.length === revAntes + 1 && externa().convite === false && externa().conectada === true, t.erro);
   const logE = logServidor.join(' ');
+  // desativar o profissional retira também a permissão de envio
+  const r4 = prof('profAgendaConectar', { dados: { envio: true }, periodo: PER });
+  volta({ state: par(r4.url).state, code: 'cod:' + CONTA + ':e' }); h.memo();
+  S('_envioDesligar_')('PROF_NP'); h.memo();
+  ok('F12b a retirada (a mesma que a desativação do profissional chama) esquece a permissão', h.PROPS['envio:PROF_NP'] === undefined && /_gcalDesligar_\(profissionalId\); _envioDesligar_\(profissionalId\);/.test(fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8')));
   ok('F13 a permissão nunca aparece em resposta nem em registro', !/rt-/.test(JSON.stringify(t)) && !/rt-/.test(JSON.stringify(externa())) && !/rt-/.test(logE));
   DONO = 'dono@exemplo.test'; h.memo();
 });
@@ -359,7 +408,7 @@ tenta('T', () => {
   ok('T2 nenhuma ação nova: 106 no doPost', (src.match(/\n      case '/g) || []).length === 106, (src.match(/\n      case '/g) || []).length);
   ok('T3 a frase da primeira vez é a que o usuário escreveu', S('MSG_CONVITE_PRIMEIRA_VEZ') === FRASE1);
   ok('T4 nada é lido de volta do convite: nenhuma ação nova e nenhuma leitura do Gmail no código', !/gmail\/v1\/users\/me\/messages(?!\/send)/.test(src) && S('GCAL_ESCOPO_EMAIL') === 'https://www.googleapis.com/auth/gmail.send');
-  const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l) && !/e-mail pela conta conectada: o Google respondeu 403/.test(l));
+  const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l) && !/e-mail pela conta conectada: o Google respondeu 40[03]/.test(l));
   ok('T5 o servidor não registrou nenhum erro fora das recusas provocadas', inesperados.length === 0, inesperados.slice(0, 5));
 });
 

@@ -2359,7 +2359,13 @@ function _enviarEmail_(para, email, profId) {
     if (profId !== undefined && profId !== null) {
       de = _emailRemetente_(profId);
       if (!de) return false;
-      if (de.modo === 'gmail') return _gmailEnviar_(profId, de, para, email);
+      if (de.modo === 'gmail') {
+        if (_gmailEnviar_(profId, de, para, email)) return true;
+        if (!email.convite) return false;
+        // 14.35: se o Gmail recusar a mensagem no formato de convite, o mesmo e-mail vai de novo com o arquivo em anexo (pela mesma conta)
+        email.anexo = { nome: 'sessao.ics', texto: email.convite.texto }; email.convite = null;
+        return _gmailEnviar_(profId, de, para, email);
+      }
       // 14.35: o dono com a conta conectada manda o convite por ela; se o Gmail recusar, o e-mail sai como sempre, com o arquivo em anexo
       if (email.convite && de.convite) {
         if (_gmailEnviar_(profId, { modo: 'gmail', nome: de.nome, conta: de.contaConvite, envio: de.envio }, para, email)) return true;
@@ -5583,7 +5589,7 @@ function trocarSenhaProfissional(s, profissionalId, novaSenha) {
  */
 function desativarProfissional(s, profissionalId) {
   var r = _alterarStatusProfissional(s, profissionalId, 'nao');
-  if (r && r.ok) _gcalDesligar_(profissionalId); // 14.8: a permissao da agenda dele sai junto
+  if (r && r.ok) { _gcalDesligar_(profissionalId); _envioDesligar_(profissionalId); } // 14.8: a permissao da agenda dele sai junto; 14.35: a de envio tambem
   return r;
 }
 
@@ -8334,12 +8340,27 @@ function _ageAvisarPaciente_(ctx, profId, pac, tipo, sessao, caixa, extra) {
   // as outras entram com o lembrete de cada uma. Sem convite, fica o arquivo em anexo de sempre (14.5).
   var remet = _emailRemetente_(profId);
   var conviteDe = { confirmacao: 'REQUEST', serie: 'REQUEST', lembrete48: 'REQUEST', lembrete: 'REQUEST', lembrete_dia: 'REQUEST', remarcacao: 'REQUEST', pedido_aprovado: 'REQUEST', cancelamento: 'CANCEL' }[tipo];
-  var vaiConvite = !!(remet && remet.convite && conviteDe && sessao.id && sessao.data && pac.email);
+  // a sessao que nasceu de um reagendamento (id novo) leva a identificacao da sessao de origem: na agenda do paciente o evento MUDA
+  // de dia, em vez de nascer outro ao lado do antigo
+  var alvoConvite = sessao;
+  if (sessao.id && ctx.sessoes) {
+    var raiz = sessao, voltas = 0, antes;
+    while (voltas++ < 20 && (antes = _ageReagendadaDe_(ctx, raiz))) raiz = antes;
+    if (raiz !== sessao) { alvoConvite = {}; for (var kc in sessao) alvoConvite[kc] = sessao[kc]; alvoConvite.id_convite = raiz.id; }
+  }
+  // pedido de reagendar recusado: a sessao foi cancelada quando o paciente pediu; este e-mail retira o evento dela
+  if (tipo === 'pedido_recusado' && p.retirar && p.retirar.id && p.retirar.data && p.retirar.estado === 'cancelada' && !p.retirar.reagendada_para) {
+    var raizR = p.retirar, voltasR = 0, antesR;
+    if (ctx.sessoes) while (voltasR++ < 20 && (antesR = _ageReagendadaDe_(ctx, raizR))) raizR = antesR;
+    alvoConvite = {}; for (var kr in p.retirar) alvoConvite[kr] = p.retirar[kr];
+    alvoConvite.id_convite = raizR.id; conviteDe = 'CANCEL';
+  }
+  var vaiConvite = !!(remet && remet.convite && conviteDe && alvoConvite.id && alvoConvite.data && pac.email);
   p.convite = vaiConvite && conviteDe === 'REQUEST';
   var email = montarEmailSessao(tipo, p);
   var icsDe = { confirmacao: 'PUBLISH', serie: 'PUBLISH', remarcacao: 'PUBLISH', pedido_aprovado: 'PUBLISH', cancelamento: 'CANCEL' }[tipo];
   if (vaiConvite) {
-    email.convite = { metodo: conviteDe, texto: _ageIcs_([sessao], p.profissional, ctx.cfg, conviteDe, _ageAgoraUtc_(), { de: remet.contaConvite, para: pac.email }) };
+    email.convite = { metodo: conviteDe, texto: _ageIcs_([alvoConvite], p.profissional, ctx.cfg, conviteDe, _ageAgoraUtc_(), { de: remet.contaConvite, para: pac.email }) };
   } else if (icsDe && sessao.id && sessao.data) {
     var lista = (p.sessoes && p.sessoes.length) ? p.sessoes : [sessao];
     email.anexo = { nome: 'sessao.ics', metodo: icsDe, texto: _ageIcs_(lista, p.profissional, ctx.cfg, icsDe, _ageAgoraUtc_()) };
@@ -8968,7 +8989,8 @@ function profAvisarSessao(s, id, dados) {
     var pacPed = _agePacientes_(alvo.controle)[_siglaChave_(ped.sigla)], motPed;
     if (ped.estado === 'recusado') {
       var orig = ped.tipo === 'agendar' ? null : ctx.sessoes.filter(function (y) { return y.id === ped.sessao_id; })[0];
-      motPed = _ageAvisarPaciente_(ctx, alvo.profissionalId, pacPed, 'pedido_recusado', { data: ped.data, hora_inicio: _lemHora_(ped.hora), modalidade: ped.tipo === 'agendar' ? ped.modalidade : (orig ? orig.modalidade : ''), avisos: '' }, '', { forcar: true });
+      motPed = _ageAvisarPaciente_(ctx, alvo.profissionalId, pacPed, 'pedido_recusado', { data: ped.data, hora_inicio: _lemHora_(ped.hora), modalidade: ped.tipo === 'agendar' ? ped.modalidade : (orig ? orig.modalidade : ''), avisos: '' }, '',
+        { forcar: true, retirar: ped.tipo === 'remarcar' ? orig : null }); // 14.35: o convite de retirada da sessao que o pedido cancelou
       return { ok: true, enviado: motPed === '', motivo: motPed, hora: agora.hora, tipo: 'pedido_recusado' };
     }
     var idPed = ped.tipo === 'repor' ? 'rep-' + ped.id.slice(0, 56) : (ped.tipo === 'agendar' ? 'ag-' + ped.id.slice(0, 56) : ped.sessao_id);
@@ -9833,7 +9855,7 @@ function _ageIcs_(sessoes, profissional, cfg, metodo, utc, convite) {
     if (ini === null || _lemDia_(x.data) === null || !x.id) return;
     var dur = _ageDur_(x.duracao_min, cfg.duracao_slot_min), online = x.modalidade === 'online';
     var local = online ? (x.meet_link || 'On-line') : _ageEndereco_(cfg, x.data, x.local);
-    L.push('BEGIN:VEVENT', 'UID:' + x.id + '@cogniativo', 'DTSTAMP:' + utc.carimbo, 'SEQUENCE:' + utc.seq,
+    L.push('BEGIN:VEVENT', 'UID:' + (x.id_convite || x.id) + '@cogniativo', 'DTSTAMP:' + utc.carimbo, 'SEQUENCE:' + utc.seq, // 14.35: `id_convite` = a sessao de origem de uma reagendada
       'DTSTART:' + _ageIcsUtc_(x.data, ini), 'DTEND:' + _ageIcsUtc_(x.data, ini + dur), 'SUMMARY:' + icsTexto('Sessão com ' + profissional));
     if (local) L.push('LOCATION:' + icsTexto(local));
     // 14.35: no convite, quem organiza e a conta que envia e o unico convidado e o paciente; RSVP=FALSE pede que o programa

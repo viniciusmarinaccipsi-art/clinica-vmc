@@ -26499,7 +26499,7 @@ function ageRenderAvisar_(titulo, corpo, acoes) {
     '<p class="age-texto"><strong>' + esc(s.nome) + '</strong> · ' + esc(ageQuandoCurto_(s.data, s.hora)) + '</p>' +
     '<p class="age-aviso-estado" id="ageAvisoEstado" role="status">' + esc(ageMsgLigada_(a.emailTipo || a.tipo) ? ageAvisoEstadoTexto_(a.estado, a.hora) : VMC_MSG_EMAIL_DESLIGADO) + '</p>' +
     // 14.35: o e-mail leva o convite de agenda; enquanto ele não sai, a agenda do paciente fica como estava
-    ((ageMsgLigada_(a.emailTipo || a.tipo) && !a.enviado && a.estado !== '') ? '<p class="age-dica" id="ageAvisoAgenda">' + VMC_MSG_AGENDA_DO_PACIENTE + '</p>' : '') +
+    ((ageExterna_().convite && ageMsgLigada_(a.emailTipo || a.tipo) && !a.enviado && a.estado === 'clique') ? '<p class="age-dica" id="ageAvisoAgenda">' + VMC_MSG_AGENDA_DO_PACIENTE + '</p>' : '') +
     '<div class="age-aviso-acoes">' + (ageMsgLigada_(a.emailTipo || a.tipo) ? '<button type="button" class="prof-lem-btn" id="ageBtnEmailAgora" onclick="ageEmailAgora_()"><svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg> <span class="age-btn-rot">' + (a.enviado ? 'Reenviar e-mail' : 'Enviar e-mail agora') + '</span></button>' : '') +
     ageWhatsBotao_(a.tipo, s, a.anterior) +
     (a.repor ? '<button type="button" class="prof-lem-btn" id="ageBtnReporCartao" onclick="ageReporCancelada_()">Agendar reposição</button>' : '') + '</div>';
