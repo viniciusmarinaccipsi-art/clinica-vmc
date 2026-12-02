@@ -1,5 +1,5 @@
 /* Pacote 14.36 — os e-mails do profissional: modelos, envio na hora, envio em dia e hora escolhidos, "Lembrar o paciente de agendar".
-   Blocos: A modelos · B enviar agora · C envio marcado · D lembrar de agendar · E sem conta e limite do dia · T estrutura.
+   Blocos: A modelos · B enviar agora · C envio marcado · D lembrar de agendar · E sem conta e limite do dia · F reenvio, fila, madrugada, interrompido · T estrutura.
    Uso: node scripts/testes/backend_14_36.js */
 'use strict';
 const fs = require('fs');
@@ -252,8 +252,9 @@ tenta('E', () => {
   zera();
   const donoDeAntes = global.Session.getEffectiveUser;
   global.Session.getEffectiveUser = () => ({ getEmail: () => 'outra@exemplo.test' }); // a profissional deixa de ser a dona do script e não tem conta conectada
+  global.Session.getEffectiveUser = donoDeAntes; const nAntes = aba('Envios_Email').getLastRow(); global.Session.getEffectiveUser = () => ({ getEmail: () => 'outra@exemplo.test' });
   let r = enviar(Object.assign({ para: { tipo: 'todos' } }, BASE));
-  ok('E1 sem a conta de e-mail o envio é recusado com a frase de conectar e nada é gravado', r.ok === false && r.erro === S('MSG_EMAIL_CONECTE') && h.EMAILS.length === 0 && !envioDe('Recesso de fim de ano x'), r);
+  ok('E1 sem a conta de e-mail o envio é recusado com a frase de conectar e nada é gravado', r.ok === false && r.erro === S('MSG_EMAIL_CONECTE') && h.EMAILS.length === 0 && aba('Envios_Email').getLastRow() === nAntes, [r, nAntes, aba('Envios_Email').getLastRow()]);
   ok('E2 a tela sabe que não pode enviar', meus().pode_enviar === false);
   ok('E3 o lembrete de agendar também não sai', enviar({ pronto: 'agendar', sigla: P1 }).motivo === 'sem_conexao' && h.EMAILS.length === 0);
   global.Session.getEffectiveUser = donoDeAntes;
@@ -270,6 +271,68 @@ tenta('E', () => {
   ok('E7 com cota, sai na rodada seguinte', g.enviados === 2 && envioDe('Marcado cota').estado === 'enviado', g);
 });
 
+/* ---------------------------------------------------------------- F */
+console.log('F. Reenvio, fila, madrugada, envio interrompido e falha parcial');
+tenta('F', () => {
+  const por = (id, col, v) => { const a = aba('Envios_Email'); a.getRange(h.linhaDe(a, 'id', id), h.cab(a).indexOf(col) + 1).setValue(v); h.memo(); };
+  const cota = () => parseInt(av("PropertiesService.getScriptProperties().getProperty('proprios:PROF_NP:' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd'))") || '0', 10);
+  irPara(2026, 12, 8, 10, 0);
+  zera();
+  const antes = meus().envios.length;
+  let r = enviar({ id_envio: 'pedido-um-1', assunto: 'Uma vez so', texto: 'c', para: { tipo: 'todos' } });
+  let r2 = enviar({ id_envio: 'pedido-um-1', assunto: 'Uma vez so', texto: 'c', para: { tipo: 'todos' } });
+  ok('F1 o mesmo pedido repetido não envia de novo e não grava outra linha', r.ok && r.enviados === 2 && r2.ok && r2.duplicado === true && r2.enviados === 2 && h.EMAILS.length === 2 && meus().envios.length === antes + 1, [r2, h.EMAILS.length]);
+  ok('F2 nenhuma resposta de envio leva e-mail de paciente', !/exemplo\.test/.test(JSON.stringify([r, r2, cancelarEnvio('x')]).replace(/np@exemplo\.test/g, '')));
+  zera();
+  av('MEU_AGORA_MAX = 1');
+  r = enviar({ assunto: 'Para a fila', texto: 'c', para: { tipo: 'todos' } });
+  ok('F3 "Enviar agora" para muita gente não envia na chamada: vai para a fila do gatilho', r.ok && r.marcado === true && r.fila === true && h.EMAILS.length === 0 && envioDe('Para a fila').estado === 'marcado', r);
+  let g = marcados(quandoG(2026, 12, 8, 23, 30));
+  ok('F4 a fila do "Enviar agora" sai na rodada seguinte, mesmo de noite (o clique foi dele)', g.enviados === 2 && h.EMAILS.length === 2 && envioDe('Para a fila').estado === 'enviado', g);
+  av('MEU_AGORA_MAX = 15');
+  zera();
+  irPara(2026, 12, 9, 10, 0);
+  enviar({ assunto: 'Quase dez da noite', texto: 'c', para: { tipo: 'um', siglas: [P1] }, quando: { data: '2026-12-09', hora: '21:59' } });
+  g = marcados(quandoG(2026, 12, 9, 22, 2));
+  ok('F5 envio marcado para 21:59 que o gatilho só alcança às 22:02 não sai de madrugada', g.vencendo === 0 && h.EMAILS.length === 0 && envioDe('Quase dez da noite').estado === 'marcado', g);
+  g = marcados(quandoG(2026, 12, 10, 3, 0));
+  ok('F6 às 3h continua esperando', g.vencendo === 0 && h.EMAILS.length === 0);
+  g = marcados(quandoG(2026, 12, 10, 7, 0));
+  ok('F7 e sai às 7h', g.enviados === 1 && h.EMAILS.length === 1 && envioDe('Quase dez da noite').estado === 'enviado', g);
+  zera();
+  irPara(2026, 12, 10, 10, 0);
+  enviar({ assunto: 'Vai ser cancelado por fora', texto: 'c', para: { tipo: 'um', siglas: [P1] }, quando: { data: '2026-12-10', hora: '11:00' } });
+  const idC = envioDe('Vai ser cancelado por fora').id;
+  // a rodada do gatilho já leu a planilha (envio ainda marcado) quando o profissional cancela: a conferência de dentro da trava tem de ver o cancelamento
+  h.memo(); S('_memoZerar_')(true);
+  const ctrl = S('abrirControleDoProfissional')('PROF_NP'), abaE = S('_ageAba_')(ctrl, 'Envios_Email', S('COLUNAS_ENVIOS_EMAIL'), false);
+  S('_ageLer_')(abaE); // a memória da chamada guarda "marcado"
+  const a2 = aba('Envios_Email'); a2.getRange(h.linhaDe(a2, 'id', idC), h.cab(a2).indexOf('estado') + 1).setValue('cancelado'); // gravado por outra execução
+  irPara(2026, 12, 10, 11, 0);
+  g = S('enviarEmailsMarcados_')(new Real(2026, 11, 10, 11, 0, 0));
+  ok('F8 cancelado enquanto a rodada corria: não sai (a trava relê a planilha, não a memória)', h.EMAILS.length === 0 && cel('Envios_Email', idC, 'estado') === 'cancelado', [g, cel('Envios_Email', idC, 'estado')]);
+  h.memo();
+  zera();
+  enviar({ assunto: 'Ficou preso', texto: 'c', para: { tipo: 'um', siglas: [P1] } });
+  const idP = envioDe('Ficou preso').id;
+  por(idP, 'estado', 'enviando'); por(idP, 'enviado_em', '2026-12-10 11:00');
+  zera();
+  g = marcados(quandoG(2026, 12, 10, 11, 20));
+  ok('F9 envio que está "enviando" há pouco tempo não é mexido', g.presos === 0 && cel('Envios_Email', idP, 'estado') === 'enviando');
+  g = marcados(quandoG(2026, 12, 10, 11, 45));
+  ok('F10 depois de meia hora preso, vira "não saiu" com o motivo e não é reenviado', g.presos === 1 && h.EMAILS.length === 0 && envioDe('Ficou preso').estado === 'falhou' && envioDe('Ficou preso').motivo === 'interrompido', [g, envioDe('Ficou preso')]);
+  irPara(2026, 12, 11, 10, 0);
+  zera();
+  const enviarDeVerdade = global.MailApp.sendEmail, c0 = cota();
+  global.MailApp.sendEmail = m => { if (/p2@/.test(String(m.to))) throw new Error('recusado'); enviarDeVerdade(m); };
+  r = enviar({ assunto: 'Metade sai', texto: 'c', para: { tipo: 'todos' } });
+  global.MailApp.sendEmail = enviarDeVerdade;
+  ok('F11 falha parcial: a resposta e o registro contam quem recebeu e quem não', r.ok && r.enviados === 1 && r.falhas === 1 && envioDe('Metade sai').estado === 'enviado' && envioDe('Metade sai').falhas === 1 && h.EMAILS.length === 1, r);
+  ok('F12 o que não saiu volta para o limite do dia, que é contado por profissional', cota() - c0 === 1, [c0, cota()]);
+  ok('F13 "um paciente" sem e-mail ou inativo: frase própria, nada gravado', (() => { const n = meus().envios.length; const a = enviar({ assunto: 'x', texto: 'y', para: { tipo: 'um', siglas: [P3] } }), b = enviar({ assunto: 'x', texto: 'y', para: { tipo: 'um', siglas: [P4] } }); return a.ok === false && a.erro === S('MSG_MEU_UM') && b.erro === S('MSG_MEU_UM') && meus().envios.length === n; })());
+  ok('F14 o envio na hora acontece fora da trava de gravação', (() => { let dentro = null; const e0 = global.MailApp.sendEmail; global.MailApp.sendEmail = m => { dentro = av('_TRAVA_ATIVA_'); e0(m); }; enviar({ assunto: 'Fora da trava', texto: 'c', para: { tipo: 'um', siglas: [P1] } }); global.MailApp.sendEmail = e0; return dentro === false; })());
+});
+
 /* ---------------------------------------------------------------- T */
 console.log('T. Estrutura');
 tenta('T', () => {
@@ -277,12 +340,12 @@ tenta('T', () => {
   const NOVAS = ['profSalvarEmailProprio', 'profEnviarEmailProprio', 'profCancelarEnvioEmail'];
   ok('T1 VERSAO_PACOTE é 14.36 ou posterior', /^14\.(3[6-9]|[4-9]\d)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
   ok('T2 três ações novas: 109 no doPost', (src.match(/\n      case '/g) || []).length === 109, (src.match(/\n      case '/g) || []).length);
-  ok('T3 as três gravam dentro da trava e nenhuma é pública', NOVAS.every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1 && S('ACOES_PUBLICAS').indexOf(a) === -1));
+  ok('T3 salvar e cancelar gravam dentro da trava da ação; enviar trava só as gravações (o envio fica fora); nenhuma é pública', ['profSalvarEmailProprio', 'profCancelarEnvioEmail'].every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1) && S('ACOES_COM_TRAVA').indexOf('profEnviarEmailProprio') === -1 && NOVAS.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1));
   ok('T4 sem crachá, as três são recusadas', NOVAS.every(a => { h.memo(); return h.post({ acao: a, dados: BASE, id: 'x' }).ok === false; }));
   ok('T5 o paciente não chama nenhuma das três', NOVAS.every(a => pac(P1, a, { dados: Object.assign({ para: { tipo: 'todos' } }, BASE), id: 'x' }).ok === false));
   ok('T6 e-mail próprio passa sempre o profissional ao envio', /_enviarEmail_\(p\.email, _meuMontar_\(m, p\.primeiro, nome, ass\), profId\)/.test(src) && /_enviarEmail_\(pacA\.email, emailA, alvo\.profissionalId\)/.test(src));
-  ok('T7 as abas novas têm a coluna id e o envio marcado grava a marca antes de enviar', S('COLUNAS_EMAILS_PROPRIOS')[0] === 'id' && S('COLUNAS_ENVIOS_EMAIL')[0] === 'id' && src.indexOf("{ estado: 'enviando' });") < src.indexOf('var lote = _meuEnviarLote_(controle, prof.profissional_id'));
-  const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
+  ok('T7 as abas novas têm a coluna id e o envio marcado grava a marca antes de enviar', S('COLUNAS_EMAILS_PROPRIOS')[0] === 'id' && S('COLUNAS_ENVIOS_EMAIL')[0] === 'id' && /_ageEsquecer_\(aba\);\s+var atual = _ageLer_\(aba\)/.test(src) && src.indexOf("{ estado: 'enviando', enviado_em: agora.carimbo });") !== -1 && src.indexOf("{ estado: 'enviando', enviado_em: agora.carimbo });") < src.indexOf('lote = _meuEnviarLote_(controle, prof.profissional_id'));
+  const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l) && !/^_enviarEmail_: recusado$/.test(l)); // a recusa é a falha provocada na prova F11
   ok('T8 o servidor não registrou nenhum erro e nenhum texto de e-mail foi para o log', inesperados.length === 0 && !logServidor.some(l => /recesso|Aviso dois|corpo/i.test(l)), inesperados.slice(0, 5));
 });
 

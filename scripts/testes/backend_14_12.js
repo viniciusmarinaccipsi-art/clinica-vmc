@@ -191,7 +191,7 @@ tenta('C', () => {
 console.log('T. Estrutura e versão');
 tenta('T', () => {
   ok('T1 VERSAO_PACOTE do 14.12 em diante (o número exato é conferido em backend_16_11.js)', /^(14\.(1[2-9]|[2-9]\d)|[12]\d\.)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 nenhuma ação nova; as gravações da Agenda estão na lista da memória do profissional', S('ACOES_DA_AGENDA').every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1 || a === 'confirmarSessaoPorLink' || S('ACOES_PUBLICAS').indexOf(a) !== -1), S('ACOES_DA_AGENDA').filter(a => S('ACOES_COM_TRAVA').indexOf(a) === -1));
+  ok('T2 nenhuma ação nova; as gravações da Agenda estão na lista da memória do profissional', S('ACOES_DA_AGENDA').every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1 || a === 'confirmarSessaoPorLink' || a === 'profEnviarEmailProprio' /* 14.36: trava só as gravações; os e-mails saem fora da trava */ || S('ACOES_PUBLICAS').indexOf(a) !== -1), S('ACOES_DA_AGENDA').filter(a => S('ACOES_COM_TRAVA').indexOf(a) === -1));
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
   ok('T3 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));
 });

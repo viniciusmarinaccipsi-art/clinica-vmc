@@ -932,7 +932,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
-  'profSalvarEmailProprio', 'profEnviarEmailProprio', 'profCancelarEnvioEmail', // 14.36
+  'profSalvarEmailProprio', 'profCancelarEnvioEmail', // 14.36 (`profEnviarEmailProprio` fica de fora: trava so as gravacoes e envia fora da trava, como o gatilho)
   'pacienteAgendarSessao', 'pacienteConfirmarSessao', 'pacienteCancelarSessao', 'pacientePedirAgenda', // 14.3
   'confirmarSessaoPorLink', 'profMarcarEventosVistos', 'profAvisarSessao', // 14.4
   'cancelarSessaoPorLink', 'reagendarSessaoPorLink', // 14.34
@@ -2342,8 +2342,8 @@ function aceitarPolitica(s) {
  * envio e sob o lock do script, para rajadas em paralelo nao furarem o teto.
  * 18.1.3: `quantos` (opcional, 1) reserva varios de uma vez — ou todos, ou nenhum.
  */
-function _reservarEmail_(cota, quantos) {
-  var n = quantos || 1;
+function _reservarEmail_(cota, quantos, dono) {
+  var n = quantos || 1; // 14.36: negativo devolve o que foi reservado e nao saiu; `dono` separa a cota por profissional
   // 19.2.1: terceira cota, 'lembretes' (LEMBRETES_DIA_MAX), separada das outras duas
   // 14.3: quarta cota, 'sessoes' (SESSOES_EMAIL_DIA_MAX), para os avisos de sessao
   // Fase 20: quinta cota, 'cobrancas' (FIN_COBRANCAS_EMAIL_DIA_MAX), para as cobrancas enviadas pelo profissional
@@ -2353,10 +2353,10 @@ function _reservarEmail_(cota, quantos) {
   // 18.10: a mesma trava das gravacoes (reentrante — nao solta a da acao que chamou)
   return _comTrava_(function () {
     var props = PropertiesService.getScriptProperties();
-    var chave = prefixo + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
+    var chave = prefixo + (dono ? String(dono) + ':' : '') + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
     var enviados = parseInt(props.getProperty(chave) || '0', 10);
     if (enviados + n > max) return false;
-    props.setProperty(chave, String(enviados + n));
+    props.setProperty(chave, String(Math.max(0, enviados + n)));
     return true;
   });
 }
@@ -8233,19 +8233,29 @@ function profSalvarMensagem(s, id, dados) {
 var ABA_EMAILS_PROPRIOS = 'Emails_Proprios';
 var COLUNAS_EMAILS_PROPRIOS = ['id', 'objetivo', 'assunto', 'titulo', 'texto', 'atualizado_em'];
 var ABA_ENVIOS_EMAIL = 'Envios_Email';
-var COLUNAS_ENVIOS_EMAIL = ['id', 'objetivo', 'assunto', 'titulo', 'texto', 'para_tipo', 'siglas', 'quantos', 'quando', 'estado', 'criado_em', 'enviado_em', 'enviados', 'falhas', 'motivo'];
+var COLUNAS_ENVIOS_EMAIL = ['id', 'objetivo', 'assunto', 'titulo', 'texto', 'para_tipo', 'siglas', 'quantos', 'quando', 'estado', 'criado_em', 'enviado_em', 'enviados', 'falhas', 'motivo', 'modo'];
+// `modo`: 'marcado' (dia e hora que o profissional escolheu) ou 'agora' (clique em Enviar; se for para muita gente, o gatilho envia na rodada seguinte).
+// `enviado_em` guarda o inicio enquanto o estado e `enviando` e o fim depois.
 var MEU_OBJETIVOS = ['Mudança de valor', 'Mudança de endereço', 'Férias ou recesso', 'Mudança de procedimento', 'Aviso', 'Outro'];
 var MEU_MODELOS_MAX = 40;       // modelos por profissional
-var MEU_DESTINOS_MAX = 150;     // pacientes por envio
+var MEU_DESTINOS_MAX = 80;      // pacientes por envio
+var MEU_AGORA_MAX = 15;         // "Enviar agora" manda na propria chamada ate este numero; acima, o gatilho envia (em ate 5 minutos)
+var MEU_PRESO_MIN = 30;         // envio que ficou `enviando` por mais que isso foi interrompido: vira "nao saiu"
 var MEU_ENVIOS_LISTA = 30;      // envios que a tela mostra (os mais novos)
 var MEU_ATRASO_MAX_MIN = 1440;  // envio marcado que passou disso sem sair nao sai mais (gatilho parado): fica como "nao saiu"
-var PROPRIOS_EMAIL_DIA_MAX = 150; // e-mails proprios por dia (cota a parte das outras)
+var PROPRIOS_EMAIL_DIA_MAX = 80; // e-mails proprios por dia e por profissional (cota a parte das outras)
 var MSG_MEU_SEM_TEXTO = 'Escreva o assunto e o texto antes de enviar.';
 var MSG_MEU_SEM_PACIENTE = 'Escolha pelo menos um paciente.';
 var MSG_MEU_HORA = 'Escolha um dia e uma hora entre 7h e 21h59.';
 var MSG_MEU_PASSOU = 'Escolha um dia e uma hora que ainda não passaram.';
 var MSG_MEU_COTA = 'O limite de e-mails de hoje foi atingido. Tente amanhã.';
 var MSG_MEU_MUITOS = 'São pacientes demais para um envio só. Envie em partes.';
+var MSG_MEU_UM = 'Este paciente não tem e-mail no cadastro ou está inativo.';
+/** Minutos de `de` ate `ate` ('AAAA-MM-DD HH:mm'); null se algum nao for data e hora. */
+function _meuMinutos_(de, ate) {
+  var d1 = _lemDia_(String(de).slice(0, 10)), d2 = _lemDia_(String(ate).slice(0, 10)), m1 = _ageMin_(String(de).slice(11, 16)), m2 = _ageMin_(String(ate).slice(11, 16));
+  return (d1 === null || d2 === null || m1 === null || m2 === null) ? null : (d2 - d1) * 1440 + m2 - m1;
+}
 
 /** Assunto, titulo e texto como sao guardados: uma linha so no assunto e no titulo; o texto guarda as quebras de linha (no maximo uma linha em branco seguida). */
 function _meuLimpar_(d) {
@@ -8290,13 +8300,14 @@ function _meuEnviarLote_(controle, profId, m, siglas, todos) {
   var destinos = todos ? todosOs : todosOs.filter(function (p) { return quer[p.sigla]; });
   if (!destinos.length) { r.motivo = 'sem_destino'; return r; }
   if (destinos.length > MEU_DESTINOS_MAX) { r.motivo = 'muitos'; return r; }
-  if (!_reservarEmail_('proprios', destinos.length)) { r.motivo = 'cota'; return r; }
   var prof = buscarProfissional(profId) || {}, nome = String(prof.nome_completo || '').trim(), ass = _assinaturaDoProfissional_(profId);
+  if (!_reservarEmail_('proprios', destinos.length, profId)) { r.motivo = 'cota'; return r; }
   destinos.forEach(function (p) {
     var saiu = false;
     try { saiu = _enviarEmail_(p.email, _meuMontar_(m, p.primeiro, nome, ass), profId); } catch (e) { saiu = false; }
     if (saiu) r.enviados++; else r.falhas++;
   });
+  if (r.falhas) { try { _reservarEmail_('proprios', -r.falhas, profId); } catch (e) { /* a cota fica gasta; nada mais depende disso */ } }
   return r;
 }
 /** Para quem foi (ou vai), como a tela mostra: o nome quando e um so; a contagem quando sao varios. */
@@ -8310,10 +8321,10 @@ function _meuParaTexto_(e, pacs) {
 function _meuSaida_(controle, profId) {
   var abaM = _ageAba_(controle, ABA_EMAILS_PROPRIOS, COLUNAS_EMAILS_PROPRIOS, false), abaE = _ageAba_(controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, false);
   var pacs = _agePacientes_(controle), d = _meuDestinos_(controle);
-  var envios = (abaE ? _ageLer_(abaE) : []).slice().sort(function (a, b) { return a.criado_em < b.criado_em ? 1 : (a.criado_em > b.criado_em ? -1 : 0); }).slice(0, MEU_ENVIOS_LISTA);
+  var envios = (abaE ? _ageLer_(abaE) : []).slice().sort(function (a, b) { return a.criado_em < b.criado_em ? 1 : (a.criado_em > b.criado_em ? -1 : b.__linha - a.__linha); }).slice(0, MEU_ENVIOS_LISTA); // o mais novo primeiro; no mesmo minuto, o gravado por ultimo
   return {
     modelos: (abaM ? _ageLer_(abaM) : []).map(function (l) { return { id: l.id, objetivo: l.objetivo, assunto: l.assunto, titulo: l.titulo, texto: l.texto }; }),
-    envios: envios.map(function (e) { return { id: e.id, assunto: e.assunto, para: _meuParaTexto_(e, pacs), quando: e.quando, estado: e.estado, enviado_em: e.enviado_em, enviados: parseInt(e.enviados, 10) || 0, falhas: parseInt(e.falhas, 10) || 0, motivo: e.motivo }; }),
+    envios: envios.map(function (e) { return { id: e.id, assunto: e.assunto, para: _meuParaTexto_(e, pacs), quando: e.quando, estado: e.estado, fila: e.estado === 'marcado' && e.modo === 'agora', enviado_em: e.enviado_em, enviados: parseInt(e.enviados, 10) || 0, falhas: parseInt(e.falhas, 10) || 0, motivo: e.motivo }; }),
     objetivos: MEU_OBJETIVOS, destinatarios: d.lista.map(function (p) { return { sigla: p.sigla, nome: p.nome }; }), sem_email: d.sem_email, pode_enviar: _emailPermitido_(profId)
   };
 }
@@ -8370,6 +8381,7 @@ function profEnviarEmailProprio(s, dados) {
   (Array.isArray(para.siglas) ? para.siglas : []).forEach(function (x) { var k = _siglaChave_(x); if (tem[k] && siglas.indexOf(k) === -1) siglas.push(k); });
   if (tipo === 'um') siglas = siglas.slice(0, 1);
   var quantos = tipo === 'todos' ? disponiveis.length : siglas.length;
+  if (tipo === 'um' && !quantos && Array.isArray(para.siglas) && String(para.siglas[0] || '').trim()) return { ok: false, erro: MSG_MEU_UM };
   if (!tipo || !quantos) return { ok: false, erro: MSG_MEU_SEM_PACIENTE };
   if (quantos > MEU_DESTINOS_MAX) return { ok: false, erro: MSG_MEU_MUITOS };
   if (!_emailPermitido_(alvo.profissionalId)) return { ok: false, erro: MSG_EMAIL_CONECTE };
@@ -8380,16 +8392,37 @@ function profEnviarEmailProprio(s, dados) {
     quando = dia + ' ' + hora;
     if (quando <= agora.carimbo) return { ok: false, erro: MSG_MEU_PASSOU };
   }
-  var aba = _ageAba_(alvo.controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, true), id = Utilities.getUuid();
-  var campos = { id: id, objetivo: m.objetivo, assunto: m.assunto, titulo: m.titulo, texto: m.texto, para_tipo: tipo, siglas: tipo === 'todos' ? '' : siglas.join(','), quantos: String(quantos),
-    quando: quando, estado: quando ? 'marcado' : 'enviando', criado_em: agora.carimbo };
-  _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, 0, campos);
-  if (quando) return { ok: true, marcado: true, quando: quando, quantos: quantos, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
-  var lote = _meuEnviarLote_(alvo.controle, alvo.profissionalId, m, siglas, tipo === 'todos');
-  var linha = _ageLer_(aba).filter(function (l) { return l.id === id; })[0];
-  if (linha) _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, linha.__linha, { estado: lote.enviados ? 'enviado' : 'falhou', enviado_em: _lemAgora_().carimbo, enviados: String(lote.enviados), falhas: String(lote.falhas), motivo: lote.motivo });
-  if (lote.motivo) return { ok: false, erro: _meuErro_(lote.motivo), meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
-  return { ok: true, enviados: lote.enviados, falhas: lote.falhas, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+  // `id_envio` vem da tela: o mesmo pedido repetido ("Tentar de novo" depois de um corte) acha a linha e nao envia de novo
+  var id = String(d.id_envio || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 60) || Utilities.getUuid();
+  var fila = !quando && quantos > MEU_AGORA_MAX; // muita gente: o gatilho envia, fora desta chamada
+  var aba = null, repetido = null;
+  // esta acao nao esta na trava do doPost: so as gravacoes travam; o envio acontece fora da trava (uma gravacao de outra pessoa nao espera os e-mails)
+  _comTrava_(function () {
+    aba = _ageAba_(alvo.controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, true);
+    _ageEsquecer_(aba);
+    repetido = _ageLer_(aba).filter(function (l) { return l.id === id; })[0] || null;
+    if (repetido) return;
+    _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, 0, { id: id, objetivo: m.objetivo, assunto: m.assunto, titulo: m.titulo, texto: m.texto, para_tipo: tipo, siglas: tipo === 'todos' ? '' : siglas.join(','), quantos: String(quantos),
+      quando: quando || (fila ? agora.carimbo : ''), modo: quando ? 'marcado' : 'agora', estado: (quando || fila) ? 'marcado' : 'enviando', criado_em: agora.carimbo, enviado_em: (quando || fila) ? '' : agora.carimbo });
+  });
+  var saida = function (extra) { extra.meus = _meuSaida_(alvo.controle, alvo.profissionalId); return extra; };
+  if (repetido) return saida({ ok: true, duplicado: true, marcado: repetido.estado === 'marcado', fila: repetido.estado === 'marcado' && repetido.modo === 'agora', quando: repetido.modo === 'agora' ? '' : repetido.quando,
+    quantos: parseInt(repetido.quantos, 10) || 0, enviados: parseInt(repetido.enviados, 10) || 0, falhas: parseInt(repetido.falhas, 10) || 0 });
+  if (quando) return saida({ ok: true, marcado: true, quando: quando, quantos: quantos });
+  if (fila) return saida({ ok: true, marcado: true, fila: true, quantos: quantos });
+  var lote = { enviados: 0, falhas: 0, motivo: 'interrompido' };
+  try {
+    lote = _meuEnviarLote_(alvo.controle, alvo.profissionalId, m, siglas, tipo === 'todos');
+  } finally {
+    // o envio nunca fica preso em `enviando`: mesmo interrompido, fecha com o que saiu
+    _comTrava_(function () {
+      _ageEsquecer_(aba);
+      var linha = _ageLer_(aba).filter(function (l) { return l.id === id; })[0];
+      if (linha) _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, linha.__linha, { estado: lote.enviados ? 'enviado' : 'falhou', enviado_em: _lemAgora_().carimbo, enviados: String(lote.enviados), falhas: String(lote.falhas), motivo: lote.motivo });
+    });
+  }
+  if (lote.motivo) return saida({ ok: false, erro: _meuErro_(lote.motivo) });
+  return saida({ ok: true, enviados: lote.enviados, falhas: lote.falhas });
 }
 /** Cancela um envio marcado que ainda nao saiu. */
 function profCancelarEnvioEmail(s, id) {
@@ -8403,41 +8436,58 @@ function profCancelarEnvioEmail(s, id) {
 }
 /**
  * Gatilho (dentro de `enviarLembretes_`): cumpre os envios marcados cuja hora chegou. A marca `enviando` e gravada antes de enviar,
- * dentro da trava (o envio nunca sai duas vezes). Sem cota no dia, o envio continua marcado e tenta na rodada seguinte; sem a conta de
- * e-mail, ou atrasado demais, fica como `falhou`. Nunca lanca.
+ * dentro da trava e com a planilha relida (o envio nunca sai duas vezes, e o cancelado nao sai). Entre 22h e 6h59 o envio marcado espera.
+ * Sem cota no dia, continua marcado e tenta na rodada seguinte; sem a conta de e-mail, ou atrasado demais, fica como `falhou`. Nunca lanca.
  */
 function enviarEmailsMarcados_(quando) {
   var agora = _lemAgora_(quando);
-  var r = { profissionais: 0, vencendo: 0, enviados: 0, falhas: 0, sem_conexao: 0, sem_cota: 0, atrasados: 0 };
+  var r = { profissionais: 0, vencendo: 0, enviados: 0, falhas: 0, sem_conexao: 0, sem_cota: 0, atrasados: 0, presos: 0 };
   lerAbaComoObjetos(_abrirPlanilha_(SISTEMA_VMC_ID), ABA_PROFISSIONAIS).forEach(function (prof) {
     try {
       if (!prof.profissional_id || !_estaAtivo_(prof.ativo)) return;
       var controle = abrirControleDoProfissional(prof.profissional_id);
       var aba = _ageAba_(controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, false);
       if (!aba) return;
-      var devidos = _ageLer_(aba).filter(function (e) { return e.estado === 'marcado' && e.quando && e.quando <= agora.carimbo; });
+      // a planilha e relida dentro da trava a cada gravacao (`_ageEsquecer_`): outra rodada, ou o profissional cancelando, pode ter mudado a linha
+      var fechar = function (id, campos) {
+        try { _comTrava_(function () { _ageEsquecer_(aba); var l = _ageLer_(aba).filter(function (y) { return y.id === id; })[0]; if (l) _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, l.__linha, campos); }); }
+        catch (erroFechar) { /* sem a trava a linha fica `enviando` e a rodada seguinte a fecha como interrompida */ }
+      };
+      var linhas = _ageLer_(aba);
+      // envio que ficou `enviando` (a execucao morreu no meio): nao sai de novo sozinho; fica como "nao saiu", com o motivo
+      linhas.filter(function (e) { var min = e.estado === 'enviando' ? _meuMinutos_(e.enviado_em || e.criado_em, agora.carimbo) : null; return min !== null && min > MEU_PRESO_MIN; })
+        .forEach(function (e) { r.presos++; fechar(e.id, { estado: 'falhou', motivo: 'interrompido', enviado_em: agora.carimbo }); });
+      // decisao do usuario (14.30): nenhum e-mail sai sozinho entre 22h e 6h59 — o envio marcado espera as 7h; so o "Enviar agora" que foi para a fila sai a qualquer hora
+      var noite = agora.hora < '07:00' || agora.hora >= '22:00';
+      var devidos = linhas.filter(function (e) { return e.estado === 'marcado' && e.quando && e.quando <= agora.carimbo && !(noite && e.modo !== 'agora'); });
       if (!devidos.length) return;
       r.profissionais++;
       devidos.forEach(function (e) {
         r.vencendo++;
-        var atraso = (_lemDia_(agora.data) - _lemDia_(e.quando.slice(0, 10))) * 1440 + _ageMin_(agora.hora) - _ageMin_(e.quando.slice(11, 16));
+        var atraso = _meuMinutos_(e.quando, agora.carimbo);
         var reserva;
         try {
           reserva = _comTrava_(function () {
+            _ageEsquecer_(aba);
             var atual = _ageLer_(aba).filter(function (l) { return l.id === e.id; })[0];
             if (!atual || atual.estado !== 'marcado') return 'ja';
-            _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, atual.__linha, { estado: 'enviando' });
+            _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, atual.__linha, { estado: 'enviando', enviado_em: agora.carimbo });
             return 'ok';
           });
         } catch (erroTrava) { reserva = 'falha'; }
         if (reserva !== 'ok') return;
-        var fechar = function (campos) { _comTravaSeDer_(function () { var l = _ageLer_(aba).filter(function (y) { return y.id === e.id; })[0]; if (l) _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, l.__linha, campos); }); };
-        if (atraso > MEU_ATRASO_MAX_MIN) { r.atrasados++; fechar({ estado: 'falhou', motivo: 'atrasado', enviado_em: agora.carimbo }); return; }
-        var lote = _meuEnviarLote_(controle, prof.profissional_id, e, String(e.siglas || '').split(',').filter(function (x) { return x; }), e.para_tipo === 'todos');
-        if (lote.motivo === 'cota') { r.sem_cota++; fechar({ estado: 'marcado' }); return; }
-        if (lote.motivo === 'sem_conexao') r.sem_conexao++;
-        r.enviados += lote.enviados; r.falhas += lote.falhas;
-        fechar({ estado: lote.enviados ? 'enviado' : 'falhou', enviado_em: agora.carimbo, enviados: String(lote.enviados), falhas: String(lote.falhas), motivo: lote.motivo });
+        if (atraso === null || atraso > MEU_ATRASO_MAX_MIN) { r.atrasados++; fechar(e.id, { estado: 'falhou', motivo: 'atrasado', enviado_em: agora.carimbo }); return; }
+        var lote = { enviados: 0, falhas: 0, motivo: 'interrompido' };
+        try {
+          lote = _meuEnviarLote_(controle, prof.profissional_id, e, String(e.siglas || '').split(',').filter(function (x) { return x; }), e.para_tipo === 'todos');
+        } finally {
+          if (lote.motivo === 'cota') { r.sem_cota++; fechar(e.id, { estado: 'marcado', enviado_em: '' }); }
+          else {
+            if (lote.motivo === 'sem_conexao') r.sem_conexao++;
+            r.enviados += lote.enviados; r.falhas += lote.falhas;
+            fechar(e.id, { estado: lote.enviados ? 'enviado' : 'falhou', enviado_em: agora.carimbo, enviados: String(lote.enviados), falhas: String(lote.falhas), motivo: lote.motivo });
+          }
+        }
       });
     } catch (e) {
       r.falhas++;
