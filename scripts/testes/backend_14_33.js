@@ -149,7 +149,7 @@ tenta('A', () => {
   r = avisar(sA, { tipo: 'cancelamento' });
   ok('A6 e-mail de cancelamento desligado: cancelar não manda nada, nem com o clique', aoPaciente().length === 0 && r.enviado === false && r.motivo === 'desligado_msg', r);
   salvar('cancelamento', { restaurar: true });
-  ok('A7 a leitura da Agenda devolve ligado e horas dos nove e-mails', Object.keys(prof('profLerAgenda', PER).mensagens).length === 9);
+  ok('A7 a leitura da Agenda devolve ligado e horas dos e-mails (dez desde o 14.36)', Object.keys(prof('profLerAgenda', PER).mensagens).length === 10);
 });
 
 /* ---------------------------------------------------------------- B */
@@ -259,7 +259,7 @@ console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 VERSAO_PACOTE é 14.33 ou 14.38 (os dois pacotes saíram no mesmo dia; o número de hoje é conferido em backend_16_11.js)', /^14\.\d+/.test(S('VERSAO_PACOTE')));
-  ok('T2 nenhuma ação nova no 14.33 (106 no doPost desde o 14.34)', (src.match(/\n      case '/g) || []).length === 106);
+  ok('T2 nenhuma ação nova no 14.33 (109 (106 até o 14.35; as 3 dos e-mails do profissional são do 14.36) no doPost desde o 14.34)', (src.match(/\n      case '/g) || []).length === 109);
   ok('T3 a coluna nova entra no fim de Sessoes e a de Mensagens no fim da aba', S('COLUNAS_SESSOES').slice(-2)[0] === 'lembrete_dia_em' && S('COLUNAS_MENSAGENS').indexOf('confirmar') === 7);
   ok('T4 cinco caixas de aviso por sessão', S('AGENDA_AVISOS').join(',') === 'confirmacao,lembrete48,lembrete,lembrete_dia,cancelamento');
   ok('T5 o e-mail desligado é barrado antes de qualquer reserva de cota', src.indexOf("return 'desligado_msg';") < src.indexOf("var forcar = !!(extra && extra.forcar);") && src.indexOf("return 'desligado_msg';") > src.indexOf('function _ageAvisarPaciente_'));

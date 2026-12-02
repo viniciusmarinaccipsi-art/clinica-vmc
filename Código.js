@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.35';
+var VERSAO_PACOTE = '14.36';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -495,6 +495,15 @@ function _despachar_(acao, payload, s) {
       case 'profSalvarMensagem': // 14.30
         resposta = profSalvarMensagem(s, payload.id, payload.dados);
         break;
+      case 'profSalvarEmailProprio': // 14.36
+        resposta = profSalvarEmailProprio(s, payload.dados);
+        break;
+      case 'profEnviarEmailProprio': // 14.36
+        resposta = profEnviarEmailProprio(s, payload.dados);
+        break;
+      case 'profCancelarEnvioEmail': // 14.36
+        resposta = profCancelarEnvioEmail(s, payload.id);
+        break;
       case 'profLerHistoricoSessao': // 14.27
         resposta = profLerHistoricoSessao(s, payload.id);
         break;
@@ -754,6 +763,7 @@ var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessa
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
+  'profSalvarEmailProprio', 'profEnviarEmailProprio', 'profCancelarEnvioEmail', // 14.36
   'profDecidirPedido', 'profAvisarSessao', 'profMarcarEventosVistos', 'profMarcarStatusLote',
   'pacienteAgendarSessao', 'pacienteConfirmarSessao', 'pacienteCancelarSessao', 'pacientePedirAgenda', 'confirmarSessaoPorLink',
   'cancelarSessaoPorLink', 'reagendarSessaoPorLink']; // 14.34
@@ -922,6 +932,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
+  'profSalvarEmailProprio', 'profEnviarEmailProprio', 'profCancelarEnvioEmail', // 14.36
   'pacienteAgendarSessao', 'pacienteConfirmarSessao', 'pacienteCancelarSessao', 'pacientePedirAgenda', // 14.3
   'confirmarSessaoPorLink', 'profMarcarEventosVistos', 'profAvisarSessao', // 14.4
   'cancelarSessaoPorLink', 'reagendarSessaoPorLink', // 14.34
@@ -2336,8 +2347,9 @@ function _reservarEmail_(cota, quantos) {
   // 19.2.1: terceira cota, 'lembretes' (LEMBRETES_DIA_MAX), separada das outras duas
   // 14.3: quarta cota, 'sessoes' (SESSOES_EMAIL_DIA_MAX), para os avisos de sessao
   // Fase 20: quinta cota, 'cobrancas' (FIN_COBRANCAS_EMAIL_DIA_MAX), para as cobrancas enviadas pelo profissional
-  var max = cota === 'redefinicoes' ? REDEFINICOES_DIA_MAX : (cota === 'lembretes' ? LEMBRETES_DIA_MAX : (cota === 'sessoes' ? SESSOES_EMAIL_DIA_MAX : (cota === 'cobrancas' ? FIN_COBRANCAS_EMAIL_DIA_MAX : EMAILS_DIA_MAX)));
-  var prefixo = cota === 'redefinicoes' ? 'redefinicoes:' : (cota === 'lembretes' ? 'lembretes:' : (cota === 'sessoes' ? 'sessoes:' : (cota === 'cobrancas' ? 'cobrancas:' : 'emails:')));
+  // 14.36: sexta cota, 'proprios' (PROPRIOS_EMAIL_DIA_MAX), para os e-mails que o profissional escreve
+  var max = cota === 'redefinicoes' ? REDEFINICOES_DIA_MAX : (cota === 'lembretes' ? LEMBRETES_DIA_MAX : (cota === 'sessoes' ? SESSOES_EMAIL_DIA_MAX : (cota === 'cobrancas' ? FIN_COBRANCAS_EMAIL_DIA_MAX : (cota === 'proprios' ? PROPRIOS_EMAIL_DIA_MAX : EMAILS_DIA_MAX))));
+  var prefixo = cota === 'redefinicoes' ? 'redefinicoes:' : (cota === 'lembretes' ? 'lembretes:' : (cota === 'sessoes' ? 'sessoes:' : (cota === 'cobrancas' ? 'cobrancas:' : (cota === 'proprios' ? 'proprios:' : 'emails:'))));
   // 18.10: a mesma trava das gravacoes (reentrante — nao solta a da acao que chamou)
   return _comTrava_(function () {
     var props = PropertiesService.getScriptProperties();
@@ -7095,6 +7107,13 @@ function enviarLembretes_(quando) {
     r.agenda_prof = { falhas: 1 };
     console.error('agenda (e-mails ao profissional): ' + String(erroProf && erroProf.message || erroProf).slice(0, 160));
   }
+  // 14.36: os e-mails que o profissional marcou para um dia e hora (nunca derruba a rodada)
+  try {
+    r.marcados = enviarEmailsMarcados_(quando);
+  } catch (erroMarcados) {
+    r.marcados = { falhas: 1 };
+    console.error('e-mails marcados: ' + String(erroMarcados && erroMarcados.message || erroMarcados).slice(0, 160));
+  }
   Logger.log('Lembretes: ' + JSON.stringify(r));
   return r;
 }
@@ -8111,7 +8130,7 @@ var ABA_MENSAGENS = 'Mensagens';
 var MSG_CONVITE_PRIMEIRA_VEZ = "Na primeira vez, toque em 'Adicionar à agenda' para a sessão entrar no seu calendário. As próximas sessões entrarão de forma automática."; // 14.35: redacao do usuario
 var COLUNAS_MENSAGENS = ['id', 'ligado', 'horas', 'assunto', 'titulo', 'texto', 'atualizado_em', 'confirmar', 'reagendar', 'cancelar']; // 14.34: os botoes "Reagendar" e "Cancelar" de cada e-mail; // 14.33: `confirmar` = o e-mail leva o botao "Confirmar presenca"
 var MSG_HORAS = [72, 48, 36, 24, 12, 6, 3];
-var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado'];
+var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado', 'agendar']; // 14.36: `agendar` nao e de uma sessao (o paciente ainda nao tem a proxima)
 var MSG_PADRAO = {
   confirmacao: { nome: 'Sessão agendada', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Sessão agendada — COGNIATIVO', titulo: 'Sua sessão está agendada',
     texto: 'Sua sessão com {profissional} está marcada para {dia}.' },
@@ -8130,7 +8149,10 @@ var MSG_PADRAO = {
   pedido_aprovado: { nome: 'Pedido aprovado', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde'], assunto: 'Pedido aprovado — COGNIATIVO', titulo: 'Seu pedido foi aprovado',
     texto: '{profissional} aprovou o seu pedido. A sessão está marcada para {dia}.' },
   pedido_recusado: { nome: 'Pedido não aprovado', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'pedido'], assunto: 'Pedido respondido — COGNIATIVO', titulo: 'Seu pedido não foi aprovado',
-    texto: '{profissional} não pôde aprovar o horário pedido ({pedido}). Veja outros horários em Minhas sessões ou fale diretamente com {profissional}.' }
+    texto: '{profissional} não pôde aprovar o horário pedido ({pedido}). Veja outros horários em Minhas sessões ou fale diretamente com {profissional}.' },
+  // 14.36: sai com o clique em "Lembrar o paciente de agendar", no menu "Mais" da sessao (texto aprovado pelo usuario em 02/12/2026)
+  agendar: { nome: 'Lembrar de agendar', auto: false, horas: 0, marcas: ['paciente', 'profissional'], assunto: 'Vamos agendar a sua próxima sessão? — COGNIATIVO', titulo: 'Agende a sua próxima sessão',
+    texto: 'Você ainda não tem a próxima sessão marcada com {profissional}. Escolha o melhor dia e horário pelo botão abaixo.' }
 };
 /** As mensagens do profissional: o padrao com o que ele mudou por cima. { tipo: { ligado, confirmar, horas, assunto, titulo, texto, padrao } }. So leitura.
  *  14.33: todo e-mail pode ser desligado (desligado nao e enviado e a tela nem oferece enviar); `confirmar` diz se ele leva o botao "Confirmar presenca". */
@@ -8174,7 +8196,8 @@ function _msgSaida_(controle) {
 function profLerMensagens(s) {
   var alvo = _ageProf_(s);
   if (!alvo.ok) return alvo;
-  return { ok: true, mensagens: _msgSaida_(alvo.controle), horas: MSG_HORAS, prazo_horas: _ageConfig_(alvo.controle).prazo_cancelar_horas };
+  return { ok: true, mensagens: _msgSaida_(alvo.controle), horas: MSG_HORAS, prazo_horas: _ageConfig_(alvo.controle).prazo_cancelar_horas,
+    meus: _meuSaida_(alvo.controle, alvo.profissionalId) }; // 14.36
 }
 /** Salva um e-mail (`dados`: { ligado, horas, assunto, titulo, texto }) ou volta ao padrao (`dados.restaurar`: a linha do profissional e apagada). */
 function profSalvarMensagem(s, id, dados) {
@@ -8201,6 +8224,227 @@ function profSalvarMensagem(s, id, dados) {
     cancelar: (p.acoes === undefined || d.cancelar === undefined) ? '' : (d.cancelar === false ? 'Nao' : 'Sim') };
   _ageGravar_(aba, COLUNAS_MENSAGENS, linha ? linha.__linha : 0, campos);
   return { ok: true, mensagens: _msgSaida_(alvo.controle) };
+}
+
+// ---------- 14.36: os e-mails do profissional ("Adicionar e-mail") ----------
+// Modelos livres do profissional (aba `Emails_Proprios`) e os envios deles (aba `Envios_Email`), no molde da Agenda: texto literal,
+// lido por `_ageLer_`. Nada sai sozinho: o envio e na hora, com o clique, ou no dia e hora que o profissional marcou (o gatilho so
+// cumpre a marca). Cada paciente recebe o e-mail sozinho; o texto nunca vai para log. Sem botao, sem link e sem convite de agenda.
+var ABA_EMAILS_PROPRIOS = 'Emails_Proprios';
+var COLUNAS_EMAILS_PROPRIOS = ['id', 'objetivo', 'assunto', 'titulo', 'texto', 'atualizado_em'];
+var ABA_ENVIOS_EMAIL = 'Envios_Email';
+var COLUNAS_ENVIOS_EMAIL = ['id', 'objetivo', 'assunto', 'titulo', 'texto', 'para_tipo', 'siglas', 'quantos', 'quando', 'estado', 'criado_em', 'enviado_em', 'enviados', 'falhas', 'motivo'];
+var MEU_OBJETIVOS = ['Mudança de valor', 'Mudança de endereço', 'Férias ou recesso', 'Mudança de procedimento', 'Aviso', 'Outro'];
+var MEU_MODELOS_MAX = 40;       // modelos por profissional
+var MEU_DESTINOS_MAX = 150;     // pacientes por envio
+var MEU_ENVIOS_LISTA = 30;      // envios que a tela mostra (os mais novos)
+var MEU_ATRASO_MAX_MIN = 1440;  // envio marcado que passou disso sem sair nao sai mais (gatilho parado): fica como "nao saiu"
+var PROPRIOS_EMAIL_DIA_MAX = 150; // e-mails proprios por dia (cota a parte das outras)
+var MSG_MEU_SEM_TEXTO = 'Escreva o assunto e o texto antes de enviar.';
+var MSG_MEU_SEM_PACIENTE = 'Escolha pelo menos um paciente.';
+var MSG_MEU_HORA = 'Escolha um dia e uma hora entre 7h e 21h59.';
+var MSG_MEU_PASSOU = 'Escolha um dia e uma hora que ainda não passaram.';
+var MSG_MEU_COTA = 'O limite de e-mails de hoje foi atingido. Tente amanhã.';
+var MSG_MEU_MUITOS = 'São pacientes demais para um envio só. Envie em partes.';
+
+/** Assunto, titulo e texto como sao guardados: uma linha so no assunto e no titulo; o texto guarda as quebras de linha (no maximo uma linha em branco seguida). */
+function _meuLimpar_(d) {
+  var x = d && typeof d === 'object' ? d : {};
+  var uma = function (v, max) { return String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max); };
+  var texto = String(x.texto === undefined || x.texto === null ? '' : x.texto).replace(/\r\n?/g, '\n').split('\n')
+    .map(function (l) { return l.replace(/[ \t ]+/g, ' ').trim(); }).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1500);
+  var obj = uma(x.objetivo, 40);
+  return { objetivo: MEU_OBJETIVOS.indexOf(obj) !== -1 ? obj : '', assunto: uma(x.assunto, 90), titulo: uma(x.titulo, 70), texto: texto };
+}
+/** Quem pode receber: pacientes ativos com e-mail, por ordem de nome. `sem_email` = ativos que ficam de fora por nao ter e-mail. */
+function _meuDestinos_(controle) {
+  var pacs = _agePacientes_(controle), lista = [], sem = 0;
+  Object.keys(pacs).forEach(function (sig) {
+    var p = pacs[sig];
+    if (!p || !p.ativo || p.excluido) return;
+    if (!p.email) { sem++; return; }
+    lista.push({ sigla: sig, nome: p.nome, primeiro: p.primeiro, email: p.email });
+  });
+  lista.sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+  return { lista: lista, sem_email: sem };
+}
+/** O e-mail de um paciente: {paciente} e {profissional} preenchidos; cada linha do texto vira uma linha do e-mail (o layout escapa). */
+function _meuMontar_(m, primeiro, profNome, assinatura) {
+  var vars = { paciente: primeiro || '', profissional: profNome || '' };
+  var por = function (t) { return String(t || '').replace(/\{(\w+)\}/g, function (tudo, k) { return vars[k] === undefined ? '' : String(vars[k]); }); };
+  var assunto = por(m.assunto).replace(/\s+/g, ' ').trim(), titulo = por(m.titulo || m.assunto).replace(/\s+/g, ' ').trim();
+  var linhas = por(m.texto).split('\n').map(function (l) { return l.replace(/[ \t]+/g, ' ').trim(); });
+  var ola = primeiro ? 'Olá, ' + primeiro + '.' : 'Olá.', ass = assinatura || [];
+  return { assunto: assunto, texto: [EMAIL_DESTAQUE, '', ola, ''].concat(linhas).concat(['']).concat(ass).join('\n'),
+    html: _layoutEmail_({ previa: titulo, titulo: titulo, acompanhamento: '', ola: ola, paragrafo: '', linhas: linhas, semBotao: true, link: SITE_URL, aviso: '', assinatura: ass }) };
+}
+/**
+ * Envia o e-mail `m` aos pacientes de `siglas` (ou a todos os ativos com e-mail, com `todos`). Um e-mail por paciente.
+ * Devolve { enviados, falhas, motivo }: motivo '' ou sem_conexao | sem_destino | muitos | cota (com motivo, nada saiu).
+ */
+function _meuEnviarLote_(controle, profId, m, siglas, todos) {
+  var r = { enviados: 0, falhas: 0, motivo: '' };
+  if (!_emailPermitido_(profId)) { r.motivo = 'sem_conexao'; return r; }
+  var todosOs = _meuDestinos_(controle).lista, quer = {};
+  (siglas || []).forEach(function (s) { quer[_siglaChave_(s)] = true; });
+  var destinos = todos ? todosOs : todosOs.filter(function (p) { return quer[p.sigla]; });
+  if (!destinos.length) { r.motivo = 'sem_destino'; return r; }
+  if (destinos.length > MEU_DESTINOS_MAX) { r.motivo = 'muitos'; return r; }
+  if (!_reservarEmail_('proprios', destinos.length)) { r.motivo = 'cota'; return r; }
+  var prof = buscarProfissional(profId) || {}, nome = String(prof.nome_completo || '').trim(), ass = _assinaturaDoProfissional_(profId);
+  destinos.forEach(function (p) {
+    var saiu = false;
+    try { saiu = _enviarEmail_(p.email, _meuMontar_(m, p.primeiro, nome, ass), profId); } catch (e) { saiu = false; }
+    if (saiu) r.enviados++; else r.falhas++;
+  });
+  return r;
+}
+/** Para quem foi (ou vai), como a tela mostra: o nome quando e um so; a contagem quando sao varios. */
+function _meuParaTexto_(e, pacs) {
+  var n = parseInt(e.quantos, 10) || 0;
+  if (e.para_tipo === 'todos') return 'Todos (' + n + (n === 1 ? ' paciente)' : ' pacientes)');
+  if (e.para_tipo === 'um') { var p = pacs[_siglaChave_(e.siglas)]; return p ? p.nome : '1 paciente'; }
+  return n + (n === 1 ? ' paciente' : ' pacientes');
+}
+/** O que a tela "Configuracoes de e-mail" recebe sobre os e-mails do profissional. So leitura. */
+function _meuSaida_(controle, profId) {
+  var abaM = _ageAba_(controle, ABA_EMAILS_PROPRIOS, COLUNAS_EMAILS_PROPRIOS, false), abaE = _ageAba_(controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, false);
+  var pacs = _agePacientes_(controle), d = _meuDestinos_(controle);
+  var envios = (abaE ? _ageLer_(abaE) : []).slice().sort(function (a, b) { return a.criado_em < b.criado_em ? 1 : (a.criado_em > b.criado_em ? -1 : 0); }).slice(0, MEU_ENVIOS_LISTA);
+  return {
+    modelos: (abaM ? _ageLer_(abaM) : []).map(function (l) { return { id: l.id, objetivo: l.objetivo, assunto: l.assunto, titulo: l.titulo, texto: l.texto }; }),
+    envios: envios.map(function (e) { return { id: e.id, assunto: e.assunto, para: _meuParaTexto_(e, pacs), quando: e.quando, estado: e.estado, enviado_em: e.enviado_em, enviados: parseInt(e.enviados, 10) || 0, falhas: parseInt(e.falhas, 10) || 0, motivo: e.motivo }; }),
+    objetivos: MEU_OBJETIVOS, destinatarios: d.lista.map(function (p) { return { sigla: p.sigla, nome: p.nome }; }), sem_email: d.sem_email, pode_enviar: _emailPermitido_(profId)
+  };
+}
+/** Salva um modelo (`dados`: { id?, objetivo, assunto, titulo, texto }) ou o apaga (`dados.apagar` com `id`). */
+function profSalvarEmailProprio(s, dados) {
+  var alvo = _ageProf_(s);
+  if (!alvo.ok) return alvo;
+  var d = dados && typeof dados === 'object' ? dados : {}, id = String(d.id || '').trim();
+  var aba = _ageAba_(alvo.controle, ABA_EMAILS_PROPRIOS, COLUNAS_EMAILS_PROPRIOS, true), linhas = _ageLer_(aba);
+  var linha = id ? linhas.filter(function (l) { return l.id === id; })[0] : null;
+  if (id && !linha) return { ok: false, erro: 'E-mail não encontrado.' };
+  if (d.apagar === true) {
+    if (!linha) return { ok: false, erro: 'E-mail não encontrado.' };
+    aba.deleteRow(linha.__linha); _ageEsquecer_(aba);
+    return { ok: true, apagado: true, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+  }
+  var m = _meuLimpar_(d);
+  if (!m.assunto) return { ok: false, erro: 'Escreva o assunto.' };
+  if (!linha && linhas.length >= MEU_MODELOS_MAX) return { ok: false, erro: 'Você chegou ao limite de e-mails guardados. Apague um para guardar outro.' };
+  var novoId = linha ? linha.id : Utilities.getUuid();
+  _ageGravar_(aba, COLUNAS_EMAILS_PROPRIOS, linha ? linha.__linha : 0, { id: novoId, objetivo: m.objetivo, assunto: m.assunto, titulo: m.titulo, texto: m.texto, atualizado_em: _lemAgora_().carimbo });
+  return { ok: true, id: novoId, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+}
+/** O erro que a tela mostra para cada motivo de `_meuEnviarLote_`. */
+function _meuErro_(motivo) {
+  return motivo === 'sem_conexao' ? MSG_EMAIL_CONECTE : (motivo === 'cota' ? MSG_MEU_COTA : (motivo === 'muitos' ? MSG_MEU_MUITOS : MSG_MEU_SEM_PACIENTE));
+}
+/**
+ * Envia um e-mail do profissional. `dados`: { assunto, titulo, texto, objetivo, para: { tipo: 'um' | 'alguns' | 'todos', siglas: [] },
+ * quando: { data, hora } (sem `quando`, sai agora) } — ou { pronto: 'agendar', sigla } para o e-mail "Lembrar de agendar" de um paciente.
+ * Agora: grava o envio como `enviando`, envia e fecha com as contagens. Marcado: so grava; quem envia e `enviarEmailsMarcados_`.
+ */
+function profEnviarEmailProprio(s, dados) {
+  var alvo = _ageProf_(s);
+  if (!alvo.ok) return alvo;
+  var d = dados && typeof dados === 'object' ? dados : {}, agora = _lemAgora_();
+  if (d.pronto === 'agendar') {
+    var msg = _msgLer_(alvo.controle).agendar;
+    if (!msg || msg.ligado === false) return { ok: true, enviado: false, motivo: 'desligado_msg' };
+    var pacA = _agePacientes_(alvo.controle)[_siglaChave_(d.sigla)];
+    var naoSai = (!pacA || !pacA.ativo || pacA.excluido) ? 'inativo' : (!pacA.email ? 'sem_email' : (!_emailPermitido_(alvo.profissionalId) ? 'sem_conexao' : (!_reservarEmail_('sessoes') ? 'cota' : '')));
+    if (naoSai) return { ok: true, enviado: false, motivo: naoSai };
+    var profA = buscarProfissional(alvo.profissionalId) || {};
+    var emailA = montarEmailSessao('agendar', { nome: pacA.primeiro, profissional: String(profA.nome_completo || '').trim(), assinatura: _assinaturaDoProfissional_(alvo.profissionalId), msg: msg });
+    var saiuA = _enviarEmail_(pacA.email, emailA, alvo.profissionalId);
+    return { ok: true, enviado: saiuA, motivo: saiuA ? '' : 'falha', hora: agora.hora };
+  }
+  var m = _meuLimpar_(d), para = d.para && typeof d.para === 'object' ? d.para : {};
+  if (!m.assunto || !m.texto) return { ok: false, erro: MSG_MEU_SEM_TEXTO };
+  var tipo = ['um', 'alguns', 'todos'].indexOf(para.tipo) !== -1 ? para.tipo : '';
+  var disponiveis = _meuDestinos_(alvo.controle).lista, tem = {};
+  disponiveis.forEach(function (p) { tem[p.sigla] = true; });
+  var siglas = [];
+  (Array.isArray(para.siglas) ? para.siglas : []).forEach(function (x) { var k = _siglaChave_(x); if (tem[k] && siglas.indexOf(k) === -1) siglas.push(k); });
+  if (tipo === 'um') siglas = siglas.slice(0, 1);
+  var quantos = tipo === 'todos' ? disponiveis.length : siglas.length;
+  if (!tipo || !quantos) return { ok: false, erro: MSG_MEU_SEM_PACIENTE };
+  if (quantos > MEU_DESTINOS_MAX) return { ok: false, erro: MSG_MEU_MUITOS };
+  if (!_emailPermitido_(alvo.profissionalId)) return { ok: false, erro: MSG_EMAIL_CONECTE };
+  var quando = '';
+  if (d.quando && typeof d.quando === 'object') {
+    var dia = String(d.quando.data || ''), hora = _lemHora_(d.quando.hora);
+    if (_lemDia_(dia) === null || !hora || hora < '07:00' || hora >= '22:00') return { ok: false, erro: MSG_MEU_HORA };
+    quando = dia + ' ' + hora;
+    if (quando <= agora.carimbo) return { ok: false, erro: MSG_MEU_PASSOU };
+  }
+  var aba = _ageAba_(alvo.controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, true), id = Utilities.getUuid();
+  var campos = { id: id, objetivo: m.objetivo, assunto: m.assunto, titulo: m.titulo, texto: m.texto, para_tipo: tipo, siglas: tipo === 'todos' ? '' : siglas.join(','), quantos: String(quantos),
+    quando: quando, estado: quando ? 'marcado' : 'enviando', criado_em: agora.carimbo };
+  _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, 0, campos);
+  if (quando) return { ok: true, marcado: true, quando: quando, quantos: quantos, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+  var lote = _meuEnviarLote_(alvo.controle, alvo.profissionalId, m, siglas, tipo === 'todos');
+  var linha = _ageLer_(aba).filter(function (l) { return l.id === id; })[0];
+  if (linha) _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, linha.__linha, { estado: lote.enviados ? 'enviado' : 'falhou', enviado_em: _lemAgora_().carimbo, enviados: String(lote.enviados), falhas: String(lote.falhas), motivo: lote.motivo });
+  if (lote.motivo) return { ok: false, erro: _meuErro_(lote.motivo), meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+  return { ok: true, enviados: lote.enviados, falhas: lote.falhas, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+}
+/** Cancela um envio marcado que ainda nao saiu. */
+function profCancelarEnvioEmail(s, id) {
+  var alvo = _ageProf_(s);
+  if (!alvo.ok) return alvo;
+  var aba = _ageAba_(alvo.controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, false);
+  var linha = aba ? _ageLer_(aba).filter(function (l) { return l.id === String(id || '').trim(); })[0] : null;
+  if (!linha || linha.estado !== 'marcado') return { ok: false, erro: 'Este envio já saiu ou já foi cancelado.', meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+  _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, linha.__linha, { estado: 'cancelado' });
+  return { ok: true, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+}
+/**
+ * Gatilho (dentro de `enviarLembretes_`): cumpre os envios marcados cuja hora chegou. A marca `enviando` e gravada antes de enviar,
+ * dentro da trava (o envio nunca sai duas vezes). Sem cota no dia, o envio continua marcado e tenta na rodada seguinte; sem a conta de
+ * e-mail, ou atrasado demais, fica como `falhou`. Nunca lanca.
+ */
+function enviarEmailsMarcados_(quando) {
+  var agora = _lemAgora_(quando);
+  var r = { profissionais: 0, vencendo: 0, enviados: 0, falhas: 0, sem_conexao: 0, sem_cota: 0, atrasados: 0 };
+  lerAbaComoObjetos(_abrirPlanilha_(SISTEMA_VMC_ID), ABA_PROFISSIONAIS).forEach(function (prof) {
+    try {
+      if (!prof.profissional_id || !_estaAtivo_(prof.ativo)) return;
+      var controle = abrirControleDoProfissional(prof.profissional_id);
+      var aba = _ageAba_(controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, false);
+      if (!aba) return;
+      var devidos = _ageLer_(aba).filter(function (e) { return e.estado === 'marcado' && e.quando && e.quando <= agora.carimbo; });
+      if (!devidos.length) return;
+      r.profissionais++;
+      devidos.forEach(function (e) {
+        r.vencendo++;
+        var atraso = (_lemDia_(agora.data) - _lemDia_(e.quando.slice(0, 10))) * 1440 + _ageMin_(agora.hora) - _ageMin_(e.quando.slice(11, 16));
+        var reserva;
+        try {
+          reserva = _comTrava_(function () {
+            var atual = _ageLer_(aba).filter(function (l) { return l.id === e.id; })[0];
+            if (!atual || atual.estado !== 'marcado') return 'ja';
+            _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, atual.__linha, { estado: 'enviando' });
+            return 'ok';
+          });
+        } catch (erroTrava) { reserva = 'falha'; }
+        if (reserva !== 'ok') return;
+        var fechar = function (campos) { _comTravaSeDer_(function () { var l = _ageLer_(aba).filter(function (y) { return y.id === e.id; })[0]; if (l) _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, l.__linha, campos); }); };
+        if (atraso > MEU_ATRASO_MAX_MIN) { r.atrasados++; fechar({ estado: 'falhou', motivo: 'atrasado', enviado_em: agora.carimbo }); return; }
+        var lote = _meuEnviarLote_(controle, prof.profissional_id, e, String(e.siglas || '').split(',').filter(function (x) { return x; }), e.para_tipo === 'todos');
+        if (lote.motivo === 'cota') { r.sem_cota++; fechar({ estado: 'marcado' }); return; }
+        if (lote.motivo === 'sem_conexao') r.sem_conexao++;
+        r.enviados += lote.enviados; r.falhas += lote.falhas;
+        fechar({ estado: lote.enviados ? 'enviado' : 'falhou', enviado_em: agora.carimbo, enviados: String(lote.enviados), falhas: String(lote.falhas), motivo: lote.motivo });
+      });
+    } catch (e) {
+      r.falhas++;
+      console.error('e-mails marcados: ' + String(e && e.message || e).slice(0, 160));
+    }
+  });
+  return r;
 }
 
 // ---------- e-mails de sessao ----------
@@ -8243,6 +8487,8 @@ function montarEmailSessao(tipo, p) {
     paragrafo: prof + ' aprovou o seu pedido. A sessão está marcada para ' + _ageQuando_(x) + '.', botao: 'Confirmar presença', aviso: '', sob: sobConfirmar, confirma: true }; // 14.5.4: pedido aprovado sempre pede a confirmacao (o paciente confirma depois, mesmo tendo pedido o horario)
   else if (tipo === 'pedido_recusado') t = { assunto: 'Pedido respondido — COGNIATIVO', titulo: 'Seu pedido não foi aprovado',
     paragrafo: prof + ' não pôde aprovar o horário pedido (' + _ageDataBR_(x.data) + ' às ' + _lemHora_(x.hora_inicio) + '). Veja outros horários em Minhas sessões ou fale diretamente com ' + prof + '.', botao: 'Ver minhas sessões', aviso: '' };
+  else if (tipo === 'agendar') t = { assunto: MSG_PADRAO.agendar.assunto, titulo: MSG_PADRAO.agendar.titulo,
+    paragrafo: 'Você ainda não tem a próxima sessão marcada com ' + prof + '. Escolha o melhor dia e horário pelo botão abaixo.', botao: 'Agendar sessão', aviso: '' }; // 14.36
   else t = { assunto: 'Agenda — movimento de paciente', titulo: 'Movimento na sua agenda', paragrafo: String(p.frase || ''), botao: 'Abrir a Agenda', aviso: '' };
   // 14.30: assunto, titulo e texto sao os do profissional (tela "Mensagens"); sem escolha dele, o padrao da o mesmo texto de sempre
   var mm = (p.msg && MSG_PADRAO.hasOwnProperty(tipo)) ? p.msg : null;
@@ -8259,7 +8505,7 @@ function montarEmailSessao(tipo, p) {
     t.paragrafo = _msgPreencher_(mm.texto, vars) || t.paragrafo;
   }
   // sessao ja confirmada (ou sem link): o botao volta a ser o do sistema e a frase avisa
-  var link = SITE_URL, sob = EMAIL_LEMBRETE_SOB_BOTAO;
+  var link = tipo === 'agendar' ? SITE_URL + '?ir=sessoes' : SITE_URL, sob = EMAIL_LEMBRETE_SOB_BOTAO; // 14.36: o botao "Agendar sessao" abre Minhas sessoes
   if (t.confirma && p.confirmada) { t.paragrafo += ' Sua presença já está confirmada.'; t.botao = 'Ver minhas sessões'; }
   else if (t.confirma && p.link) { link = p.link; sob = t.sob; }
   else if (t.confirma) { t.botao = 'Ver minhas sessões'; }
