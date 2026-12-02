@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.36';
+var VERSAO_PACOTE = '14.36.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -7740,6 +7740,11 @@ function _ageEventos_(ctx, pacs, agora) {
       if (e && p.sugestao) { e.sugestao = p.sugestao; e.sem_horario = !p.data; }
     }
   });
+  // 14.36.1: "ainda nao agendou" — o toque abre a Agenda no dia de hoje; `lembrado` e o dia em que o lembrete saiu
+  _ageNaoAgendou_(ctx, agora).forEach(function (n) {
+    var e = ev('nao_agendou', { sigla: n.sigla, data: agora.data, hora_inicio: '' }, n.prazo_em);
+    if (e) e.lembrado = n.lembrado_em.slice(0, 10);
+  });
   return lista.sort(function (a, b) { return a.em < b.em ? 1 : (a.em > b.em ? -1 : 0); }).slice(0, 60);
 }
 
@@ -8128,7 +8133,8 @@ function _ageValidarSessao_(d, cfg) {
 // Marcadores do texto: {paciente} {profissional} {dia} {quando} {antes} {depois} {quantas} {pedido} {onde} {prazo}.
 var ABA_MENSAGENS = 'Mensagens';
 var MSG_CONVITE_PRIMEIRA_VEZ = "Na primeira vez, toque em 'Adicionar à agenda' para a sessão entrar no seu calendário. As próximas sessões entrarão de forma automática."; // 14.35: redacao do usuario
-var COLUNAS_MENSAGENS = ['id', 'ligado', 'horas', 'assunto', 'titulo', 'texto', 'atualizado_em', 'confirmar', 'reagendar', 'cancelar']; // 14.34: os botoes "Reagendar" e "Cancelar" de cada e-mail; // 14.33: `confirmar` = o e-mail leva o botao "Confirmar presenca"
+var COLUNAS_MENSAGENS = ['id', 'ligado', 'horas', 'assunto', 'titulo', 'texto', 'atualizado_em', 'confirmar', 'reagendar', 'cancelar', 'avisar_dias'];
+var MSG_AVISAR_DIAS = [3, 7, 14]; // 14.36.1: em quantos dias o profissional e avisado de que o paciente nao agendou (0 = nao avisar); so o e-mail `agendar` tem // 14.34: os botoes "Reagendar" e "Cancelar" de cada e-mail; // 14.33: `confirmar` = o e-mail leva o botao "Confirmar presenca"
 var MSG_HORAS = [72, 48, 36, 24, 12, 6, 3];
 var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado', 'agendar']; // 14.36: `agendar` nao e de uma sessao (o paciente ainda nao tem a proxima)
 var MSG_PADRAO = {
@@ -8151,7 +8157,7 @@ var MSG_PADRAO = {
   pedido_recusado: { nome: 'Pedido não aprovado', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'pedido'], assunto: 'Pedido respondido — COGNIATIVO', titulo: 'Seu pedido não foi aprovado',
     texto: '{profissional} não pôde aprovar o horário pedido ({pedido}). Veja outros horários em Minhas sessões ou fale diretamente com {profissional}.' },
   // 14.36: sai com o clique em "Lembrar o paciente de agendar", no menu "Mais" da sessao (texto aprovado pelo usuario em 02/12/2026)
-  agendar: { nome: 'Lembrar de agendar', auto: false, horas: 0, marcas: ['paciente', 'profissional'], assunto: 'Vamos agendar a sua próxima sessão? — COGNIATIVO', titulo: 'Agende a sua próxima sessão',
+  agendar: { nome: 'Lembrar de agendar', auto: false, horas: 0, avisar: 7, marcas: ['paciente', 'profissional'], assunto: 'Vamos agendar a sua próxima sessão? — COGNIATIVO', titulo: 'Agende a sua próxima sessão',
     texto: 'Você ainda não tem a próxima sessão marcada com {profissional}. Escolha o melhor dia e horário pelo botão abaixo.' }
 };
 /** As mensagens do profissional: o padrao com o que ele mudou por cima. { tipo: { ligado, confirmar, horas, assunto, titulo, texto, padrao } }. So leitura.
@@ -8166,6 +8172,8 @@ function _msgLer_(controle) {
     var caixa = function (col) { var v = g ? String(g[col] || '').toLowerCase() : ''; return p.acoes !== undefined && (v === 'sim' ? true : (v === 'nao' ? false : p.acoes === true)); };
     mapa[tipo] = { ligado: !(g && String(g.ligado).toLowerCase() === 'nao'), confirmar: !!p.confirma && !(g && String(g.confirmar).toLowerCase() === 'nao'), reagendar: caixa('reagendar'), cancelar: caixa('cancelar'), horas: (p.auto && MSG_HORAS.indexOf(h) !== -1) ? h : p.horas,
       assunto: (g && g.assunto) || p.assunto, titulo: (g && g.titulo) || p.titulo, texto: (g && g.texto) || p.texto, padrao: !g };
+    // 14.36.1: prazo do aviso "o paciente nao agendou" (celula vazia = o padrao; '0' = nao avisar)
+    if (p.avisar !== undefined) { var av = g ? String(g.avisar_dias === undefined ? '' : g.avisar_dias).trim() : ''; mapa[tipo].avisar_dias = av === '0' ? 0 : (MSG_AVISAR_DIAS.indexOf(parseInt(av, 10)) !== -1 ? parseInt(av, 10) : p.avisar); }
   });
   return mapa;
 }
@@ -8189,8 +8197,8 @@ function _msgSaida_(controle) {
   var m = _msgLer_(controle);
   return MSG_ORDEM.map(function (tipo) {
     var p = MSG_PADRAO[tipo], x = m[tipo];
-    return { id: tipo, nome: p.nome, auto: p.auto, ligado: x.ligado, pode_confirmar: !!p.confirma, confirmar: x.confirmar, pode_acoes: p.acoes !== undefined, reagendar: x.reagendar, cancelar: x.cancelar, horas: x.horas, assunto: x.assunto, titulo: x.titulo, texto: x.texto, mudou: !x.padrao, marcas: p.marcas,
-      padrao: { horas: p.horas, assunto: p.assunto, titulo: p.titulo, texto: p.texto, acoes: p.acoes === true } };
+    return { id: tipo, nome: p.nome, auto: p.auto, ligado: x.ligado, pode_confirmar: !!p.confirma, confirmar: x.confirmar, pode_acoes: p.acoes !== undefined, reagendar: x.reagendar, cancelar: x.cancelar, horas: x.horas, assunto: x.assunto, titulo: x.titulo, texto: x.texto, mudou: !x.padrao, marcas: p.marcas, pode_avisar: p.avisar !== undefined, avisar_dias: x.avisar_dias === undefined ? 0 : x.avisar_dias, // 14.36.1
+      padrao: { avisar_dias: p.avisar === undefined ? 0 : p.avisar, horas: p.horas, assunto: p.assunto, titulo: p.titulo, texto: p.texto, acoes: p.acoes === true } };
   });
 }
 function profLerMensagens(s) {
@@ -8221,7 +8229,9 @@ function profSalvarMensagem(s, id, dados) {
     confirmar: (p.confirma && d.confirmar === false) ? 'Nao' : 'Sim', // 14.33
     // 14.34: quem nao manda a caixa (tela antiga) deixa o padrao daquele e-mail
     reagendar: (p.acoes === undefined || d.reagendar === undefined) ? '' : (d.reagendar === false ? 'Nao' : 'Sim'),
-    cancelar: (p.acoes === undefined || d.cancelar === undefined) ? '' : (d.cancelar === false ? 'Nao' : 'Sim') };
+    cancelar: (p.acoes === undefined || d.cancelar === undefined) ? '' : (d.cancelar === false ? 'Nao' : 'Sim'),
+    // 14.36.1: quem nao manda o prazo (tela antiga) deixa o padrao
+    avisar_dias: (p.avisar === undefined || d.avisar_dias === undefined) ? '' : (parseInt(d.avisar_dias, 10) === 0 ? '0' : (MSG_AVISAR_DIAS.indexOf(parseInt(d.avisar_dias, 10)) !== -1 ? String(parseInt(d.avisar_dias, 10)) : '')) };
   _ageGravar_(aba, COLUNAS_MENSAGENS, linha ? linha.__linha : 0, campos);
   return { ok: true, mensagens: _msgSaida_(alvo.controle) };
 }
@@ -8233,7 +8243,9 @@ function profSalvarMensagem(s, id, dados) {
 var ABA_EMAILS_PROPRIOS = 'Emails_Proprios';
 var COLUNAS_EMAILS_PROPRIOS = ['id', 'objetivo', 'assunto', 'titulo', 'texto', 'atualizado_em'];
 var ABA_ENVIOS_EMAIL = 'Envios_Email';
-var COLUNAS_ENVIOS_EMAIL = ['id', 'objetivo', 'assunto', 'titulo', 'texto', 'para_tipo', 'siglas', 'quantos', 'quando', 'estado', 'criado_em', 'enviado_em', 'enviados', 'falhas', 'motivo', 'modo'];
+var COLUNAS_ENVIOS_EMAIL = ['id', 'objetivo', 'assunto', 'titulo', 'texto', 'para_tipo', 'siglas', 'quantos', 'quando', 'estado', 'criado_em', 'enviado_em', 'enviados', 'falhas', 'motivo', 'modo', 'canal'];
+// `canal` (14.36.1): '' = e-mail; 'whatsapp' = o profissional abriu a mensagem no WhatsApp (o sistema nao envia: so registra o toque).
+// `modo` 'agendar' = o lembrete "Lembrar de agendar" de um paciente — e dele que sai o aviso "ainda nao agendou".
 // `modo`: 'marcado' (dia e hora que o profissional escolheu) ou 'agora' (clique em Enviar; se for para muita gente, o gatilho envia na rodada seguinte).
 // `enviado_em` guarda o inicio enquanto o estado e `enviando` e o fim depois.
 var MEU_OBJETIVOS = ['Mudança de valor', 'Mudança de endereço', 'Férias ou recesso', 'Mudança de procedimento', 'Aviso', 'Outro'];
@@ -8251,6 +8263,51 @@ var MSG_MEU_PASSOU = 'Escolha um dia e uma hora que ainda não passaram.';
 var MSG_MEU_COTA = 'O limite de e-mails de hoje foi atingido. Tente amanhã.';
 var MSG_MEU_MUITOS = 'São pacientes demais para um envio só. Envie em partes.';
 var MSG_MEU_UM = 'Este paciente não tem e-mail no cadastro ou está inativo.';
+var MSG_MEU_SEM_TELEFONE = 'Este paciente não tem telefone no cadastro ou está inativo.';
+var MSG_MEU_SEM_TEXTO_WHATS = 'Escreva o texto antes de abrir o WhatsApp.';
+/** 14.36.1: grava um envio ja concluido de um paciente so (o lembrete de agendar, por e-mail ou WhatsApp, e a mensagem aberta no WhatsApp). O mesmo `id` nao grava duas vezes. */
+function _meuRegistrarUm_(controle, id, sigla, campos, agora) {
+  return _comTrava_(function () {
+    var aba = _ageAba_(controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, true);
+    _ageEsquecer_(aba);
+    if (_ageLer_(aba).some(function (l) { return l.id === id; })) return false;
+    var linha = { id: id, objetivo: '', assunto: '', titulo: '', texto: '', para_tipo: 'um', siglas: _siglaChave_(sigla), quantos: '1', quando: '', estado: 'enviado', criado_em: agora.carimbo, enviado_em: agora.carimbo,
+      enviados: '1', falhas: '0', motivo: '', modo: 'agora', canal: '' };
+    for (var k in campos) linha[k] = campos[k];
+    _ageGravar_(aba, COLUNAS_ENVIOS_EMAIL, 0, linha);
+    return true;
+  });
+}
+/**
+ * 14.36.1: quem recebeu o "Lembrar de agendar" e, passado o prazo que o profissional escolheu, continua sem sessao futura e sem pedido de
+ * agendamento esperando resposta. Vale o lembrete mais novo de cada paciente (outro lembrete recomeca o prazo). Nada e gravado: e calculado
+ * na leitura, como o pedido vencido. Devolve [{ sigla, lembrado_em, prazo_em }] (`prazo_em` = quando o prazo se completou).
+ */
+function _ageNaoAgendou_(ctx, agora) {
+  var aba = ctx.controle ? _ageAba_(ctx.controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, false) : null;
+  if (!aba) return [];
+  var ultimo = {};
+  _ageLer_(aba).forEach(function (e) {
+    if (e.modo !== 'agendar' || e.estado !== 'enviado' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(e.enviado_em)) return;
+    var k = _siglaChave_(e.siglas);
+    if (k && (!ultimo[k] || e.enviado_em > ultimo[k])) ultimo[k] = e.enviado_em;
+  });
+  var siglas = Object.keys(ultimo);
+  if (!siglas.length) return [];
+  var dias = _msgLer_(ctx.controle).agendar.avisar_dias;
+  if (!dias) return [];
+  var pacs = _agePacientes_(ctx.controle), lista = [];
+  siglas.forEach(function (k) {
+    var p = pacs[k];
+    if (!p || !p.ativo || p.excluido) return;
+    var venceu = _lemIso_(_lemDia_(ultimo[k].slice(0, 10)) + dias) + ' ' + ultimo[k].slice(11, 16);
+    if (venceu > agora.carimbo) return;
+    if ((ctx.sessoes || []).some(function (x) { return _siglaChave_(x.sigla) === k && !_ageSemRegistro_(x) && _ageAtiva_(x) && x.data >= agora.data; })) return;
+    if ((ctx.pedidos || []).some(function (q) { return _siglaChave_(q.sigla) === k && q.estado === 'pendente' && q.tipo === 'agendar'; })) return;
+    lista.push({ sigla: k, lembrado_em: ultimo[k], prazo_em: venceu });
+  });
+  return lista;
+}
 /** Minutos de `de` ate `ate` ('AAAA-MM-DD HH:mm'); null se algum nao for data e hora. */
 function _meuMinutos_(de, ate) {
   var d1 = _lemDia_(String(de).slice(0, 10)), d2 = _lemDia_(String(ate).slice(0, 10)), m1 = _ageMin_(String(de).slice(11, 16)), m2 = _ageMin_(String(ate).slice(11, 16));
@@ -8324,7 +8381,7 @@ function _meuSaida_(controle, profId) {
   var envios = (abaE ? _ageLer_(abaE) : []).slice().sort(function (a, b) { return a.criado_em < b.criado_em ? 1 : (a.criado_em > b.criado_em ? -1 : b.__linha - a.__linha); }).slice(0, MEU_ENVIOS_LISTA); // o mais novo primeiro; no mesmo minuto, o gravado por ultimo
   return {
     modelos: (abaM ? _ageLer_(abaM) : []).map(function (l) { return { id: l.id, objetivo: l.objetivo, assunto: l.assunto, titulo: l.titulo, texto: l.texto }; }),
-    envios: envios.map(function (e) { return { id: e.id, assunto: e.assunto, para: _meuParaTexto_(e, pacs), quando: e.quando, estado: e.estado, fila: e.estado === 'marcado' && e.modo === 'agora', enviado_em: e.enviado_em, enviados: parseInt(e.enviados, 10) || 0, falhas: parseInt(e.falhas, 10) || 0, motivo: e.motivo }; }),
+    envios: envios.map(function (e) { return { id: e.id, assunto: e.assunto, para: _meuParaTexto_(e, pacs), quando: e.quando, estado: e.estado, canal: e.canal === 'whatsapp' ? 'whatsapp' : '', fila: e.estado === 'marcado' && e.modo === 'agora', enviado_em: e.enviado_em, enviados: parseInt(e.enviados, 10) || 0, falhas: parseInt(e.falhas, 10) || 0, motivo: e.motivo }; }),
     objetivos: MEU_OBJETIVOS, destinatarios: d.lista.map(function (p) { return { sigla: p.sigla, nome: p.nome }; }), sem_email: d.sem_email, pode_enviar: _emailPermitido_(profId)
   };
 }
@@ -8365,14 +8422,29 @@ function profEnviarEmailProprio(s, dados) {
     var msg = _msgLer_(alvo.controle).agendar;
     if (!msg || msg.ligado === false) return { ok: true, enviado: false, motivo: 'desligado_msg' };
     var pacA = _agePacientes_(alvo.controle)[_siglaChave_(d.sigla)];
+    var idA = String(d.id_envio || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 60) || Utilities.getUuid();
+    if (d.canal === 'whatsapp') { // 14.36.1: a mensagem vai pelo WhatsApp do profissional; aqui so fica o registro (e o prazo do aviso comeca)
+      if (!pacA || !pacA.ativo || pacA.excluido || !pacA.telefone) return { ok: false, erro: MSG_MEU_SEM_TELEFONE };
+      _meuRegistrarUm_(alvo.controle, idA, d.sigla, { assunto: msg.assunto, modo: 'agendar', canal: 'whatsapp' }, agora);
+      return { ok: true, registrado: true, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+    }
     var naoSai = (!pacA || !pacA.ativo || pacA.excluido) ? 'inativo' : (!pacA.email ? 'sem_email' : (!_emailPermitido_(alvo.profissionalId) ? 'sem_conexao' : (!_reservarEmail_('sessoes') ? 'cota' : '')));
     if (naoSai) return { ok: true, enviado: false, motivo: naoSai };
     var profA = buscarProfissional(alvo.profissionalId) || {};
     var emailA = montarEmailSessao('agendar', { nome: pacA.primeiro, profissional: String(profA.nome_completo || '').trim(), assinatura: _assinaturaDoProfissional_(alvo.profissionalId), msg: msg });
     var saiuA = _enviarEmail_(pacA.email, emailA, alvo.profissionalId);
-    return { ok: true, enviado: saiuA, motivo: saiuA ? '' : 'falha', hora: agora.hora };
+    if (saiuA) _meuRegistrarUm_(alvo.controle, idA, d.sigla, { assunto: msg.assunto, modo: 'agendar' }, agora); // 14.36.1: fica na lista dos envios e comeca o prazo do aviso
+    return { ok: true, enviado: saiuA, motivo: saiuA ? '' : 'falha', hora: agora.hora, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
   }
   var m = _meuLimpar_(d), para = d.para && typeof d.para === 'object' ? d.para : {};
+  if (d.canal === 'whatsapp') { // 14.36.1
+    var sigW = Array.isArray(para.siglas) ? para.siglas[0] : '', pacW = _agePacientes_(alvo.controle)[_siglaChave_(sigW)];
+    if (!m.texto) return { ok: false, erro: MSG_MEU_SEM_TEXTO_WHATS };
+    if (!pacW || !pacW.ativo || pacW.excluido || !pacW.telefone) return { ok: false, erro: MSG_MEU_SEM_TELEFONE };
+    _meuRegistrarUm_(alvo.controle, String(d.id_envio || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 60) || Utilities.getUuid(), sigW,
+      { objetivo: m.objetivo, assunto: m.assunto || m.texto.split('\n')[0].slice(0, 60), titulo: m.titulo, texto: m.texto, canal: 'whatsapp' }, agora);
+    return { ok: true, registrado: true, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+  }
   if (!m.assunto || !m.texto) return { ok: false, erro: MSG_MEU_SEM_TEXTO };
   var tipo = ['um', 'alguns', 'todos'].indexOf(para.tipo) !== -1 ? para.tipo : '';
   var disponiveis = _meuDestinos_(alvo.controle).lista, tem = {};
