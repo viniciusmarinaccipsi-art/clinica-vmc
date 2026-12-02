@@ -24995,7 +24995,7 @@ async function ageMsgAbrir_(modo) {
   MSG.lista = resp.mensagens || []; MSG.horas = resp.horas || []; MEU.dados = resp.meus || { modelos: [], envios: [], objetivos: [], destinatarios: [] };
   var nome = String(s.nome || ''), primeiro = nome.split(' ')[0] || 'Paciente', prof = String((PROF_SESSAO && PROF_SESSAO.nome_completo) || '');
   // 14.36.1: a mesma mensagem pelo WhatsApp do profissional (o link é montado no toque, com o texto que estiver nos campos)
-  var whats = String(s.telefone || '').replace(/\D/g, '') ? '<a class="prof-lem-btn" id="ageMsgBtnWhats" data-modo="' + esc(modo) + '" href="#" target="_blank" rel="noopener" onclick="return ageMsgWhats_(this)"><svg class="ico" aria-hidden="true"><use href="#i-whats"/></svg> Abrir no WhatsApp</a>'
+  var whats = String(s.telefone || '').replace(/\D/g, '') ? '<button type="button" class="prof-lem-btn" id="ageMsgBtnWhats" data-modo="' + esc(modo) + '" onclick="ageMsgWhats_(this)"><svg class="ico" aria-hidden="true"><use href="#i-whats"/></svg> Abrir no WhatsApp</button>'
     : '<span class="prof-lem-sem">Sem telefone no cadastro</span>';
   var enviar = '<div class="msg-acoes"><button type="button" class="msg-btn msg-btn-forte" id="ageMsgBtnEnviar" data-modo="' + esc(modo) + '" onclick="ageMsgEnviar_(this.dataset.modo)"' + (MEU.dados.pode_enviar === false ? ' disabled' : '') + '>Enviar e-mail</button>' + whats + '</div>' +
     '<p class="age-msg' + (MEU.dados.pode_enviar === false ? '' : ' hidden') + '" id="ageMsgEstado" role="status">' + (MEU.dados.pode_enviar === false ? esc(VMC_MSG_EMAIL_CONECTE) : '') + '</p>';
@@ -25020,18 +25020,23 @@ function ageMsgWhatsTexto_(modo, s) {
   if (!texto) return '';
   return 'Olá' + (primeiro ? ', ' + primeiro : '') + '.\n\n' + texto + (modo === 'agendar' ? '\n\nPara agendar: ' + VMC_SITE_URL + '?ir=sessoes' : '');
 }
-/* O toque no botão: monta o link, deixa o próprio <a> abrir o WhatsApp e registra o toque no servidor (sem esperar a resposta). */
+/* O toque no botão: monta o link, abre o WhatsApp em outra aba e registra o toque no servidor; se o registro falhar, a janela avisa. */
 function ageMsgWhats_(a) {
   var s = AGE.p && AGE.p.sessao, modo = a.dataset.modo, est = document.getElementById('ageMsgEstado');
   var diz = function (texto, erro) { if (!est) return; est.textContent = texto; est.classList.remove('hidden'); est.classList.toggle('age-msg-erro', !!erro); };
   if (!s) return false;
   var texto = ageMsgWhatsTexto_(modo, s);
   if (!texto) { diz('Escreva o texto antes de abrir o WhatsApp.', true); return false; }
-  a.href = 'https://wa.me/55' + String(s.telefone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(texto);
+  a.dataset.link = 'https://wa.me/55' + String(s.telefone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(texto);
+  window.open(a.dataset.link, '_blank', 'noopener');
   var dados = modo === 'agendar' ? { pronto: 'agendar', sigla: s.sigla, canal: 'whatsapp', id_envio: vmcNovoIdEnvio_() }
     : { canal: 'whatsapp', id_envio: vmcNovoIdEnvio_(), assunto: document.getElementById('ageMsgAssunto').value, titulo: document.getElementById('ageMsgTitulo').value, texto: document.getElementById('ageMsgTexto').value, para: { tipo: 'um', siglas: [s.sigla] } };
-  iniLerQuieto('profEnviarEmailProprio', { dados: dados }).then(function (r) { if (r && r.meus) MEU.dados = r.meus; });
   diz('Mensagem aberta no WhatsApp para ' + String(s.nome || '') + '. Confira e envie por lá.');
+  iniLerQuieto('profEnviarEmailProprio', { dados: dados }).then(function (r) {
+    if (r && r.meus) MEU.dados = r.meus;
+    est = document.getElementById('ageMsgEstado');
+    if (!(r && r.ok && r.registrado) && AGE.p && AGE.p.sessao === s) diz((r && r.erro) || 'O WhatsApp abriu, mas este envio não ficou registrado no sistema.', true);
+  });
   return true;
 }
 function ageMsgModelo_() {
@@ -25045,7 +25050,7 @@ async function ageMsgEnviar_(modo) {
   if (!s || !btn || btn.disabled) return;
   var diz = function (texto, erro) { var e = document.getElementById('ageMsgEstado'); if (!e) return; e.textContent = texto; e.classList.remove('hidden'); e.classList.toggle('age-msg-erro', !!erro); };
   var dados;
-  if (modo === 'agendar') dados = { pronto: 'agendar', sigla: s.sigla };
+  if (modo === 'agendar') dados = { pronto: 'agendar', sigla: s.sigla, id_envio: vmcNovoIdEnvio_() };
   else {
     dados = { id_envio: vmcNovoIdEnvio_(), assunto: document.getElementById('ageMsgAssunto').value, titulo: document.getElementById('ageMsgTitulo').value, texto: document.getElementById('ageMsgTexto').value, para: { tipo: 'um', siglas: [s.sigla] } };
     if (!dados.assunto.trim() || !dados.texto.trim()) { diz('Escreva o assunto e o texto antes de enviar.', true); return; }
@@ -25058,7 +25063,7 @@ async function ageMsgEnviar_(modo) {
   if (!resp.ok) { diz(resp.erro || 'O e-mail não saiu. Tente de novo.', true); return; }
   if (modo === 'agendar' && !resp.enviado) { diz(resp.motivo === 'sem_conexao' ? VMC_MSG_EMAIL_CONECTE : (resp.motivo === 'desligado_msg' ? VMC_MSG_EMAIL_DESLIGADO : (AGE_MSG_MOTIVO[resp.motivo] || AGE_MSG_MOTIVO.falha)), true); return; }
   if (modo !== 'agendar' && !Number(resp.enviados)) { diz(AGE_MSG_MOTIVO.falha, true); return; }
-  diz('E-mail enviado para ' + String(s.nome || '') + '.');
+  diz('E-mail enviado para ' + String(s.nome || '') + '.' + (resp.sem_registro ? ' O envio não ficou registrado na lista.' : ''));
 }
 /* Fim do Pacote 14.36 — Os seus e-mails */
 

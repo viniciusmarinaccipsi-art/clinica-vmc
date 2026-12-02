@@ -8230,8 +8230,8 @@ function profSalvarMensagem(s, id, dados) {
     // 14.34: quem nao manda a caixa (tela antiga) deixa o padrao daquele e-mail
     reagendar: (p.acoes === undefined || d.reagendar === undefined) ? '' : (d.reagendar === false ? 'Nao' : 'Sim'),
     cancelar: (p.acoes === undefined || d.cancelar === undefined) ? '' : (d.cancelar === false ? 'Nao' : 'Sim'),
-    // 14.36.1: quem nao manda o prazo (tela antiga) deixa o padrao
-    avisar_dias: (p.avisar === undefined || d.avisar_dias === undefined) ? '' : (parseInt(d.avisar_dias, 10) === 0 ? '0' : (MSG_AVISAR_DIAS.indexOf(parseInt(d.avisar_dias, 10)) !== -1 ? String(parseInt(d.avisar_dias, 10)) : '')) };
+    // 14.36.1: quem nao manda o prazo (tela antiga) deixa o que ja estava gravado
+    avisar_dias: p.avisar === undefined ? '' : (d.avisar_dias === undefined ? (linha ? String(linha.avisar_dias === undefined ? '' : linha.avisar_dias) : '') : (parseInt(d.avisar_dias, 10) === 0 ? '0' : (MSG_AVISAR_DIAS.indexOf(parseInt(d.avisar_dias, 10)) !== -1 ? String(parseInt(d.avisar_dias, 10)) : ''))) };
   _ageGravar_(aba, COLUNAS_MENSAGENS, linha ? linha.__linha : 0, campos);
   return { ok: true, mensagens: _msgSaida_(alvo.controle) };
 }
@@ -8292,7 +8292,10 @@ function _ageNaoAgendou_(ctx, agora) {
     var k = _siglaChave_(e.siglas);
     if (k && (!ultimo[k] || e.enviado_em > ultimo[k])) ultimo[k] = e.enviado_em;
   });
-  var siglas = Object.keys(ultimo);
+  // so interessa o lembrete cujo prazo pode ter se completado dentro da janela do sino: mais novo que isso ainda nao venceu (menor prazo),
+  // mais velho ja saiu da janela (maior prazo). Sem nenhum assim, nada mais e lido (o Inicio continua enxuto).
+  var hojeN = _lemDia_(agora.data), menor = Math.min.apply(null, MSG_AVISAR_DIAS), maior = Math.max.apply(null, MSG_AVISAR_DIAS);
+  var siglas = Object.keys(ultimo).filter(function (k) { var d = _lemDia_(ultimo[k].slice(0, 10)); return d !== null && d + menor <= hojeN && d + maior >= hojeN - AGENDA_EVENTOS_DIAS; });
   if (!siglas.length) return [];
   var dias = _msgLer_(ctx.controle).agendar.avisar_dias;
   if (!dias) return [];
@@ -8302,8 +8305,10 @@ function _ageNaoAgendou_(ctx, agora) {
     if (!p || !p.ativo || p.excluido) return;
     var venceu = _lemIso_(_lemDia_(ultimo[k].slice(0, 10)) + dias) + ' ' + ultimo[k].slice(11, 16);
     if (venceu > agora.carimbo) return;
-    if ((ctx.sessoes || []).some(function (x) { return _siglaChave_(x.sigla) === k && !_ageSemRegistro_(x) && _ageAtiva_(x) && x.data >= agora.data; })) return;
-    if ((ctx.pedidos || []).some(function (q) { return _siglaChave_(q.sigla) === k && q.estado === 'pendente' && q.tipo === 'agendar'; })) return;
+    // agendou: existe sessao dele, nao cancelada, em data e hora posteriores ao lembrete (futura, de hoje ou ja atendida)
+    if ((ctx.sessoes || []).some(function (x) { return _siglaChave_(x.sigla) === k && !_ageSemRegistro_(x) && _ageAtiva_(x) && (x.data + ' ' + _lemHora_(x.hora_inicio)) > ultimo[k]; })) return;
+    // pediu e espera resposta: qualquer pedido dele ainda pendente e nao vencido (o Inicio entrega os pedidos sem a marca de vencido: confere aqui)
+    if ((ctx.pedidos || []).some(function (q) { if (_siglaChave_(q.sigla) !== k || q.estado !== 'pendente') return false; var v = _agePedidoVenceEm_(q); return !v || v > agora.carimbo; })) return;
     lista.push({ sigla: k, lembrado_em: ultimo[k], prazo_em: venceu });
   });
   return lista;
@@ -8428,12 +8433,18 @@ function profEnviarEmailProprio(s, dados) {
       _meuRegistrarUm_(alvo.controle, idA, d.sigla, { assunto: msg.assunto, modo: 'agendar', canal: 'whatsapp' }, agora);
       return { ok: true, registrado: true, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
     }
+    if (d.id_envio) { // o mesmo pedido repetido (corte de conexao e "Tentar de novo") nao manda o e-mail de novo
+      var abaJa = _ageAba_(alvo.controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, false);
+      if (abaJa && _ageLer_(abaJa).some(function (l) { return l.id === idA; })) return { ok: true, enviado: true, duplicado: true, motivo: '', hora: agora.hora, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
+    }
     var naoSai = (!pacA || !pacA.ativo || pacA.excluido) ? 'inativo' : (!pacA.email ? 'sem_email' : (!_emailPermitido_(alvo.profissionalId) ? 'sem_conexao' : (!_reservarEmail_('sessoes') ? 'cota' : '')));
     if (naoSai) return { ok: true, enviado: false, motivo: naoSai };
     var profA = buscarProfissional(alvo.profissionalId) || {};
     var emailA = montarEmailSessao('agendar', { nome: pacA.primeiro, profissional: String(profA.nome_completo || '').trim(), assinatura: _assinaturaDoProfissional_(alvo.profissionalId), msg: msg });
     var saiuA = _enviarEmail_(pacA.email, emailA, alvo.profissionalId);
-    if (saiuA) _meuRegistrarUm_(alvo.controle, idA, d.sigla, { assunto: msg.assunto, modo: 'agendar' }, agora); // 14.36.1: fica na lista dos envios e comeca o prazo do aviso
+    var registrou = true; // 14.36.1: fica na lista dos envios e comeca o prazo do aviso; se o registro falhar, o e-mail ja saiu e a tela diz isso
+    if (saiuA) { try { _meuRegistrarUm_(alvo.controle, idA, d.sigla, { assunto: msg.assunto, modo: 'agendar' }, agora); } catch (erroReg) { registrou = false; } }
+    if (saiuA && !registrou) return { ok: true, enviado: true, sem_registro: true, motivo: '', hora: agora.hora };
     return { ok: true, enviado: saiuA, motivo: saiuA ? '' : 'falha', hora: agora.hora, meus: _meuSaida_(alvo.controle, alvo.profissionalId) };
   }
   var m = _meuLimpar_(d), para = d.para && typeof d.para === 'object' ? d.para : {};
@@ -9834,6 +9845,12 @@ function _agendaApagarDoPaciente_(controle, sigla, guardar) {
     _lembretesLer_(aba).reverse().forEach(function (x) { if (_siglaChave_(x.sigla) === alvo && !(par[0] === ABA_SESSOES && fica[x.id])) aba.deleteRow(x.__linha); });
     _ageEsquecer_(aba); // 14.12
   });
+  // 14.36.1: os envios feitos so para ele (mensagens e lembretes de agendar) saem junto — outro paciente com a mesma sigla nao herda o aviso "ainda nao agendou"
+  var abaEnv = _ageAba_(controle, ABA_ENVIOS_EMAIL, COLUNAS_ENVIOS_EMAIL, false);
+  if (abaEnv) {
+    _ageLer_(abaEnv).slice().sort(function (a, b) { return b.__linha - a.__linha; }).forEach(function (x) { if (x.para_tipo === 'um' && _siglaChave_(x.siglas) === alvo) abaEnv.deleteRow(x.__linha); });
+    _ageEsquecer_(abaEnv);
+  }
 }
 
 /**

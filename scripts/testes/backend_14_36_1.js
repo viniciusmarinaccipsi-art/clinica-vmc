@@ -1,5 +1,5 @@
 /* Pacote 14.36.1 — mensagem por WhatsApp registrada e o aviso "ainda não agendou" no sino.
-   Blocos: G prazo do aviso · H registro do lembrete e do WhatsApp · I o aviso no sino · T estrutura.
+   Blocos: G prazo do aviso · H registro do lembrete e do WhatsApp · I o aviso no sino · J agendou depois, pedido vencido, reenvio, limpeza · T estrutura.
    Uso: node scripts/testes/backend_14_36_1.js */
 'use strict';
 const fs = require('fs');
@@ -209,6 +209,51 @@ tenta('I', () => {
   salvar('agendar', { restaurar: true });
   prof('profDesativarPaciente', { siglaPaciente: P1 });
   ok('I13 paciente inativo não gera aviso', sino().filter(e => e.sigla === String(P1).toUpperCase()).length === 0);
+});
+
+/* ---------------------------------------------------------------- J */
+console.log('J. Quem agendou depois do lembrete, pedido vencido, reenvio e limpeza');
+tenta('J', () => {
+  const U = s => String(s).toUpperCase();
+  const doInicio = () => { h.memo(); return S('_ageInicio_')(h.ctrl).eventos; };
+  const P6 = novo('Quico Sexto', 'p6@exemplo.test'), P7 = novo('Rita Setima', 'p7@exemplo.test'), P8 = novo('Saulo Oitavo', 'p8@exemplo.test');
+  irPara(2027, 1, 4, 10, 0);
+  zera();
+  let r = enviar({ pronto: 'agendar', sigla: P6, id_envio: 'j-ag-6' });
+  let r2 = enviar({ pronto: 'agendar', sigla: P6, id_envio: 'j-ag-6' });
+  ok('J1 o mesmo pedido de lembrete por e-mail repetido não manda outro e-mail', r.enviado === true && r2.ok && r2.enviado === true && r2.duplicado === true && h.EMAILS.length === 1, [r2, h.EMAILS.length]);
+  enviar({ pronto: 'agendar', sigla: P7, id_envio: 'j-ag-7' });
+  enviar({ pronto: 'agendar', sigla: P8, id_envio: 'j-ag-8' });
+  const s6 = uuid(), s7 = uuid();
+  sessao(P6, { id: s6, data: '2027-01-06', hora: '10:00' });   // agendou e foi atendido antes de o prazo completar
+  sessao(P7, { id: s7, data: '2027-01-20', hora: '10:00' });   // tem sessão futura e vai pedir para reagendar
+  irPara(2027, 1, 5, 10, 0);
+  const ped7 = pedir(P7, s7, { data: '2027-01-21', hora: '10:00' });
+  const ped8 = pac(P8, 'pacienteAgendarSessao', { dados: { id: uuid(), data: '2027-01-08', hora: '09:00', modalidade: 'presencial' } }); // pedido que vai vencer sem resposta
+  irPara(2027, 1, 11, 10, 0);
+  let s = sino();
+  ok('J2 quem agendou depois do lembrete e já foi atendido não recebe "ainda não agendou"', s.filter(e => e.sigla === U(P6)).length === 0, s);
+  ok('J3 quem pediu para reagendar e espera a resposta também não', ped7.r.ok === true && cel('Sessoes', s7, 'estado') === 'cancelada' && s.filter(e => e.sigla === U(P7)).length === 0, [ped7.r, s]);
+  ok('J4 pedido de agendar que venceu sem resposta: o aviso aparece no sino', ped8.ok === true && s.filter(e => e.sigla === U(P8)).length === 1, [ped8, s]);
+  ok('J5 e aparece igual no bloco do Início', (doInicio()[U(P8)] || []).filter(e => e.tipo === 'nao_agendou').length === 1 && !(doInicio()[U(P6)] || []).some(e => e.tipo === 'nao_agendou') && !(doInicio()[U(P7)] || []).some(e => e.tipo === 'nao_agendou'), doInicio()[U(P8)]);
+  prof('profCancelarSessao', { id: s6, periodo: PER, opcoes: { quem: 'profissional' } });
+  ok('J6 se a sessão marcada depois do lembrete é cancelada, o aviso passa a valer', cel('Sessoes', s6, 'estado') === 'cancelada' && sino().filter(e => e.sigla === U(P6)).length === 1, sino());
+  ok('J7 nem a resposta do lembrete nem os avisos levam telefone ou e-mail de paciente', !/1999999000|exemplo\.test/.test(JSON.stringify([r, r2, sino(), doInicio()]).replace(/np@exemplo\.test/g, '')));
+  irPara(2027, 2, 25, 10, 0);
+  let leuMensagens = 0;
+  av('globalThis.__msgLerDeAntes = _msgLer_; _msgLer_ = function (c) { globalThis.__leuMsg = (globalThis.__leuMsg || 0) + 1; return globalThis.__msgLerDeAntes(c); };');
+  globalThis.__leuMsg = 0;
+  h.memo(); const velho = S('_ageInicio_')(h.ctrl).eventos; leuMensagens = globalThis.__leuMsg;
+  av('_msgLer_ = globalThis.__msgLerDeAntes;');
+  ok('J8 lembrete antigo demais não gera aviso e o Início nem lê a configuração dos e-mails', !Object.keys(velho).some(k => velho[k].some(e => e.tipo === 'nao_agendou')) && leuMensagens === 0, leuMensagens);
+  const base = { ligado: true, assunto: msg('agendar').assunto, titulo: msg('agendar').titulo, texto: msg('agendar').texto };
+  salvar('agendar', Object.assign({ avisar_dias: 14 }, base));
+  salvar('agendar', Object.assign({}, base, { texto: base.texto + ' Até breve.' }));
+  ok('J9 tela antiga, que não manda o prazo, não desfaz a escolha de 14 dias', msg('agendar').avisar_dias === 14, msg('agendar').avisar_dias);
+  salvar('agendar', { restaurar: true });
+  const antesLimpeza = aba('Envios_Email').getLastRow();
+  h.memo(); S('_agendaApagarDoPaciente_')(h.ctrl, P8); h.memo();
+  ok('J10 paciente excluído: os envios feitos só para ele saem (a sigla pode ser reaproveitada sem herdar o aviso)', aba('Envios_Email').getLastRow() === antesLimpeza - 1 && !meus().envios.some(e => e.id === 'j-ag-8') && meus().envios.some(e => e.id === 'j-ag-6'), [antesLimpeza, aba('Envios_Email').getLastRow()]);
 });
 
 /* ---------------------------------------------------------------- T */
