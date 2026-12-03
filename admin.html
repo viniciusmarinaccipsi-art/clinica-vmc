@@ -284,6 +284,7 @@ body {
   color:var(--txt-l);
 }
 .btn-logout {
+  min-height:44px; min-width:44px; /* 14.36.2: toque */
   background:none;
   border:none;
   color:var(--adm);
@@ -407,10 +408,11 @@ body {
 /* Pacote 18.1: WhatsApp por profissional (link de convite gerado nesta tela) e links do login */
 a.btn-icon { text-decoration:none; display:inline-flex; align-items:center; }
 a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
-.adm-link { background:none; border:none; color:var(--adm); font-weight:600; font-size:13px; cursor:pointer;
+.adm-link { min-height:44px; background:none; border:none; color:var(--adm); font-weight:600; font-size:13px; cursor:pointer;
   text-decoration:underline; padding:8px; font-family:'Nunito', sans-serif; }
 .adm-links { text-align:center; margin-top:6px; }
 .btn-icon {
+  min-height:44px; /* 14.36.2: toque */
   background:var(--w);
   border:1px solid var(--gray-lt);
   border-radius:var(--rs);
