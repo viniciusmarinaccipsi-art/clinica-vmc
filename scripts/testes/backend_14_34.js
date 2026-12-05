@@ -241,7 +241,7 @@ tenta('C', () => {
   ok('C6 na planilha: pedido pendente de reagendar, para o horário escolhido, e a sessão cancelada na hora', aba('Pedidos_Agenda').getLastRow() === antes + 1 && cel('Pedidos_Agenda', idP, 'tipo') === 'remarcar' &&
     cel('Pedidos_Agenda', idP, 'estado') === 'pendente' && cel('Pedidos_Agenda', idP, 'data') === '2026-12-18' && cel('Pedidos_Agenda', idP, 'hora') === '11:00' && cel('Pedidos_Agenda', idP, 'sessao_id') === sR &&
     estadoDe(sR).estado === 'cancelada' && cel('Sessoes', sR, 'cancelada_por') === 'paciente');
-  ok('C7 o profissional é avisado do pedido', h.EMAILS.filter(x => x.to === DONO && /pediu remarcação de 17\/12 às 10:00 para 18\/12 às 11:00/.test(String(x.htmlBody))).length === 1, h.EMAILS.map(x => String(x.htmlBody).match(/pediu[^<]*/)));
+  ok('C7 o profissional é avisado do pedido', h.EMAILS.filter(x => x.to === DONO && /pediu reagendamento de 17\/12 às 10:00 para 18\/12 às 11:00/.test(String(x.htmlBody))).length === 1, h.EMAILS.map(x => String(x.htmlBody).match(/pediu[^<]*/)));
   r = link('reagendarSessaoPorLink', { t: t, dados: { id: idP, data: '2026-12-18', hora: '11:00' } });
   ok('C8 o mesmo envio de novo não cria outro pedido', r.ok === true && r.pedido === true && r.duplicado === true && aba('Pedidos_Agenda').getLastRow() === antes + 1, r);
   r = link('reagendarSessaoPorLink', { t: t });

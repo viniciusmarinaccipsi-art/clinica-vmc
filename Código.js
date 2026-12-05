@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.41';
+var VERSAO_PACOTE = '14.42';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -8154,7 +8154,7 @@ var MSG_PADRAO = {
     texto: 'Lembrete da sua sessão com {profissional}: {dia}.' }, // 14.33
   cancelamento: { nome: 'Sessão cancelada', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'quando'], assunto: 'Sessão cancelada — COGNIATIVO', titulo: 'Sessão cancelada',
     texto: 'A sessão de {quando} com {profissional} foi cancelada. Para marcar outra data, acesse Minhas sessões.' },
-  remarcacao: { nome: 'Sessão reagendada', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'antes', 'depois', 'onde'], assunto: 'Sessão remarcada — COGNIATIVO', titulo: 'Sua sessão mudou de horário',
+  remarcacao: { nome: 'Sessão reagendada', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'antes', 'depois', 'onde'], assunto: 'Sessão reagendada — COGNIATIVO', titulo: 'Sua sessão mudou de horário',
     texto: 'Sua sessão com {profissional} passou de {antes} para {depois}.' },
   pedido_aprovado: { nome: 'Pedido aprovado', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde'], assunto: 'Pedido aprovado — COGNIATIVO', titulo: 'Seu pedido foi aprovado',
     texto: '{profissional} aprovou o seu pedido. A sessão está marcada para {dia}.' },
@@ -8618,7 +8618,7 @@ function montarEmailSessao(tipo, p) {
     paragrafo: 'Lembrete da sua sessão com ' + prof + ': ' + _ageQuando_(x) + '.', botao: 'Confirmar presença', aviso: '', sob: sobConfirmar, confirma: true }; // 14.33
   else if (tipo === 'cancelamento') t = { assunto: 'Sessão cancelada — COGNIATIVO', titulo: 'Sessão cancelada',
     paragrafo: _ageTextoCancelamento_(x, prof), botao: 'Ver minhas sessões', aviso: '' };
-  else if (tipo === 'remarcacao') t = { assunto: 'Sessão remarcada — COGNIATIVO', titulo: 'Sua sessão mudou de horário',
+  else if (tipo === 'remarcacao') t = { assunto: 'Sessão reagendada — COGNIATIVO', titulo: 'Sua sessão mudou de horário',
     paragrafo: 'Sua sessão com ' + prof + ' passou de ' + _ageDataBR_(p.anterior.data) + ' às ' + _lemHora_(p.anterior.hora_inicio) + ' para ' + _ageDataBR_(x.data) + ' às ' + _lemHora_(x.hora_inicio) + ' (' + _ageModNome_(x.modalidade) + ').', botao: 'Confirmar presença', aviso: '', sob: sobConfirmar, confirma: true }; // 14.5.2: remarcada, a sessao volta a pedir a confirmacao
   else if (tipo === 'pedido_aprovado') t = { assunto: 'Pedido aprovado — COGNIATIVO', titulo: 'Seu pedido foi aprovado',
     paragrafo: prof + ' aprovou o seu pedido. A sessão está marcada para ' + _ageQuando_(x) + '.', botao: 'Confirmar presença', aviso: '', sob: sobConfirmar, confirma: true }; // 14.5.4: pedido aprovado sempre pede a confirmacao (o paciente confirma depois, mesmo tendo pedido o horario)
@@ -9795,7 +9795,7 @@ function pacientePedirAgenda(sigla, dados) {
   if (sugestao && !data) {
     if (tipo === 'remarcar') _ageCancelarPeloPaciente_(ctx, x, agora); // 14.22 (decisao do usuario): o pedido de reagendar cancela a sessao na hora
     _ageGravar_(ctx.abaP, COLUNAS_PEDIDOS_AGENDA, 0, { id: id, sigla: alvo.sigla, tipo: tipo, sessao_id: x.id, data: '', hora: '', estado: 'pendente', criado_em: agora.carimbo, sugestao: sugestao });
-    _ageAvisarProfissional_(ctx, alvo.profissionalId, alvo.nome + (tipo === 'remarcar' ? ' pediu remarcação da sessão de ' : ' pediu reposição da sessão de ') +
+    _ageAvisarProfissional_(ctx, alvo.profissionalId, alvo.nome + (tipo === 'remarcar' ? ' pediu reagendamento da sessão de ' : ' pediu reposição da sessão de ') +
       _ageDiaMes_(x.data) + (tipo === 'remarcar' ? ' às ' + _lemHora_(x.hora_inicio) : '') + ' e sugeriu: ' + sugestao);
     return _ageMinhas_(_ageCtx_(alvo.controle, false), alvo, agora);
   }
@@ -9803,7 +9803,7 @@ function pacientePedirAgenda(sigla, dados) {
     if (_lemDia_(data) === null || !hora || !(_ageMinutosAte_(data, hora, agora) > 0)) return { ok: false, erro: 'Escolha um dia e uma hora que ainda não passaram.' };
     if (tipo === 'remarcar') _ageCancelarPeloPaciente_(ctx, x, agora);
     _ageGravar_(ctx.abaP, COLUNAS_PEDIDOS_AGENDA, 0, { id: id, sigla: alvo.sigla, tipo: tipo, sessao_id: x.id, data: data, hora: hora, estado: 'pendente', criado_em: agora.carimbo, sugestao: sugestao });
-    _ageAvisarProfissional_(ctx, alvo.profissionalId, alvo.nome + (tipo === 'remarcar' ? ' pediu remarcação da sessão de ' : ' pediu reposição da sessão de ') +
+    _ageAvisarProfissional_(ctx, alvo.profissionalId, alvo.nome + (tipo === 'remarcar' ? ' pediu reagendamento da sessão de ' : ' pediu reposição da sessão de ') +
       _ageDiaMes_(x.data) + ' e prefere ' + _ageDiaMes_(data) + ' às ' + hora + (sugestao ? ' (' + sugestao + ')' : '') + '.');
     return _ageMinhas_(_ageCtx_(alvo.controle, false), alvo, agora);
   }
@@ -9815,7 +9815,7 @@ function pacientePedirAgenda(sigla, dados) {
   _ageGravar_(ctx.abaP, COLUNAS_PEDIDOS_AGENDA, 0, { id: id, sigla: alvo.sigla, tipo: tipo, sessao_id: x.id, data: data, hora: hora, estado: 'pendente', criado_em: agora.carimbo,
     local: locR ? locR.id : '' });
   _ageAvisarProfissional_(ctx, alvo.profissionalId, tipo === 'remarcar'
-    ? alvo.nome + ' pediu remarcação de ' + _ageDiaMes_(x.data) + ' às ' + _lemHora_(x.hora_inicio) + ' para ' + _ageDiaMes_(data) + ' às ' + hora + '.'
+    ? alvo.nome + ' pediu reagendamento de ' + _ageDiaMes_(x.data) + ' às ' + _lemHora_(x.hora_inicio) + ' para ' + _ageDiaMes_(data) + ' às ' + hora + '.'
     : alvo.nome + ' pediu reposição da sessão de ' + _ageDiaMes_(x.data) + ', em ' + _ageDiaMes_(data) + ' às ' + hora + '.');
   if (tipo === 'remarcar') _calSincronizar_(alvo.controle, alvo.profissionalId, { max: 2, agora: agora }); // 14.22: a sessao original saiu da agenda
   return _ageMinhas_(_ageCtx_(alvo.controle, false), alvo, agora);

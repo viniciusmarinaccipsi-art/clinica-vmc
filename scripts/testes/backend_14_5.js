@@ -286,7 +286,7 @@ tenta('S', () => {
   let r = pac(P1, 'pacientePedirAgenda', { dados: { id: idPed, tipo: 'remarcar', sessao_id: idS, sugestao: '  Quintas depois das 18h,\n  ou sábado de manhã  ' } });
   const m = r.sessoes.filter(x => x.id === idS)[0];
   ok('S1 o pedido com horário ideal é aceito sem data e fica aguardando', r.ok === true && m.pedido && m.pedido.estado === 'pendente' && m.pedido.data === '' && m.pedido.sugestao === 'Quintas depois das 18h, ou sábado de manhã' && cel('Pedidos_Agenda', idPed, 'sugestao') === 'Quintas depois das 18h, ou sábado de manhã', m && m.pedido);
-  ok('S2 o profissional é avisado com a sugestão', h.EMAILS.length === 1 && h.EMAILS[0].body.indexOf('pediu remarcação da sessão de 17/12 às 09:00 e sugeriu: Quintas depois das 18h') !== -1, h.EMAILS[0] && h.EMAILS[0].body);
+  ok('S2 o profissional é avisado com a sugestão', h.EMAILS.length === 1 && h.EMAILS[0].body.indexOf('pediu reagendamento da sessão de 17/12 às 09:00 e sugeriu: Quintas depois das 18h') !== -1, h.EMAILS[0] && h.EMAILS[0].body);
   const ped = prof('profLerAgenda', PER).pedidos.filter(p => p.id === idPed)[0];
   ok('S3 o pedido chega à tela do profissional com a sugestão e sem horário', ped && ped.sugestao.indexOf('Quintas') === 0 && ped.data === '' && ped.hora === '', ped);
   r = prof('profDecidirPedido', { id: idPed, aprovar: true, periodo: PER });
@@ -391,9 +391,9 @@ tenta('V', () => {
   pac(P1, 'pacienteConfirmarSessao', { id: idE });
   h.EMAILS.length = 0;
   r = sessao(P1, { id: idE, data: '2027-01-28', hora: '11:00' });
-  e = h.EMAILS.filter(m => m.subject === 'Sessão remarcada — COGNIATIVO')[0];
+  e = h.EMAILS.filter(m => m.subject === 'Sessão reagendada — COGNIATIVO')[0];
   ok('V8 profissional remarca: a confirmação cai', r.ok === true && r.remarcada === true && cel('Sessoes', idE, 'confirmada_em') === '', r.remarcada);
-  ok('V9 e-mail "Sessão remarcada" com o botão "Confirmar presença", o link e a linha da antecedência', !!e && e.body.indexOf('passou de 28/01/2027 às 10:00 para 28/01/2027 às 11:00') !== -1 && pede(e) && html(e).indexOf('Ver minhas sessões') === -1, e && e.body);
+  ok('V9 e-mail "Sessão reagendada" com o botão "Confirmar presença", o link e a linha da antecedência', !!e && e.body.indexOf('passou de 28/01/2027 às 10:00 para 28/01/2027 às 11:00') !== -1 && pede(e) && html(e).indexOf('Ver minhas sessões') === -1, e && e.body);
   r = h.post({ acao: 'confirmarSessaoPorLink', t: tokDe(e) });
   ok('V10 o link do e-mail de remarcação confirma a data nova', r.ok === true && r.data === '2027-01-28' && r.hora === '11:00' && cel('Sessoes', idE, 'confirmada_em') !== '', r);
   h.EMAILS.length = 0;

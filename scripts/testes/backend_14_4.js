@@ -211,7 +211,7 @@ tenta('M', () => {
   h.EMAILS.length = 0;
   r = sessao(P1, { id: idM, data: '2026-12-17', hora: '15:00' });
   r = prof('profAvisarSessao', { id: idM, dados: { tipo: 'remarcacao', anterior: { data: '2026-12-16', hora: '14:00' } } });
-  ok('M3 e-mail na hora da mudança: antes e depois', r.enviado === true && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Sessão remarcada — COGNIATIVO' && h.EMAILS[0].body.indexOf('passou de 16/12/2026 às 14:00 para 17/12/2026 às 15:00 (Presencial)') !== -1, h.EMAILS.map(x => x.body.slice(0, 200)));
+  ok('M3 e-mail na hora da mudança: antes e depois', r.enviado === true && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Sessão reagendada — COGNIATIVO' && h.EMAILS[0].body.indexOf('passou de 16/12/2026 às 14:00 para 17/12/2026 às 15:00 (Presencial)') !== -1, h.EMAILS.map(x => x.body.slice(0, 200)));
   h.EMAILS.length = 0;
   r = prof('profCancelarSessao', { id: idM, opcoes: { quem: 'profissional', avisar: true }, periodo: PER });
   ok('M4 cancelar com a chave desligada: nada sai e a resposta diz "desligado"', r.ok && r.aviso === 'desligado' && h.EMAILS.length === 0, r.aviso);
@@ -234,7 +234,7 @@ tenta('M', () => {
   ok('M9 chave ligada: criar manda a confirmação sozinho, com o link', r.aviso === '' && h.EMAILS.length === 1 && h.EMAILS[0].body.indexOf('?confirmar=') !== -1 && html(h.EMAILS[0]).indexOf('Confirmar presença') !== -1);
   h.EMAILS.length = 0;
   r = sessao(P1, { id: idA, data: '2026-12-21', hora: '11:00' });
-  ok('M10 chave ligada: remarcar avisa sozinho (caixa "mudança ou cancelamento")', r.aviso === '' && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Sessão remarcada — COGNIATIVO', r.aviso);
+  ok('M10 chave ligada: remarcar avisa sozinho (caixa "mudança ou cancelamento")', r.aviso === '' && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Sessão reagendada — COGNIATIVO', r.aviso);
   h.EMAILS.length = 0;
   r = sessao(P1, { id: idA, data: '2026-12-21', hora: '12:00', avisos: ['confirmacao', 'lembrete'] });
   ok('M11 sem a caixa de mudança marcada, remarcar não avisa e diz "caixa"', r.aviso === 'caixa' && h.EMAILS.length === 0, r.aviso);

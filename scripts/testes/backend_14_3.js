@@ -380,7 +380,7 @@ tenta('V', () => {
   r = sessao(P3, { data: '2026-12-08', hora: '12:00' });
   ok('V9 paciente sem e-mail no cadastro: a sessão entra e o motivo volta', r.ok && r.aviso === 'sem_email' && h.EMAILS.length === 0, r.aviso);
   r = sessao(P1, { id: idV, data: '2026-12-08', hora: '13:00', modalidade: 'online' });
-  ok('V10 remarcar: e-mail com o antes e o depois', r.ok && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Sessão remarcada — COGNIATIVO' && h.EMAILS[0].body.indexOf('passou de 08/12/2026 às 10:00 para 08/12/2026 às 13:00 (On-line)') !== -1, h.EMAILS.map(e => e.body.slice(0, 300)));
+  ok('V10 remarcar: e-mail com o antes e o depois', r.ok && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Sessão reagendada — COGNIATIVO' && h.EMAILS[0].body.indexOf('passou de 08/12/2026 às 10:00 para 08/12/2026 às 13:00 (On-line)') !== -1, h.EMAILS.map(e => e.body.slice(0, 300)));
   h.EMAILS.length = 0;
   r = prof('profCancelarSessao', { id: idV, opcoes: { quem: 'profissional', avisar: true }, periodo: PER });
   ok('V11 cancelar com "avisar o paciente": e-mail de cancelamento; sem marcar, nenhum', r.ok && h.EMAILS.length === 1 && h.EMAILS[0].subject === 'Sessão cancelada — COGNIATIVO' && (() => { h.EMAILS.length = 0; const x = uuid(); sessao(P1, { id: x, data: '2026-12-08', hora: '15:00', avisos: [] }); prof('profCancelarSessao', { id: x, opcoes: { quem: 'profissional', avisar: false }, periodo: PER }); return h.EMAILS.length === 0; })(), h.EMAILS.map(e => e.subject));
@@ -397,7 +397,7 @@ tenta('V', () => {
   h.EMAILS.length = 0;
   const idQ = uuid();
   pac(P2, 'pacientePedirAgenda', { dados: { id: idQ, tipo: 'remarcar', sessao_id: idW, data: '2026-12-14', hora: '10:00' } });
-  ok('V14 pedido de remarcação: aviso ao profissional com as duas datas', h.EMAILS.length === 1 && h.EMAILS[0].body.indexOf('Pedro Segundo pediu remarcação de 11/12 às 10:00 para 14/12 às 10:00.') !== -1, h.EMAILS.map(e => e.body.slice(0, 200)));
+  ok('V14 pedido de remarcação: aviso ao profissional com as duas datas', h.EMAILS.length === 1 && h.EMAILS[0].body.indexOf('Pedro Segundo pediu reagendamento de 11/12 às 10:00 para 14/12 às 10:00.') !== -1, h.EMAILS.map(e => e.body.slice(0, 200)));
   h.EMAILS.length = 0;
   prof('profDecidirPedido', { id: idQ, aprovar: true, periodo: PER });
   ok('V15 pedido aprovado: e-mail ao paciente', h.EMAILS.length === 1 && h.EMAILS[0].to === 'p2@exemplo.test' && h.EMAILS[0].subject === 'Pedido aprovado — COGNIATIVO' && h.EMAILS[0].body.indexOf('14/12/2026, às 10:00') !== -1, h.EMAILS.map(e => e.subject));
