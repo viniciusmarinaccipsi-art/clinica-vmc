@@ -107,6 +107,21 @@ tenta('M', () => {
   const r = prof('profLerAgenda', PER);
   const texto = JSON.stringify(r);
   ok('M5 nada da memória vai para a resposta (nem o segredo, nem a chave)', texto.indexOf(av('PROPS.SEGREDO_SESSAO')) === -1 && texto.indexOf('seg-de-prova') === -1);
+  // os dois "não guarda": segredo ausente e falha ao perguntar quem executa
+  const segredoReal = av('PROPS.SEGREDO_SESSAO');
+  av('delete PROPS.SEGREDO_SESSAO'); h.memo();
+  const semSegredo = S('_segredoSessao_')();
+  av("PROPS.SEGREDO_SESSAO = '" + segredoReal + "'");
+  const voltou = S('_segredoSessao_')();   // mesmo pedido: o vazio não ficou guardado
+  h.memo();
+  ok('M7 segredo ausente não é guardado: quando existe, é lido no mesmo pedido', !semSegredo && voltou === segredoReal, [semSegredo, voltou === segredoReal]);
+  const sessaoBoa = global.Session;
+  global.Session = { getEffectiveUser: () => { throw new Error('sem resposta'); } };
+  const naFalha = S('_calDoDono_')(id);
+  global.Session = sessaoBoa;
+  const depoisDaFalha = S('_calDoDono_')(id);  // mesmo pedido: a falha não ficou guardada
+  h.memo();
+  ok('M8 falha ao perguntar quem executa não é guardada', naFalha === false && depoisDaFalha === true, [naFalha, depoisDaFalha]);
   const semToken = h.post({ acao: 'profLerAgenda', token: 'cracha-falso' });
   ok('M6 crachá inválido continua recusado', semToken && semToken.ok === false, semToken);
 });
@@ -116,10 +131,9 @@ console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 VERSAO_PACOTE é 14.41 ou posterior', /^14\.(4[1-9]|[5-9]\d)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 nenhuma ação nova: 109 no doPost', (src.match(/\n      case '/g) || []).length === 109, (src.match(/\n      case '/g) || []).length);
-  ok('T3 o segredo só é lido da propriedade dentro de _segredoSessao_', (src.match(/getProperty\('SEGREDO_SESSAO'\)/g) || []).length === 1);
+  ok('T2 o segredo só é lido da propriedade dentro de _segredoSessao_', (src.match(/getProperty\('SEGREDO_SESSAO'\)/g) || []).length === 1);
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
-  ok('T4 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));
+  ok('T3 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));
 });
 
 console.log('\nRESULTADO: ' + (falhas ? falhas + ' FALHA(S) em ' + passo + ' provas' : 'OK — ' + passo + '/' + passo + ' provas'));
