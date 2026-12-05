@@ -7213,7 +7213,7 @@ var MSG_AGE_TETO = 'A repetição vai até 12 meses ou 60 sessões. Diminua o pe
 var MSG_AGE_ACABOU = 'Este horário acabou de ser ocupado. Escolha outro.';
 var MSG_AGE_PEDIDO_OCUPADO = 'O horário pedido já foi ocupado. Recuse o pedido ou marque outro horário.';
 var MSG_AGE_PEDIDO_PASSOU = 'O horário pedido já passou. Recuse o pedido ou escolha outro horário.'; // 14.7
-var MSG_AGE_BLOQ_SESSOES = 'Há sessões neste período. Remarque ou cancele antes de bloquear.';
+var MSG_AGE_BLOQ_SESSOES = 'Há sessões neste período. Reagende ou cancele antes de bloquear.';
 var MSG_AGE_NAO_ACHEI = 'Sessão não encontrada.';
 
 // ---------- regra de datas e de horario (funcoes puras) ----------
@@ -8140,6 +8140,8 @@ var MSG_CONVITE_PRIMEIRA_VEZ = "Na primeira vez, toque em 'Adicionar à agenda' 
 var COLUNAS_MENSAGENS = ['id', 'ligado', 'horas', 'assunto', 'titulo', 'texto', 'atualizado_em', 'confirmar', 'reagendar', 'cancelar', 'avisar_dias'];
 var MSG_AVISAR_DIAS = [3, 7, 14]; // 14.36.1: em quantos dias o profissional e avisado de que o paciente nao agendou (0 = nao avisar); so o e-mail `agendar` tem // 14.34: os botoes "Reagendar" e "Cancelar" de cada e-mail; // 14.33: `confirmar` = o e-mail leva o botao "Confirmar presenca"
 var MSG_HORAS = [72, 48, 36, 24, 12, 6, 3];
+// 14.42: o assunto padrao antigo, gravado na aba Mensagens por quem salvou o e-mail sem mexer no assunto, vale como o padrao de hoje
+var MSG_ASSUNTO_ANTIGO = { remarcacao: 'Sessão remarcada — COGNIATIVO' };
 var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado', 'agendar']; // 14.36: `agendar` nao e de uma sessao (o paciente ainda nao tem a proxima)
 var MSG_PADRAO = {
   confirmacao: { nome: 'Sessão agendada', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Sessão agendada — COGNIATIVO', titulo: 'Sua sessão está agendada',
@@ -8175,7 +8177,7 @@ function _msgLer_(controle) {
     // 14.34: caixa vazia (linha salva antes do pacote) = o padrao daquele e-mail
     var caixa = function (col) { var v = g ? String(g[col] || '').toLowerCase() : ''; return p.acoes !== undefined && (v === 'sim' ? true : (v === 'nao' ? false : p.acoes === true)); };
     mapa[tipo] = { ligado: !(g && String(g.ligado).toLowerCase() === 'nao'), confirmar: !!p.confirma && !(g && String(g.confirmar).toLowerCase() === 'nao'), reagendar: caixa('reagendar'), cancelar: caixa('cancelar'), horas: (p.auto && MSG_HORAS.indexOf(h) !== -1) ? h : p.horas,
-      assunto: (g && g.assunto) || p.assunto, titulo: (g && g.titulo) || p.titulo, texto: (g && g.texto) || p.texto, padrao: !g };
+      assunto: (g && g.assunto && g.assunto !== MSG_ASSUNTO_ANTIGO[tipo]) ? g.assunto : p.assunto, titulo: (g && g.titulo) || p.titulo, texto: (g && g.texto) || p.texto, padrao: !g };
     // 14.36.1: prazo do aviso "o paciente nao agendou" (celula vazia = o padrao; '0' = nao avisar)
     if (p.avisar !== undefined) { var av = g ? String(g.avisar_dias === undefined ? '' : g.avisar_dias).trim() : ''; mapa[tipo].avisar_dias = av === '0' ? 0 : (MSG_AVISAR_DIAS.indexOf(parseInt(av, 10)) !== -1 ? parseInt(av, 10) : p.avisar); }
   });

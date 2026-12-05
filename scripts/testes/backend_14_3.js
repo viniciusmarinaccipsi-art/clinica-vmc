@@ -258,7 +258,7 @@ tenta('B', () => {
   r = prof('profSalvarBloqueio', { periodo: PER, dados: { id: idH, data_inicio: '2026-12-16', hora_inicio: '12:00', hora_fim: '14:00', dia_todo: false, nome: '' } });
   ok('B4 bloqueio com hora: 13:00 é recusado; 14:00 encosta e entra; 11:30 por 60 min invade', r.ok && sessao(P1, { data: '2026-12-16', hora: '13:00' }).codigo === 'bloqueado' && sessao(P1, { data: '2026-12-16', hora: '11:30' }).codigo === 'bloqueado' && sessao(P1, { data: '2026-12-16', hora: '14:00' }).ok === true, r);
   r = prof('profSalvarBloqueio', { periodo: PER, dados: { id: uuid(), data_inicio: '2026-12-16', dia_todo: true } });
-  ok('B5 bloquear período que já tem sessão: recusado com a mensagem', r.ok === false && r.erro === 'Há sessões neste período. Remarque ou cancele antes de bloquear.', r);
+  ok('B5 bloquear período que já tem sessão: recusado com a mensagem', r.ok === false && r.erro === 'Há sessões neste período. Reagende ou cancele antes de bloquear.', r);
   ok('B6 bloqueio com fim antes do início ou sem hora: recusado', prof('profSalvarBloqueio', { dados: { id: uuid(), data_inicio: '2026-12-20', data_fim: '2026-12-19', dia_todo: true } }).ok === false && prof('profSalvarBloqueio', { dados: { id: uuid(), data_inicio: '2026-12-20', dia_todo: false } }).ok === false);
   r = prof('profApagarBloqueio', { id: idB, periodo: PER });
   ok('B7 apagar o bloqueio libera os dias', r.ok && !r.agenda.bloqueios.some(b => b.id === idB) && sessao(P1, { data: '2026-12-15', hora: '10:00' }).ok === true, r);
