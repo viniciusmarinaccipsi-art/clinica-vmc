@@ -129,23 +129,24 @@ tenta('A', () => {
   ok('A5 a duração conta (30 minutos)', f('2026-11-25', '14:00', 30, ag('2026-11-25', '14:29')) === 'durante' && f('2026-11-25', '14:00', 30, ag('2026-11-25', '14:30')) === 'depois');
   ok('A6 sessão que atravessa a meia-noite', f('2026-11-25', '23:30', 60, ag('2026-11-26', '00:10')) === 'durante' && f('2026-11-25', '23:30', 60, ag('2026-11-26', '00:30')) === 'depois');
   ok('A7 dia anterior: depois; dia seguinte: antes', f('2026-11-24', '14:00', 60, ag('2026-11-25', '14:05')) === 'depois' && f('2026-11-26', '14:00', 60, ag('2026-11-25', '14:05')) === 'antes');
+  ok('A9 duração vazia, zero ou que não é número: a sessão não tem "durante" (começou = terminou)', ['', 0, 'x', undefined].every(d => f('2026-11-25', '14:00', d, ag('2026-11-25', '14:00')) === 'depois' && f('2026-11-25', '14:00', d, ag('2026-11-25', '13:59')) === 'antes'));
   ok('A8 data ou hora que não se leem: vazio', f('', '14:00', 60, ag('2026-11-25', '14:05')) === '' && f('2026-11-25', '', 60, ag('2026-11-25', '14:05')) === '');
 });
 
 /* ---------------------------------------------------------------- B */
 console.log('B. Salvar a sessão');
-grade({ avisos_sessao: 'Sim' });
+grade({ avisos_sessao: 'Sim', endereco: 'Rua de Exemplo, 100, sala 2' });
 h.memo(); S('_ageConfigGravar_')(h.ctrl, 'google_calendar', 'Sim'); h.memo(); // o espelho do Google ligado (a profissional das provas é a dona do script)
 irPara(2026, 11, 25, 14, 5);
 const sAgora = uuid(), sLogo = uuid(), sOntem = uuid(), sAcabou = uuid();
 tenta('B', () => {
   let r = sessao(P1, { id: sAgora, data: '2026-11-25', hora: '14:00', modalidade: 'online' });
-  ok('B1 sessão das 14:00 agendada às 14:05: grava, oferece o envio (aviso = clique) e diz que está em andamento', r.ok === true && r.aviso === 'clique' && r.em_andamento === true, { ok: r.ok, aviso: r.aviso, and: r.em_andamento, erro: r.erro });
+  ok('B1 sessão das 14:00 agendada às 14:05: grava e oferece o envio (aviso = clique)', r.ok === true && r.aviso === 'clique' && r.em_andamento === undefined, { ok: r.ok, aviso: r.aviso, erro: r.erro });
   ok('B2 salvar não enviou e-mail nenhum', aoPaciente().length === 0, aoPaciente().length);
   r = sessao(P2, { id: sLogo, data: '2026-11-25', hora: '15:00', modalidade: 'presencial' });
-  ok('B3 sessão que começa daqui a 55 minutos: como sempre (aviso = clique, sem a marca de andamento)', r.ok === true && r.aviso === 'clique' && r.em_andamento === undefined, { aviso: r.aviso, and: r.em_andamento, erro: r.erro });
+  ok('B3 (controle) sessão que começa daqui a 55 minutos: como sempre (aviso = clique)', r.ok === true && r.aviso === 'clique', { aviso: r.aviso, erro: r.erro });
   r = sessao(P2, { id: sOntem, data: '2026-11-24', hora: '10:00' });
-  ok('B4 sessão de ontem: grava e não oferece envio', r.ok === true && r.aviso === undefined && r.em_andamento === undefined, { aviso: r.aviso, erro: r.erro });
+  ok('B4 (controle) sessão de ontem: grava e não oferece envio', r.ok === true && r.aviso === undefined, { aviso: r.aviso, erro: r.erro });
   r = sessao(P2, { id: sAcabou, data: '2026-11-25', hora: '13:00' });
   ok('B5 sessão de hoje que terminou há 5 minutos: grava e não oferece envio', r.ok === true && r.aviso === undefined, { aviso: r.aviso, erro: r.erro });
 });
@@ -169,7 +170,7 @@ tenta('C', () => {
   r = avisar(sAcabou, { tipo: 'lembrete' });
   ok('C7 sessão que terminou há 5 minutos: também não envia', r.enviado === false && r.motivo === 'terminou' && aoPaciente().length === antes, r);
   r = avisar(sLogo, { tipo: 'lembrete' });
-  ok('C8 sessão que ainda não começou: o lembrete continua saindo, com "Confirmar presença"', r.enviado === true && r.tipo === 'lembrete' && /Confirmar presen/.test(html(aoPaciente().slice(-1)[0])), r);
+  ok('C8 (controle) sessão que ainda não começou: o lembrete continua saindo, com "Confirmar presença"', r.enviado === true && r.tipo === 'lembrete' && /Confirmar presen/.test(html(aoPaciente().slice(-1)[0])), r);
 });
 
 /* ---------------------------------------------------------------- D */
@@ -181,15 +182,26 @@ tenta('D', () => {
   ok('D2 a resposta não leva nome, sigla, telefone ou e-mail', Object.keys(r).sort().join(',') === 'codigo,data,endereco,erro,estado,hoje,hora,mapa,meet_link,modalidade,ok', Object.keys(r).sort());
   ok('D3 e não grava nada: a sessão continua sem confirmação', cel('Sessoes', sAgora, 'confirmada_em') === '' && cel('Sessoes', sAgora, 'estado') !== 'realizada', estadoDe(sAgora));
   r = pub({ t: tL });
-  ok('D4 antes do início o link confirma, como sempre', r.ok === true && cel('Sessoes', sLogo, 'confirmada_em') !== '', r);
+  ok('D4 (controle) antes do início o link confirma, como sempre', r.ok === true && cel('Sessoes', sLogo, 'confirmada_em') !== '', r);
   irPara(2026, 11, 25, 15, 5);
   r = pub({ t: tL });
-  ok('D5 a presencial em andamento: código andamento, com o campo do endereço e sem sala', r.ok === false && r.codigo === 'andamento' && r.modalidade === 'presencial' && r.meet_link === '' && typeof r.endereco === 'string', r);
+  ok('D5 a presencial em andamento: código andamento, com o campo do endereço e sem sala', r.ok === false && r.codigo === 'andamento' && r.modalidade === 'presencial' && r.meet_link === '' && r.endereco === 'Rua de Exemplo, 100, sala 2' && /^https:\/\//.test(r.mapa), r);
   r = pub({ t: tA });
   ok('D6 a das 14:00 terminou às 15:00: o link vence', r.ok === false && r.codigo === 'vencido', r);
   irPara(2026, 11, 25, 16, 0);
   r = pub({ t: tL });
   ok('D7 no minuto em que a sessão termina o link vence', r.ok === false && r.codigo === 'vencido', r);
+  irPara(2026, 11, 25, 14, 5);
+  const outra = (acao, id) => { h.memo(); return h.post({ acao: acao, t: String(S(acao === 'cancelarSessaoPorLink' ? '_ageLinkCancelar_' : '_ageLinkReagendar_')('PROF_NP', id)).split('=').slice(1).join('=') }); };
+  r = outra('cancelarSessaoPorLink', sAgora);
+  ok('D9 o link de cancelar, com a sessão em andamento, continua vencido', r.ok === false && r.codigo === 'vencido', r);
+  r = outra('reagendarSessaoPorLink', sAgora);
+  ok('D10 o link de reagendar, com a sessão em andamento, continua vencido', r.ok === false && r.codigo === 'vencido', r);
+  r = pac(P1, 'pacienteConfirmarSessao', { id: sAgora });
+  ok('D11 pelo perfil, o paciente continua sem poder confirmar a sessão que já começou', r.ok === false && cel('Sessoes', sAgora, 'confirmada_em') === '', r);
+  prof('profMarcarSituacao', { id: sAgora, situacao: 'realizada', periodo: PER });
+  r = pub({ t: tA });
+  ok('D12 sessão em andamento com o status já informado (Realizada): o link vence', r.ok === false && r.codigo === 'vencido', r);
   r = pub({ t: 'x.y' });
   ok('D8 token inválido continua vencido', r.ok === false && r.codigo === 'vencido', r);
   irPara(2026, 11, 25, 14, 5);
@@ -203,18 +215,24 @@ tenta('E', () => {
   ok('E0 sessão futura criada', r.ok === true && r.aviso === 'clique', r.erro);
   r = sessao(P1, { id: sMuda, data: '2026-11-23', hora: '10:00' });
   ok('E1 mudada para um horário que já terminou: grava e não oferece o e-mail de reagendamento', r.ok === true && r.remarcada === true && r.aviso === undefined, { ok: r.ok, aviso: r.aviso, erro: r.erro });
+  irPara(2026, 11, 25, 17, 5);
+  r = sessao(P1, { id: sMuda, data: '2026-11-25', hora: '17:00' });
+  ok('E3 mudada para um horário em andamento (17:00, às 17:05): oferece o envio', r.ok === true && r.aviso === 'clique', { aviso: r.aviso, erro: r.erro });
+  let nAnt = aoPaciente().length;
+  let av2 = avisar(sMuda, { tipo: 'remarcacao', anterior: { data: '2026-11-23', hora: '10:00' } });
+  ok('E4 o e-mail de reagendamento sai com a sessão em andamento, sem link de confirmar, reagendar ou cancelar', av2.enviado === true && av2.tipo === 'remarcacao' && aoPaciente().length === nAnt + 1 && !/[?](confirmar|reagendar|cancelar)=/.test(html(aoPaciente().slice(-1)[0])), av2);
+  irPara(2026, 11, 25, 14, 5);
   r = sessao(P1, { id: sMuda, data: '2026-12-03', hora: '10:00' });
-  ok('E2 mudada para o futuro: oferece, como sempre', r.ok === true && r.aviso === 'clique', { aviso: r.aviso, erro: r.erro });
+  ok('E2 (controle) mudada para o futuro: oferece, como sempre', r.ok === true && r.aviso === 'clique', { aviso: r.aviso, erro: r.erro });
 });
 
 /* ---------------------------------------------------------------- T */
 console.log('T. Estrutura');
 tenta('T', () => {
   ok('T1 VERSAO_PACOTE = 14.43', S('VERSAO_PACOTE') === '14.43', S('VERSAO_PACOTE'));
-  ok('T2 os links de cancelar e reagendar continuam valendo só antes do início', /_ageMinutosAte_\(x\.data, x\.hora_inicio, a\.agora\) > 0/.test(String(S('_ageLinkAlvo_')) + String(S('cancelarSessaoPorLink')) + String(S('reagendarSessaoPorLink'))));
-  ok('T3 a confirmação continua fechando no início da sessão', S('_ageConfirmaAberta_')('2026-11-25', '14:00', { data: '2026-11-25', hora: '14:00' }, {}) === false);
+  ok('T2 (controle) a confirmação continua fechando no início da sessão', S('_ageConfirmaAberta_')('2026-11-25', '14:00', { data: '2026-11-25', hora: '14:00' }, {}) === false);
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
-  ok('T4 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));
+  ok('T3 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));
 });
 
 console.log('\nRESULTADO: ' + (falhas ? falhas + ' FALHA(S) em ' + passo + ' provas' : 'OK — ' + passo + '/' + passo + ' provas'));

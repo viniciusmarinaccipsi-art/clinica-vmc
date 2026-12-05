@@ -7595,7 +7595,6 @@ function _ageLerTokenLink_(token, acao) {
   return { profId: campos[1], sessaoId: campos[2] };
 }
 var MSG_LINK_VENCIDO = 'Este link não vale mais. Entre no COGNIATIVO para ver suas sessões.';
-var MSG_LINK_ANDAMENTO = 'Sua sessão já começou.'; // 14.43
 /**
  * 14.34: o alvo de um link de cancelar ou reagendar — a sessao do token, se ainda esta agendada e nao comecou, e o paciente dela.
  * Devolve { ok, alvo (o mesmo de _agePaciente_), ctx, x, agora } ou a resposta "vencido". Nenhum dado sai daqui para a resposta.
@@ -7678,7 +7677,8 @@ function reagendarSessaoPorLink(token, de, dados) {
  * como confirmada na sessao do token — e so devolve dia, hora, modalidade e ONDE e a sessao (nenhum nome).
  * 14.5.1: o "onde" e o endereco do consultorio que vale na data, com o link do mapa (presencial), ou a sala
  * do Meet daquela sessao (on-line) — o WhatsApp deixou de levar o endereco por extenso.
- * Token invalido nem abre planilha. Sessao cancelada, com situacao marcada ou ja iniciada: link vencido.
+ * Token invalido nem abre planilha. Sessao cancelada, com situacao marcada ou ja terminada: link vencido.
+ * 14.43: com a sessao em andamento (comecou e nao terminou) o link nao confirma nem grava — so devolve dia, hora e onde e (codigo 'andamento').
  */
 function confirmarSessaoPorLink(token) {
   var t = _ageLerTokenConfirmar_(token);
@@ -7696,7 +7696,7 @@ function confirmarSessaoPorLink(token) {
   var faseL = _ageFase_(x.data, x.hora_inicio, _ageDur_(x.duracao_min, cfgL.duracao_slot_min), agora);
   if (faseL === 'durante') {
     var onL = x.modalidade === 'online', endL = onL ? '' : _ageEndereco_(cfgL, x.data, x.local);
-    return { ok: false, codigo: 'andamento', erro: MSG_LINK_ANDAMENTO, data: x.data, hora: _lemHora_(x.hora_inicio), hoje: agora.data,
+    return { ok: false, codigo: 'andamento', erro: '', data: x.data, hora: _lemHora_(x.hora_inicio), hoje: agora.data,
       modalidade: onL ? 'online' : 'presencial', estado: 'agendada', endereco: endL, mapa: _ageMapa_(endL), meet_link: onL ? String(x.meet_link || '') : '' };
   }
   if (faseL !== 'antes') return vencido;
@@ -8949,7 +8949,6 @@ function profSalvarSessao(s, dados, periodo) {
   var respN = { ok: true, criadas: 1 };
   var faseN = _ageFase_(v.data, v.hora, v.dur, agora); // 14.43: agendada em cima da hora (ja comecou e nao terminou) tambem oferece o envio
   if (faseN === 'antes' || faseN === 'durante') respN.aviso = !AGE_EMAIL_AUTOMATICO ? 'clique' : _ageAvisarPaciente_(ctx, alvo.profissionalId, pac, 'confirmacao', { id: id, data: v.data, hora_inicio: v.hora, modalidade: v.modalidade, avisos: v.avisos, duracao_min: String(v.dur) }, 'confirmacao'); // 14.13
-  if (faseN === 'durante') respN.em_andamento = true;
   return _ageResposta_(alvo, respN, periodo, agora);
 }
 

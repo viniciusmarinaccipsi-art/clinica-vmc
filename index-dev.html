@@ -25639,9 +25639,10 @@ function ageWhatsLink_(tipo, s, anterior) {
     : (tipo === 'remarcacao' ? 'Nossa sessão passou de ' + lemDataBR_(anterior.data, true) + ' às ' + anterior.hora + ' para ' + lemDataBR_(s.data, true) + ' às ' + s.hora + ' (' + ageModNome_(s.modalidade) + ').' + (s.confirmada ? confirmar : onde)
     : 'Sua sessão está marcada para ' + quando + '.' + confirmar));
   // 14.43 (textos aprovados pelo usuário em 05/12/2026): sessão em andamento — a mensagem leva direto à sala ou ao endereço
-  if (tipo !== 'cancelamento' && s.estado !== 'cancelada' && ageFase_(s) === 'durante') {
-    corpo = (s.modalidade === 'online' && s.meet_link && s.link_confirmar) ? 'Nossa sessão de hoje, às ' + s.hora + ', já está aberta. Para entrar na sala, toque aqui: ' + s.link_confirmar
-      : 'Nossa sessão de hoje é às ' + s.hora + '.' + ((s.modalidade !== 'online' && s.endereco && s.link_confirmar) ? ' Para ver o endereço, toque aqui: ' + s.link_confirmar : '');
+  if ((tipo === 'confirmacao' || tipo === 'lembrete') && s.estado !== 'cancelada' && ageFase_(s) === 'durante') {
+    var diaA = s.data === lemHojeIso_() ? 'hoje' : lemDataBR_(s.data, true); // sessão que atravessa a meia-noite leva a data
+    corpo = (s.modalidade === 'online' && s.meet_link && s.link_confirmar) ? 'Nossa sessão de ' + diaA + ', às ' + s.hora + ', já está aberta. Para entrar na sala, toque aqui: ' + s.link_confirmar
+      : 'Nossa sessão de ' + diaA + ' é às ' + s.hora + '.' + ((s.modalidade !== 'online' && s.endereco && s.link_confirmar) ? ' Para ver o endereço, toque aqui: ' + s.link_confirmar : '');
   }
   var msg = 'Olá' + (pac ? ', ' + pac : '') + '! ' + (quem ? 'Aqui é ' + artigo + ' ' + quem + '. ' : '') + corpo;
   return 'https://wa.me/55' + String(s.telefone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(msg);
@@ -26923,6 +26924,13 @@ function ageAbrirAviso_(aviso) {
 function ageRenderAvisar_(titulo, corpo, acoes) {
   var a = AGE.p.aviso, s = a.sessao;
   titulo.textContent = 'Avisar o paciente';
+  // 14.43: sessão que já terminou (lançada depois, ou cartão que ficou aberto) — o cartão só diz o que foi gravado
+  if (a.tipo !== 'cancelamento' && ageFase_(s) === 'depois') {
+    corpo.innerHTML = '<p class="age-texto" id="ageAvisoMsg">' + esc(a.msg) + '</p>' +
+      '<p class="age-texto"><strong>' + esc(s.nome) + '</strong> · ' + esc(ageQuandoCurto_(s.data, s.hora)) + '</p>';
+    acoes.innerHTML = ageBtn_('Fechar', 'ageFechar()', true, 'ageBtnOk');
+    return;
+  }
   corpo.innerHTML = '<p class="age-texto" id="ageAvisoMsg">' + esc(a.msg) + '</p>' +
     '<p class="age-texto"><strong>' + esc(s.nome) + '</strong> · ' + esc(ageQuandoCurto_(s.data, s.hora)) + '</p>' +
     '<p class="age-aviso-estado" id="ageAvisoEstado" role="status">' + esc(ageMsgLigada_(a.emailTipo || a.tipo) ? ageAvisoEstadoTexto_(a.estado, a.hora) : VMC_MSG_EMAIL_DESLIGADO) + '</p>' +

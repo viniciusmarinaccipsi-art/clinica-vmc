@@ -96,7 +96,6 @@ tenta('L', () => {
   ok('L10 sessão que já começou (14.43): o link não confirma e só mostra onde é (código andamento)', pub({ t: tPassa }).codigo === 'andamento');
   irPara(2026, 11, 26, 10, 0);
   ok('L10b sessão que já terminou: link vencido', pub({ t: tPassa }).codigo === 'vencido');
-  irPara(2026, 11, 26, 9, 0);
   irPara(2026, 11, 26, 8, 59);
   ok('L11 um minuto antes do início ainda confirma', pub({ t: tPassa }).ok === true);
   irPara(2026, 11, 25, 14, 0);
