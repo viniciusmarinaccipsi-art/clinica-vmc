@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.42';
+var VERSAO_PACOTE = '14.43';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -7374,6 +7374,16 @@ function _ageMinutosAte_(dataIso, hora, agora) {
   if (d === null || h === null || m === null || a === null) return null;
   return (d - h) * 1440 + m - a;
 }
+/**
+ * 14.43: em que ponto a sessao esta em relacao a `agora` — 'antes' (nao comecou), 'durante' (comecou e nao terminou,
+ * pela duracao) ou 'depois'. '' quando a data ou a hora nao se leem. Pura: o "agora" vem por parametro.
+ */
+function _ageFase_(dataIso, hora, dur, agora) {
+  var m = _ageMinutosAte_(dataIso, hora, agora), d = parseInt(dur, 10);
+  if (m === null) return '';
+  if (m > 0) return 'antes';
+  return m > -(d > 0 ? d : 0) ? 'durante' : 'depois';
+}
 
 /**
  * 14.26.1 (decisao do usuario, 26/11/2026): o paciente so confirma a presenca perto da sessao — a partir de
@@ -7585,6 +7595,7 @@ function _ageLerTokenLink_(token, acao) {
   return { profId: campos[1], sessaoId: campos[2] };
 }
 var MSG_LINK_VENCIDO = 'Este link não vale mais. Entre no COGNIATIVO para ver suas sessões.';
+var MSG_LINK_ANDAMENTO = 'Sua sessão já começou.'; // 14.43
 /**
  * 14.34: o alvo de um link de cancelar ou reagendar — a sessao do token, se ainda esta agendada e nao comecou, e o paciente dela.
  * Devolve { ok, alvo (o mesmo de _agePaciente_), ctx, x, agora } ou a resposta "vencido". Nenhum dado sai daqui para a resposta.
@@ -7679,8 +7690,16 @@ function confirmarSessaoPorLink(token) {
   var aba = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
   var agora = _lemAgora_();
   var x = _lembretesLer_(aba).filter(function (y) { return y.id === t.sessaoId; })[0];
-  if (!x || (x.estado !== 'agendada' && x.estado !== '') || _ageMinutosAte_(x.data, x.hora_inicio, agora) <= 0) return vencido;
+  if (!x || (x.estado !== 'agendada' && x.estado !== '')) return vencido;
   var ja = !!x.confirmada_em, cfgL = _ageConfig_(controle);
+  // 14.43: com a sessao em andamento o link nao vence — mostra dia, hora e onde e (sala ou endereco) e NAO grava nada
+  var faseL = _ageFase_(x.data, x.hora_inicio, _ageDur_(x.duracao_min, cfgL.duracao_slot_min), agora);
+  if (faseL === 'durante') {
+    var onL = x.modalidade === 'online', endL = onL ? '' : _ageEndereco_(cfgL, x.data, x.local);
+    return { ok: false, codigo: 'andamento', erro: MSG_LINK_ANDAMENTO, data: x.data, hora: _lemHora_(x.hora_inicio), hoje: agora.data,
+      modalidade: onL ? 'online' : 'presencial', estado: 'agendada', endereco: endL, mapa: _ageMapa_(endL), meet_link: onL ? String(x.meet_link || '') : '' };
+  }
+  if (faseL !== 'antes') return vencido;
   _AGE_ATOR_ = 'paciente'; // 14.27
   var cedo = !ja && !_ageConfirmaAberta_(x.data, x.hora_inicio, agora, cfgL); // 14.26.1
   if (!ja && !cedo) _ageGravar_(aba, COLUNAS_SESSOES, x.__linha, { confirmada_em: agora.carimbo, atualizado_em: agora.carimbo, gcal_sinc: 'pendente' }); // 14.11: a confirmacao vai ao evento do Google na rodada seguinte
@@ -8881,7 +8900,7 @@ function profSalvarSessao(s, dados, periodo) {
       }
     }
     var resp = { ok: true, editada: true, remarcada: mudouQuando, nao_alteradas: naoAlteradas, movidas: plano.movidas.length };
-    if (mudouQuando && (existente.data !== v.data || _lemHora_(existente.hora_inicio) !== v.hora)) {
+    if (mudouQuando && (existente.data !== v.data || _lemHora_(existente.hora_inicio) !== v.hora) && _ageFase_(v.data, v.hora, v.dur, agora) !== 'depois') { // 14.43
       resp.aviso = AGE_EMAIL_AUTOMATICO ? _ageAvisarPaciente_(ctx, alvo.profissionalId, pac, 'remarcacao', { id: id, data: v.data, hora_inicio: v.hora, modalidade: v.modalidade, avisos: v.avisos, duracao_min: String(v.dur) }, 'cancelamento', { anterior: { data: existente.data, hora_inicio: existente.hora_inicio } }) : 'clique'; // 14.13
     }
     return _ageResposta_(alvo, resp, periodo, agora);
@@ -8928,7 +8947,9 @@ function profSalvarSessao(s, dados, periodo) {
   base.id = id; base.data = v.data;
   _ageNovaSessao_(ctx, agora, base);
   var respN = { ok: true, criadas: 1 };
-  if (_ageMinutosAte_(v.data, v.hora, agora) >= 0) respN.aviso = !AGE_EMAIL_AUTOMATICO ? 'clique' : _ageAvisarPaciente_(ctx, alvo.profissionalId, pac, 'confirmacao', { id: id, data: v.data, hora_inicio: v.hora, modalidade: v.modalidade, avisos: v.avisos, duracao_min: String(v.dur) }, 'confirmacao'); // 14.13
+  var faseN = _ageFase_(v.data, v.hora, v.dur, agora); // 14.43: agendada em cima da hora (ja comecou e nao terminou) tambem oferece o envio
+  if (faseN === 'antes' || faseN === 'durante') respN.aviso = !AGE_EMAIL_AUTOMATICO ? 'clique' : _ageAvisarPaciente_(ctx, alvo.profissionalId, pac, 'confirmacao', { id: id, data: v.data, hora_inicio: v.hora, modalidade: v.modalidade, avisos: v.avisos, duracao_min: String(v.dur) }, 'confirmacao'); // 14.13
+  if (faseN === 'durante') respN.em_andamento = true;
   return _ageResposta_(alvo, respN, periodo, agora);
 }
 
@@ -9395,6 +9416,13 @@ function profAvisarSessao(s, id, dados) {
     var irmas = ctx.sessoes.filter(function (y) { return y.serie_id === x.serie_id && _ageAtiva_(y) && y.data >= x.data; })
       .sort(function (a, b) { return a.data < b.data ? -1 : (a.data > b.data ? 1 : 0); });
     if (irmas.length > 1) { tipo = 'serie'; extra.n = irmas.length; extra.sessoes = irmas; }
+  }
+  // 14.43: sessao que ja terminou nao recebe e-mail de agendamento, lembrete ou reagendamento; na que esta em andamento
+  // o lembrete ("sua sessao esta chegando") nao cabe — vai o e-mail do agendamento, com dia, hora e onde e
+  if (tipo !== 'cancelamento' && tipo !== 'serie') {
+    var faseX = _ageFase_(x.data, x.hora_inicio, _ageDur_(x.duracao_min, ctx.cfg.duracao_slot_min), agora);
+    if (faseX === 'depois') return { ok: true, enviado: false, motivo: 'terminou', hora: agora.hora, tipo: tipo };
+    if (faseX === 'durante' && tipo === 'lembrete') tipo = 'confirmacao';
   }
   if (tipo === 'remarcacao') {
     var ant = d.anterior && typeof d.anterior === 'object' ? d.anterior : {};
