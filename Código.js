@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.36.1';
+var VERSAO_PACOTE = '14.41';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -2032,7 +2032,11 @@ function _gravarSenhaDaConta_(tipo, sigla, profissionalId, senha) {
 // ---------- cracha ----------
 
 function _segredoSessao_() {
-  return PropertiesService.getScriptProperties().getProperty('SEGREDO_SESSAO');
+  // 14.41: uma leitura por pedido (a leitura da Agenda assinava um link por sessao e relia a propriedade a cada um). So o valor existente e guardado.
+  if (_MEMO_.segredo) return _MEMO_.segredo;
+  var seg = PropertiesService.getScriptProperties().getProperty('SEGREDO_SESSAO');
+  if (seg) _MEMO_.segredo = seg;
+  return seg;
 }
 
 function _respostaSessaoExpirada_() {
@@ -10288,10 +10292,17 @@ function autorizarGoogleCalendar() {
 
 /** O profissional e o dono do script? (o e-mail do cadastro, sem o "+marcador", e o da conta que roda o servidor) */
 function _calDoDono_(profId) {
+  // 14.41: a resposta vale para o pedido inteiro (era refeita seis ou sete vezes por leitura da Agenda, cada uma lendo o cadastro).
+  // A memoria e do pedido: no seguinte tudo e lido de novo. Falha nao e guardada.
+  var chave = String(profId === undefined || profId === null ? '' : profId);
+  if (_MEMO_.dono === undefined) _MEMO_.dono = {};
+  if (_MEMO_.dono[chave] !== undefined) return _MEMO_.dono[chave];
   try {
     var prof = buscarProfissional(profId) || {};
     var dono = normalizarEmail(Session.getEffectiveUser().getEmail());
-    return !!dono && normalizarEmail(prof.email).replace(/\+[^@]*@/, '@') === dono;
+    var resp = !!dono && normalizarEmail(prof.email).replace(/\+[^@]*@/, '@') === dono;
+    _MEMO_.dono[chave] = resp;
+    return resp;
   } catch (e) {
     return false;
   }
@@ -10578,10 +10589,13 @@ var MSG_GCAL_INDISPONIVEL = 'A conexão com o Google ainda não está disponíve
 var MSG_GCAL_CONECTE = 'Conecte a sua agenda primeiro.';
 
 function _gcalCliente_() {
+  // 14.41: as duas propriedades sao lidas uma vez por pedido. A memoria nunca sai do servidor (nada dela vai a resposta, planilha ou log).
+  if (_MEMO_.gcalCliente !== undefined) return _MEMO_.gcalCliente;
   try {
     var p = PropertiesService.getScriptProperties();
     var id = String(p.getProperty(GCAL_PROP_ID) || '').trim(), seg = String(p.getProperty(GCAL_PROP_SEGREDO) || '').trim();
-    return (id && seg) ? { id: id, segredo: seg } : null;
+    _MEMO_.gcalCliente = (id && seg) ? { id: id, segredo: seg } : null;
+    return _MEMO_.gcalCliente;
   } catch (e) {
     return null;
   }
