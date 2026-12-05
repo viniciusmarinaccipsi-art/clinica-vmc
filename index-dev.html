@@ -25017,7 +25017,7 @@ async function ageMsgAbrir_(modo) {
 /* 14.36.1: o texto que vai ao WhatsApp — saudação, o texto com os marcadores preenchidos e, no lembrete de agendar, o endereço do sistema. */
 function ageMsgWhatsTexto_(modo, s) {
   var primeiro = String(s.nome || '').split(' ')[0] || '', prof = String((PROF_SESSAO && PROF_SESSAO.nome_completo) || '');
-  var bruto = modo === 'agendar' ? String((msgItem_('agendar') || {}).texto || '').replace(/pelo bot[ãa]o abaixo/gi, 'pelo endereço abaixo') : document.getElementById('ageMsgTexto').value; // 14.42: no WhatsApp não há botão
+  var bruto = modo === 'agendar' ? String((msgItem_('agendar') || {}).texto || '').replace(/bot[ãa]o/gi, 'link') : document.getElementById('ageMsgTexto').value; // 14.42 (palavra do usuário): no WhatsApp não há botão; a mesma frase, com "link"
   var texto = String(bruto || '').replace(/\{(\w+)\}/g, function (tudo, k) { return k === 'paciente' ? primeiro : (k === 'profissional' ? prof : ''); }).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (!texto) return '';
   return 'Olá' + (primeiro ? ', ' + primeiro : '') + '.\n\n' + texto + (modo === 'agendar' ? '\n\nPara agendar: ' + VMC_SITE_URL + '?ir=sessoes' : '');
