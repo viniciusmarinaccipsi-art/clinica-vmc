@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.43';
+var VERSAO_PACOTE = '14.45';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -733,6 +733,7 @@ function _memoEsquecerPacientes_() {
 /** 14.12: as linhas de uma aba da Agenda mudaram por fora de _ageGravar_ (linha apagada): a proxima leitura vai a planilha. */
 function _ageEsquecer_(aba) {
   if (_MEMO_.age && aba) _MEMO_.age.linhas.delete(aba);
+  _loteLimpar_(); // 14.45
 }
 
 /**
@@ -746,6 +747,48 @@ function _ageLer_(aba) {
   if (!guardado) { guardado = _lembretesLer_(aba); _MEMO_.age.linhas.set(aba, guardado); }
   return guardado.map(function (o) { var c = {}; for (var k in o) c[k] = o[k]; return c; });
 }
+
+// ---------- 14.45: leitura em lote ----------
+// Medido em 06/12/2026 na conta do dono: cada aba lida sozinha custa ~0,3 s (ultima linha + valores) e dez abas custam ~4 s;
+// as mesmas dez num pedido so (Sheets API, batchGet) custam ~0,2 s. _loteCom_ pede de uma vez as abas que `fn` vai ler e as
+// entrega a _lembretesLer_ e a _ageConfigLer_ (_loteTomar_). Regras: (1) so dentro do doPost (memoria da chamada ligada);
+// (2) os valores pedidos so valem enquanto `fn` roda — o que sobrar e jogado fora na saida; (3) toda gravacao da Agenda
+// (_ageGravar_, _ageEsquecer_, _ageConfigGravar_) joga o lote fora; (4) antes do pedido, o que esta por gravar e descarregado
+// (a Sheets API nao ve o que o SpreadsheetApp ainda nao gravou); (5) qualquer falha = leitura de sempre, aba por aba.
+// Os valores sao os mesmos de getDisplayValues (FORMATTED_VALUE); a Sheets API so corta as celulas vazias do fim da linha.
+var LOTE_LIGADO = true;
+function _loteCom_(controle, nomes, fn) {
+  var m = _MEMO_.age;
+  if (!LOTE_LIGADO || !m || !controle) return fn();
+  if (!m.lote) m.lote = new Map();
+  m.loteNivel = (m.loteNivel || 0) + 1;
+  try { _lotePedir_(m, controle, nomes); } catch (e) { m.lote.clear(); }
+  try { return fn(); }
+  finally { m.loteNivel--; if (m.loteNivel <= 0) { m.loteNivel = 0; m.lote.clear(); } }
+}
+function _lotePedir_(m, controle, nomes) {
+  var abas = [], faixas = [];
+  nomes.forEach(function (n) {
+    var aba = _ageAba_(controle, n, null, false);
+    if (!aba || m.lote.has(aba) || m.linhas.has(aba)) return; // nao existe, ja pedida ou ja lida nesta chamada
+    abas.push(aba); faixas.push("'" + String(n).replace(/'/g, "''") + "'");
+  });
+  if (abas.length < 2) return;
+  SpreadsheetApp.flush();
+  var resp = Sheets.Spreadsheets.Values.batchGet(controle.getId(), { ranges: faixas, valueRenderOption: 'FORMATTED_VALUE' });
+  var vr = (resp && resp.valueRanges) || [];
+  if (vr.length !== abas.length) return;
+  abas.forEach(function (aba, i) { m.lote.set(aba, vr[i].values || []); });
+}
+/** Os valores da aba que vieram no lote (uma vez so); null = ler a aba como sempre. */
+function _loteTomar_(aba) {
+  var m = _MEMO_.age;
+  if (!m || !m.lote || !aba || !m.lote.has(aba)) return null;
+  var v = m.lote.get(aba);
+  m.lote.delete(aba);
+  return v;
+}
+function _loteLimpar_() { if (_MEMO_.age && _MEMO_.age.lote) _MEMO_.age.lote.clear(); }
 
 // 18.11: leituras em que a linha do paciente e a do profissional sao lidas uma vez por chamada
 var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditandoAuto',
@@ -6713,8 +6756,10 @@ function _lembretesAba_(controle, criar) {
 
 /** Itens da aba como objetos de texto (o que a celula mostra), com `__linha`. */
 function _lembretesLer_(aba) {
-  if (!aba || aba.getLastRow() < 2) return [];
-  var dados = aba.getDataRange().getDisplayValues();
+  if (!aba) return [];
+  var dados = _loteTomar_(aba); // 14.45
+  if (!dados) { if (aba.getLastRow() < 2) return []; dados = aba.getDataRange().getDisplayValues(); }
+  if (dados.length < 2) return [];
   var cab = dados[0], itens = [];
   for (var i = 1; i < dados.length; i++) {
     var o = { __linha: i + 1 };
@@ -7485,6 +7530,7 @@ function _ageGravar_(aba, colunas, linha, campos) {
   if (colunas === COLUNAS_SESSOES && campos.gcal_sinc === undefined && (!linha || campos.data !== undefined || campos.hora_inicio !== undefined ||
       campos.duracao_min !== undefined || campos.modalidade !== undefined || campos.estado === 'cancelada')) campos.gcal_sinc = 'pendente'; // 14.5
   var header = _garantirColunas_(aba, colunas);
+  _loteLimpar_(); // 14.45: depois de gravar, nada do que veio no lote vale
   var guardado = _MEMO_.age ? _MEMO_.age.linhas.get(aba) : null; // 14.12: a memoria da chamada acompanha a gravacao
   var texto = function (v) { return String(v === undefined || v === null ? '' : v).trim(); };
   if (!linha) {
@@ -7524,9 +7570,9 @@ function _ageConfig_(controle) {
 function _ageConfigLer_(controle) {
   var cfg = { duracao_slot_min: GRADE_CONFIG_PADRAO.duracao_slot_min, antecedencia_min_horas: GRADE_CONFIG_PADRAO.antecedencia_min_horas, avisos_sessao: 'Nao',
     cobrar_falta: 'Sim', cobrar_cancel_fora: 'Sim', cobrar_cancel_dentro: 'Nao' }; // 14.20: a politica de cobranca nasce com a tabela de sempre
-  var aba = controle ? controle.getSheetByName(GRADE_ABA_CONFIG) : null;
+  var aba = controle ? _ageAba_(controle, GRADE_ABA_CONFIG, null, false) : null;
   if (!aba) return cfg;
-  var v = aba.getDataRange().getDisplayValues();
+  var v = _loteTomar_(aba) || aba.getDataRange().getDisplayValues(); // 14.45
   for (var i = 1; i < v.length; i++) {
     var chave = String(v[i][0] || '').trim(), valor = String(v[i][1] || '').trim();
     if (chave === 'duracao_slot_min' && parseInt(valor, 10) > 0) cfg.duracao_slot_min = parseInt(valor, 10);
@@ -7774,6 +7820,7 @@ function _ageEventos_(ctx, pacs, agora) {
 /** Grava uma chave da Config_Agenda (cria a aba se preciso). */
 function _ageConfigGravar_(controle, chave, valor) {
   if (_MEMO_.age) _MEMO_.age.cfg = new Map(); // 14.12
+  _loteLimpar_(); // 14.45
   var aba = _gradeObterOuCriarAba_(controle, GRADE_ABA_CONFIG, ['chave', 'valor']);
   var v = aba.getDataRange().getDisplayValues();
   for (var i = 1; i < v.length; i++) {
@@ -7833,17 +7880,21 @@ function _ageNaGrade_(janelas, dataIso, ini, dur) {
  * Tudo o que uma acao da agenda precisa, lido uma vez: sessoes (todas), ativas (nao canceladas),
  * bloqueios, series, pedidos e a config. Com `criar`, as abas nascem.
  */
+/** 14.45: as abas que o contexto da Agenda le (funcao, e nao lista fixa: algumas constantes sao declaradas mais abaixo no arquivo). */
+function _loteAgenda_() { return [GRADE_ABA_CONFIG, ABA_LOCAIS, ABA_SESSOES, ABA_SERIES, ABA_BLOQUEIOS, ABA_PEDIDOS_AGENDA]; }
 function _ageCtx_(controle, criar) {
-  var c = { controle: controle, cfg: _ageConfig_(controle) };
-  c.abaS = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, criar);
-  c.abaR = _ageAba_(controle, ABA_SERIES, COLUNAS_SERIES, criar);
-  c.abaB = _ageAba_(controle, ABA_BLOQUEIOS, COLUNAS_BLOQUEIOS, criar);
-  c.abaP = _ageAba_(controle, ABA_PEDIDOS_AGENDA, COLUNAS_PEDIDOS_AGENDA, criar);
-  c.sessoes = _ageLer_(c.abaS); // 14.12: cada aba da Agenda e lida uma vez por chamada
-  c.series = _ageLer_(c.abaR);
-  c.bloqueios = _ageLer_(c.abaB);
-  c.pedidos = _agePedidosVencer_(_ageLer_(c.abaP), _lemAgora_()); // 14.28
-  return c;
+  return _loteCom_(controle, _loteAgenda_(), function () {
+    var c = { controle: controle, cfg: _ageConfig_(controle) };
+    c.abaS = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, criar);
+    c.abaR = _ageAba_(controle, ABA_SERIES, COLUNAS_SERIES, criar);
+    c.abaB = _ageAba_(controle, ABA_BLOQUEIOS, COLUNAS_BLOQUEIOS, criar);
+    c.abaP = _ageAba_(controle, ABA_PEDIDOS_AGENDA, COLUNAS_PEDIDOS_AGENDA, criar);
+    c.sessoes = _ageLer_(c.abaS); // 14.12: cada aba da Agenda e lida uma vez por chamada
+    c.series = _ageLer_(c.abaR);
+    c.bloqueios = _ageLer_(c.abaB);
+    c.pedidos = _agePedidosVencer_(_ageLer_(c.abaP), _lemAgora_()); // 14.28
+    return c;
+  });
 }
 
 /**
@@ -8806,11 +8857,13 @@ function profLerAgenda(s, de, ate, siglaPaciente) {
   var alvo = _ageProf_(s);
   if (!alvo.ok) return alvo;
   if (siglaPaciente) return _ageHistorico_(alvo.controle, siglaPaciente); // 19.8: "Historico de sessoes" do paciente aberto
-  var ctx = _ageCtx_(alvo.controle, false);
-  ctx.profId = alvo.profissionalId;
-  var r = _ageLeitura_(ctx, de, ate, _agePacientes_(alvo.controle), _lemAgora_());
-  r.ok = true;
-  return r;
+  return _loteCom_(alvo.controle, _loteAgenda_().concat([ABA_LEMBRETES_AGENDA, ABA_MENSAGENS, ABA_ENVIOS_EMAIL]), function () { // 14.45
+    var ctx = _ageCtx_(alvo.controle, false);
+    ctx.profId = alvo.profissionalId;
+    var r = _ageLeitura_(ctx, de, ate, _agePacientes_(alvo.controle), _lemAgora_());
+    r.ok = true;
+    return r;
+  });
 }
 
 /**
@@ -10162,7 +10215,7 @@ function _locaisDeduzidos_(cfg) {
   return ls;
 }
 function _locaisLer_(controle, cfg) {
-  var aba = controle ? controle.getSheetByName(ABA_LOCAIS) : null;
+  var aba = controle ? _ageAba_(controle, ABA_LOCAIS, null, false) : null; // 14.45: a mesma aba que o lote pediu
   var linhas = aba ? _lembretesLer_(aba) : [];
   if (!linhas.length) return _locaisDeduzidos_(cfg);
   return linhas.map(function (l) {
@@ -11208,7 +11261,10 @@ function _finConfigDe_(linhas) {
     texto_cobranca: c.texto_cobranca, categorias: lista(c.categorias), fiscal: c.fiscal === 'Sim', fiscal_disponivel: true, cpf_emissor: c.cpf_emissor, cod_rendimento: c.cod_rendimento, cod_ocupacao: c.cod_ocupacao };
 }
 /** Tudo o que as regras precisam, lido uma vez: sessoes da Agenda, pacientes, abas do financeiro e a configuracao. Leitura nunca cria aba. */
-function _finCtx_(controle) {
+/** 14.45: as abas que o contexto do financeiro le, num pedido so. */
+function _loteFin_() { return [GRADE_ABA_CONFIG, ABA_LOCAIS, ABA_SESSOES, ABA_FIN_CADASTRO, ABA_FIN_PESSOAS, ABA_FIN_PAGAMENTOS, ABA_FIN_ALOCACOES, ABA_FIN_COBRANCAS, ABA_FIN_FIXAS, ABA_FIN_DESPESAS, ABA_FIN_RECIBOS, ABA_FIN_CONFIG]; }
+function _finCtx_(controle) { return _loteCom_(controle, _loteFin_(), function () { return _finCtxLer_(controle); }); }
+function _finCtxLer_(controle) {
   var ler = function (nome) { return _lembretesLer_(_finAba_(controle, nome, false)); };
   var c = { controle: controle, cfgAgenda: _ageConfig_(controle), pacs: _agePacientes_(controle), cadastros: {} };
   c.abaS = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
@@ -11503,6 +11559,9 @@ function profLerFinanceiro(s, p) {
   var alvo = _ageProf_(s);
   if (!alvo.ok) return alvo;
   p = p && typeof p === 'object' ? p : {};
+  return _loteCom_(alvo.controle, _loteFin_().concat([ABA_PEDIDOS_AGENDA, ABA_LEMBRETES_AGENDA, ABA_ENVIOS_EMAIL, ABA_MENSAGENS]), function () { return _finLerDe_(alvo, p); }); // 14.45
+}
+function _finLerDe_(alvo, p) {
   var c = _finCtx_(alvo.controle), agora = _lemAgora_();
   if (p.so === 'inicio') {
     var rIni = { ok: true, inicio: _finInicio_(c, agora) };
