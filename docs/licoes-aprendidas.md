@@ -1,6 +1,6 @@
 # Lições Aprendidas — Referência
 
-179 lições acumuladas no desenvolvimento (numeração original preservada —
+357 lições acumuladas no desenvolvimento (numeração original preservada —
 as conversas citam "lição #N"). Consultar antes de decisões não-triviais.
 Lições novas nascem na seção 8 do status_projeto_vmc.md e entram aqui na
 regeneração seguinte da skill clinica-vmc.
@@ -503,3 +503,363 @@ Numeração: 131–151 seguem os números que o status já indicava; 152–179 s
 **178. Quando ele pergunta "a que se refere?", o texto está ruim** — "Há também 2 de dias anteriores." virou uma frase que diz o que são. (20.2.1)
 
 **179. Não discutir a palavra que ele escolheu.** "Próximas sessões" foi contestada pelo Code e ele já tinha pensado nisso (quem paga por mês usa o crédito no mês seguinte). (20.2.1)
+
+## Plano de correções de 24/11/2026, Agenda do 14.11 ao 14.45 e Fecho (lições 180–357, de 24/11 a 06/12/2026)
+
+Numeração: 180–192 seguem os números que o status já indicava; 193–357 são as lições que o status trazia sem número ("(a)", "(b)"…), numeradas na regeneração de 06/12/2026 pela ordem de publicação dos pacotes (14.13 ao 14.45; o 14.31 não deixou lição). Ao fim de cada uma, entre parênteses, o pacote ou a rodada de origem. A seção 8 do status não trazia lições da Frente B (19.4 a 19.8 e 14.37 a 14.40).
+
+**180. Devolutiva fechada trava a conversa com o usuário.** Terminar em pergunta de sim ou não, em botões ou em pedido de aprovação foi recusado três vezes seguidas ("para de enviar devolutivas fechadas"); o que ele quer é a explicação em texto do que muda sobre o que já existe, deixada em aberto. (fechamento de 24/11/2026)
+
+**181. Antes de apontar um problema, conferir se ele existe.** O "Sim / Não / Talvez" que o Gmail desenha num convite foi tratado como um segundo caminho de confirmação e gerou duas propostas erradas (ler respostas no Gmail; ler respostas no evento do Google). A regra já estava no sistema: o COGNIATIVO é a fonte, as agendas de fora só recebem, uma confirmação serve para tudo, nada preso a um provedor. (fechamento de 24/11/2026)
+
+**182. Roteiro de prova no servidor real espera pela tela, não por tempo fixo.** A prova do 19.2.4 no publicado acusou cinco falhas que eram do roteiro: a espera curta servia ao servidor simulado e não ao real; trocada por espera pela seção ativa, passou inteira. (fechamento de 24/11/2026)
+
+**183. Convite de agenda se prova com endereço exato e texto de verdade.** Com "+alias" e corpo de uma linha o Gmail mandou para o Spam e criou cópia solta; com o endereço exato e o texto de um e-mail de sessão, caixa de entrada, e remarcação e cancelamento acompanharam. (fechamento de 24/11/2026)
+
+**184. Resumo de decisão do usuário não substitui a decisão.** O prompt da conversa nova resumia o plano dele e errou três vezes: "trocar 48 por 36 horas" (o certo é o de 24 passar a 36), "três botões no e-mail de sessão" (o e-mail do agendamento só tem reagendar e cancelar; os de 48 e 36 horas têm os três) e o ponto 29 no pacote errado. Ele achou os três lendo. O conserto: o documento dele é a autoridade; o do Code copia a tabela em vez de parafrasear e traz uma conferência ponto a ponto. Pergunta que já está decidida no documento dele não se faz de novo. (revisão de 24/11/2026)
+
+**185. Evento apagado no Google Calendar não some: fica `cancelled`.** O `get` do evento responde 200 com `status: cancelled`, e a lista sem `showDeleted` é o instrumento certo para saber o que existe; o `patch` com `status: 'confirmed'` tira o próprio evento da lixeira, com a mesma sala do Meet (medido com o Google de verdade). Logo depois de apagar uma agenda inteira, a lista de eventos dela ainda respondeu 200, vazia. (14.11)
+
+**186. Prova como dono do script sem o editor:** o `clasp run` não tem o escopo do Calendar (403), mas um gatilho de uma vez (`ScriptApp.newTrigger(...).timeBased().after(1000)`), armado pelo `clasp run`, roda a função de prova com a autorização inteira do script; o resultado volta por uma propriedade do script, lida por outro `clasp run`, e a função apaga o próprio gatilho. Para o espelho usar a conta do script, o profissional descartável nasce com o e-mail do dono mais "+marcador", e a agenda de teste tem nome próprio (`gcal_nome`), gravado antes de qualquer espelho. (14.11)
+
+**187. Regra nova no gatilho exige rever o Google de mentira das suítes antigas:** a lista de eventos, que as suítes 14.5, 14.8 e 14.10 não respondiam, virava "agenda apagada" e mandava tudo para a fila a cada rodada; prova antiga que contava chamadas passou a contar só as escritas. (14.11)
+
+**188. Lentidão se mede antes de se culpar alguém.** O plano suspeitava do e-mail e do Google Calendar dentro do "Salvar"; a medição por passo mostrou que eles pesavam 1 segundo dos 12 e que 7 eram releitura das mesmas abas, do cadastro do profissional e dos cabeçalhos. (14.12 e medição da etapa 1)
+
+**189. Medição de ponta a ponta sem crachá fora do servidor:** uma função do HEAD chama o próprio Web App publicado por `UrlFetchApp` (o crachá nasce e morre no servidor); o Web App roda como o dono, com o Calendar de verdade; os resultados se guardam a cada ação, porque `clasp run` e gatilho param em 6 minutos sem devolver nada. (14.12 e medição da etapa 1)
+
+**190. Número isolado do Google não é defeito.** A planilha do perfil de teste levou de 6 segundos a 5 minutos para abrir durante 40 minutos e depois voltou a 0,2 s, sem nada mudar nela; propor "trocar por uma cópia" sem achar a causa custou uma bronca justa do usuário — primeiro examinar (tamanho, abas, fórmulas, versões, repetição), depois falar. (14.12 e medição da etapa 1)
+
+**191. Escolha técnica não se leva ao usuário** (na hora ou na fila para o Google Calendar): a sala on-line nasce com o evento, então a resposta já estava dada. (14.12 e medição da etapa 1)
+
+**192. Índice do git velho na pasta principal** (`repo-github` mostrava `MM` em arquivos que ninguém mexeu, com o índice igual a um commit antigo, provavelmente devolvido pela sincronização do Drive): os arquivos estavam certos; `git reset` (misto, sem `--hard`) refez o índice sem tocar em arquivo. Antes de todo merge na `main`, `git status` na pasta principal. (14.12 e medição da etapa 1)
+
+**193. Tirar um comportamento automático quebra as suítes que o usavam como caminho para conferir outra coisa** (cinco suítes conferiam o texto dos e-mails criando sessão): uma chave de teste (`AGE_EMAIL_AUTOMATICO`, sempre `false` em produção, conferida pela suíte nova) manteve as provas antigas sem reescrevê-las; ela sai quando a etapa 4 reescrever os e-mails. (14.13)
+
+**194. Releitura automática usa a leitura silenciosa e descarta o resultado se a tela mudou no meio** (janela aberta, gravação em andamento) — o `chamarServidor` sempre cobre a tela. (14.13)
+
+**195. Caixa de tela que perdeu o efeito se registra na hora** (as caixas "confirmação" e "mudança ou cancelamento" de "Quais avisos enviamos?" não fazem mais nada desde o 14.13): fica dito ao usuário e no status, com o pacote que resolve. (14.13)
+
+**196. Etapa grande de tela se parte em pacotes pequenos, cada um com o seu roteiro** (a etapa 2 tem onze mudanças; virou quatro pacotes), e a divisão é dita ao usuário na hora. (14.14)
+
+**197. Promessa feita ao usuário vale mais que a pressa**: a captura do tema escuro tinha sido prometida antes de publicar; o pacote ficou pronto, com os portões verdes, esperando a palavra dele — e a publicação saiu logo depois do "Aprovado". (14.14)
+
+**198. Captura enviada na conversa pode não aparecer para ele**: dizer também a pasta e o nome do arquivo. (14.14)
+
+**199. Com outra frente publicando, o único conflito de um pacote só de tela foi a linha 2**: fica a linha da `main` com o marcador do pacote acrescentado no fim. (14.14)
+
+**200. Antes de escrever a frase da tela, conferir se a ação faz o que a frase diz**: a proposta era avisar que as sessões recorrentes alteradas "voltam a ficar a confirmar"; o conserto certo foi não refazer a sessão que continua na regra, e a frase mudou junto — a diferença foi dita ao usuário com as capturas. (14.15)
+
+**201. "Nada grava antes do Salvar" pede que o campo entre na foto do painel** (`ageFoto_`), senão o Fechar descarta sem perguntar. (14.15)
+
+**202. Decisão dele sobre a tela vale sobre o padrão de outra frente**: a Frente B mostra o e-mail para distinguir pacientes de mesmo nome; na busca da Agenda ele quis só o nome. (14.15)
+
+**203. Troca de texto por script em arquivo com fim de linha do Windows**: a âncora de mais de uma linha tem de ser convertida para o fim de linha do arquivo, e o script tem de parar na primeira falha — a primeira tentativa falhou e o roteiro, rodado em seguida, passou sobre o arquivo antigo. (14.15)
+
+**204. Lista que o profissional administra não pode depender do período mostrado na tela**: a grade só recebe os bloqueios das semanas em volta; a tela "Bloquear datas" precisou de uma lista própria (`bloqueios_futuros`), senão as férias de julho sumiam. (14.16)
+
+**205. Só dizer que outra conversa foi avisada depois que ela responder**: o recado da redivisão foi para uma bifurcação de conferência, e eu disse ao usuário que a Frente B já estava trabalhando; a Frente B não aparece na lista de sessões — o recado a ela vai pelas notas e por um texto que o usuário cola. (14.16)
+
+**206. Roteiro novo se monta sobre o preparo do roteiro anterior** (servidor real em Node, Google de mentira, login): só os passos mudam. (14.16)
+
+**207. Quando a outra frente está publicando algo em que o pacote encosta, ele nasce em cima do branch dela** (o 14.17 nasceu do `pacote-19-7`, que mudou como os blocos do Início chegam); na hora de publicar, a `main` só tinha a mais o commit do status dela, e o merge não teve conflito. (14.17)
+
+**208. Botão dentro de cartão que já é botão**: a câmera do cartão é um trecho do próprio cartão, e o clique decide pelo alvo (`closest('.cal-ev-cam')`) — nada de botão dentro de botão. (14.17)
+
+**209. Trocar o nome de um botão exige procurar o nome antigo nas suítes** (a prova C11 da suíte 14.5 conferia "Entrar na sessão on-line"). (14.17)
+
+**210. Medida de tela tirada logo depois de abrir a janela pode vir zerada**: esperar a janela assentar antes de medir altura de botão. (14.17)
+
+**211. Etapa que muda regra começa por uma página de demonstração que funciona**, com o que já está decidido separado do que o plano muda em relação a hoje — cada mudança com um exemplo de "hoje" e "pelo plano"; ele respondeu ao primeiro ponto em uma frase. (14.18 e plano da etapa 3)
+
+**212. O primeiro pacote de uma etapa de regra é o que não depende de resposta nenhuma** (aqui, os nomes): anda enquanto ele lê o resto. (14.18 e plano da etapa 3)
+
+**213. Troca de nome em lote confere a contagem de cada texto antes de gravar** (o script parou porque "Não compareceu" aparecia seis vezes, e não cinco) e o roteiro prova que não sobrou nome antigo em nenhuma tela. (14.18 e plano da etapa 3)
+
+**214. Fila ocupada pela outra frente se espera** — mesmo com pacote só de tela: o 14.18 esperou o 19.7.1 e juntou a `main` depois, sem conflito. (14.18 e plano da etapa 3)
+
+**215. O que a janela mostra antes de salvar vem do servidor, pela mesma função que grava** (`simular: true` em `profCancelarSessao`): as três linhas e a mensagem não têm segunda cópia da regra na tela. (14.19)
+
+**216. Pergunta de leitura a uma ação de gravação vai por `iniLerQuieto`**, para não cobrir a tela a cada troca de opção, e a resposta atrasada de uma escolha anterior é descartada por um contador. (14.19)
+
+**217. Roteiro que rola a página com `scrollIntoView` dentro de uma janela tira captura apagada**: rolar só o corpo da janela; antes de culpar a tela, repetir a captura sem a rolagem. (14.19)
+
+**218. Mudar o que a leitura devolve (a cancelada passou a aparecer) quebra provas antigas que afirmavam o comportamento velho**: ajustar a prova dizendo no nome o pacote que mudou a regra. (14.19)
+
+**219. Texto de e-mail não muda de carona num pacote de tela**: a frase de cobrança da demonstração ficou de fora e foi dita ao usuário como opção. (14.19)
+
+**220. Com a outra frente publicando no mesmo arquivo, o conflito foi só nos marcadores de versão** (linha 2, `VERSAO_PACOTE`, H3): depois da junção, rodar de novo todas as suítes e o roteiro de tela antes do deploy. (14.19)
+
+**221. Estado novo na grade nasce com a sua marca própria e com a sua entrada na legenda** — o 14.19 pôs três etiquetas de cancelada com o mesmo desenho e uma legenda só, e ele notou no ar. (14.19.1)
+
+**222. Sinal novo não pode imitar um que já existe**: barra lateral é do status (verde na realizada, vermelha na falta); usada na cancelada cobrada, pareceu falta. (14.19.1)
+
+**223. Ícone tem de falar do assunto**: o X não diz "sem cobrança"; a carteira riscada diz, e forma par com a carteira. (14.19.1)
+
+**224. Cor nova se confere contra todas as vizinhas na mesma tela** (o amarelado da cobrada ficou perto do laranja da presencial; saiu o laranja). (14.19.1)
+
+**225. Mudança de tela vai explicada em palavras, além da imagem** (pedido dele): tabela com fundo, contorno, nome e ícone de cada estado, e o que ele pode estranhar. (14.19.1)
+
+**226. As imagens enviadas na conversa podem não aparecer e a busca do Windows não indexa o Meu Drive**: dar sempre o caminho completo da pasta para colar no Explorador. (14.19.1)
+
+**227. Tela de configuração começa pelo sistema que ele usa**: propus a política de cobrança sem ter olhado o Doctoralia; ele cobrou, mostrou as telas e de lá vieram as duas regras de agendamento e as listas de opções. (14.20)
+
+**228. Toda regra é editável por profissional**: valor fixo no código é defeito de produto, e o padrão é sempre o comportamento de antes. (14.20)
+
+**229. Campo que o sistema sabe responder vem preenchido e continua editável** (quem cancelou, antecedência, cobrança): pergunta em branco obriga o profissional a repetir o que o relógio e a política já dizem. (14.20)
+
+**230. Padrão novo mais restrito quebra prova antiga**: o período aberto de uma semana derrubou nove suítes que pediam horários a semanas de distância; o padrão ficou numa variável que as suítes antigas declaram. (14.20)
+
+**231. Palavra já decidida não se reabre por um "vamos seguir"**: "consulta" entrou em botão e janela e ele teve de pedir de novo. (14.20)
+
+**232. Captura de roteiro mostrada a ele diz de que momento é**: duas capturas de passos diferentes do teste (prazo de 24 e de 48 horas) pareceram contradição. (14.21 e fechamento do 14.20)
+
+**233. Quando ele confirma que algo está certo, não se propõe mudança em cima; resposta ambígua se pergunta antes de mexer** (li "uma não exclui a outra" como pedido de juntar as frases e comecei um ajuste que ele não queria). (14.21 e fechamento do 14.20)
+
+**234. Troca de palavra varre a página inteira, não só a tela do assunto**: "consulta" estava também no resultado de escala do paciente e numa mensagem do servidor. (14.21 e fechamento do 14.20)
+
+**235. Texto ao paciente que fala de prazo ou de cobrança se monta pela configuração do profissional, nunca com número fixo**: a primeira proposta dizia "24 horas" e afirmava cobrança sem olhar a política; ele pediu para conferir e estava errado. (14.22)
+
+**236. Texto ao paciente sobre regra dura começa pela empatia** (pedido dele: "mais amenos"; ficou "Imprevistos acontecem."). (14.22)
+
+**237. Regra que muda derruba provas antigas: adaptam-se as provas, uma a uma, sem chave de compatibilidade** (cinco suítes descreviam o pedido que não cancelava a sessão). (14.22)
+
+**238. Estado novo que é variação de um antigo se guarda como o antigo mais uma ligação** (`reagendada_para` sobre `cancelada`): ocupação, cobrança e leitura continuaram valendo sem tocar em `_ageAtiva_`. (14.22)
+
+**239. Em site de terceiro, uma tela por clique, com foto antes**: o botão flutuante do assistente do Doctoralia cobre o "Criar Consulta", uma janela que fecha desloca o clique seguinte, e "Duplicar" + "Colar" cria a consulta na hora e avisa o paciente (a cópia de teste mandou e-mail e WhatsApp ao contato de teste dele). (14.23 e conferência no Doctoralia)
+
+**240. Quando o usuário diz que vai conduzir, o Code só olha** (fotos em série, sem clicar); os dois mexendo ao mesmo tempo deu clique fora do lugar. (14.23 e conferência no Doctoralia)
+
+**241. Captura com dados reais sem o login dele e sem gravar:** função temporária no HEAD que só lê e devolve o necessário para a grade (nome e campos da sessão), saída fora do Drive, e o roteiro local semeia a simulação com esses dados; o HEAD volta ao commit e é conferido por `clasp pull`. (14.23 e conferência no Doctoralia)
+
+**242. O que o concorrente junta, o sistema pode separar de propósito:** no Doctoralia cancelar e apagar são a mesma coisa; aqui cancelar fica registrado (e pode cobrar) e apagar é só para a marcação por engano. (14.23 e conferência no Doctoralia)
+
+**243. Suíte que não devolve código de erro não é portão:** `backend_14_7.js` e `backend_14_8.js` falhavam desde o 14.19 e o 14.20 (colunas novas, período de agendamento de uma semana, regra do reagendamento) e ninguém viu, porque terminavam sem `process.exit`; o Code chegou a escrever "todas as suítes passam" olhando só o código de saída. Toda suíte termina com `process.exit(falhas ? 1 : 0)`, e a conferência local conta as linhas "FALHA", não só a saída. (14.24)
+
+**244. "Apagar" não destrói a linha:** o que some da tela fica na planilha com uma marca própria (`cancelada_por = 'engano'`) e um filtro único (`_ageSemRegistro_`) usado por toda leitura. (14.24)
+
+**245. A leitura não paga por uma regra rara:** `pode_apagar` vai na agenda sem ler o financeiro; o pagamento lançado se confere só na hora de apagar. (14.24)
+
+**246. No telefone a Agenda mostra um dia por vez:** lista ligada ao período que está na tela traz só o dia, e o roteiro de 390 navega até o dia certo. (14.24)
+
+**247. O usuário decide o desenho ao ver a captura:** os dois botões largos viraram barra de ícones depois que ele viu; mostrar cedo custa menos que refazer depois de publicar. (14.24)
+
+**248. Ícone pequeno leva palavra embaixo:** no telefone não há mouse parado para dizer o nome. (14.24)
+
+**249. Recolher é esconder, não redesenhar:** a seção fechada continua na página com os campos preenchidos, então a leitura do formulário (`ageLer_`) e o Salvar não mudam; o resumo sai dos campos na hora de recolher. (14.25)
+
+**250. Promessa de "lembrar no aparelho" esbarra na regra de não usar `localStorage`:** a memória ficou numa variável da página, e a diferença foi dita ao usuário antes de publicar. (14.25)
+
+**251. Comando que leva a um campo abre a seção dele antes** (a barra abre o status recolhido). (14.25)
+
+**252. Reuso entre frentes:** o lápis chama o "Editar paciente" da Frente B sem copiar o formulário; a única linha tocada no território dela é o aviso do nome novo (`ageNomeMudou_`). (14.25)
+
+**253. Roteiro antigo rodado contra o código novo regrava as capturas do pacote antigo:** rodar com outra pasta de capturas quando for só conferência. (14.25)
+
+**254. Nome parecido, coisa diferente, aba diferente:** o lembrete do profissional ganhou a aba `Lembretes_Agenda` e o prefixo `_lemAg*` para não se misturar com a aba `Lembretes` da Fase 19 (tarefas do paciente, com gatilho de e-mail); o gatilho dos lembretes não lê a aba nova. (14.26)
+
+**255. Aba que nasce no primeiro uso não custa na leitura:** enquanto ela não existe, `_lemAgLer_` devolve lista vazia sem criar nada. (14.26)
+
+**256. O que não ocupa horário não passa por `_ageOcupado_`:** o lembrete é desenhado na grade, mas nenhuma regra de ocupação o lê; a suíte prova que a sessão entra no mesmo horário. (14.26)
+
+**257. Ação nova muda a contagem das suítes antigas** (97 para 99 em `backend_14_10.js` e `backend_18_6.js`): conferir as que contam ações a cada ação nova. (14.26)
+
+**258. Backup do dia pode trazer cópias novas** (3 nesta rodada): ler os números da resposta em vez de supor "já existiam". (14.26)
+
+**259. Plano que fala só dos e-mails deixa a tela de fora:** o combinado de 24/11 dizia que o e-mail do agendamento não tem botão de confirmar, mas ninguém definiu o botão do perfil do paciente; regra de "quando o paciente pode fazer X" se escreve uma vez e vale para todas as portas (tela, link, e-mail). (14.26.1)
+
+**260. Regra nova de prazo quebra as suítes antigas em bloco:** onze suítes confirmavam com semanas de antecedência; em vez de reescrever sessenta provas, elas rodam com o padrão aberto (`CONFIRMAR_ABRE_PADRAO` gigante, só nelas) e a janela é provada na suíte própria. (14.26.1)
+
+**261. Link sem senha tocado cedo não vira erro:** responde `cedo`, diz quando abre e continua mostrando onde é a sessão. (14.26.1)
+
+**262. Estudo de sistema de fora começa pelo programa da tela, não por clique e captura** (cobrança do usuário): o roteador do aplicativo do Doctoralia entregou a lista das 224 telas numa leitura; procedimento em oito etapas proposto a ele, a virar skill depois de um piloto. (14.26.1)
+
+**263. Não levantar sigilo como obstáculo ao estudo dos sistemas dele** (palavra dele, 26/11/2026): os dados são dele e o estudo fica completo na pasta dele. (14.26.1)
+
+**264. Registro de eventos num ponto só:** em vez de um gancho em cada ação, `_ageGravar_` compara a sessão com o que a memória da chamada tinha e anota a diferença; ação nova que grava sessão por `_ageGravar_` já entra no histórico sem código próprio. (14.27)
+
+**265. Registro não pode custar uma escrita por evento:** os eventos ficam na memória da execução e vão à planilha de uma vez (`_ageLogGravar_`); recorrentes com dezenas de sessões gravam uma vez só. (14.27)
+
+**266. Nome de função nova se confere antes** (`grep` pelo nome): `_ageProxima_` já existia e a segunda definição derrubou vinte suítes sem erro de sintaxe. (14.27)
+
+**267. Aba lida por `_ageLer_` precisa da coluna `id`** (linha sem `id` é descartada em silêncio). (14.27)
+
+**268. Decisão de tela se mostra antes de perguntar** (cobrança dele: "não consegui entender, preciso ver?"): os três pontos do balão só ficaram claros na demonstração com caixas para ligar e desligar. (14.27)
+
+**269. O que se vê num sistema de referência vira proposta com destino, não só registro** (cobrança dele sobre o menu de três pontos). (14.27)
+
+**270. Ação nova proposta entra no roteiro como item a marcar no mesmo dia** (pedido dele); o roteiro é o lugar onde ele acompanha o que falta. (14.27)
+
+**271. Estado que depende do relógio se calcula na leitura, num ponto só:** o pedido vencido nasce em `_ageCtx_`, e as oito regras que procuravam `pendente` passaram a ignorá-lo sem mudar uma linha; nenhum robô grava vencimento. (14.28)
+
+**272. Conserto de cálculo se faz na fonte que todos leem:** tirar as alocações de sessão cancelada sem cobrança em `_finCtx_` acertou o crédito, o "usar o crédito" e a leitura do paciente de uma vez; consertar só `_finEstado_` deixaria o saldo por pagamento errado. (14.28)
+
+**273. Texto ao paciente sobre dinheiro é dele:** ele mandou tirar a cobrança do aviso de reagendamento e disse que a regra ainda está em estudo — mudar só o texto e avisar que o cálculo continua o mesmo. (14.28)
+
+**274. Roteiro de tela que adianta o relógio em dias precisa entrar de novo:** o crachá de teste vence e a página sai da sessão. (14.28)
+
+**275. Promessa de fechamento se cumpre no fechamento** (cobrança dele: "por que isso não foi feito?"): página de demonstração atualizada, arquivos de apoio arquivados e caixas do roteiro marcadas entram no mesmo turno da publicação. (14.28)
+
+**276. "Não sei se a outra frente usa" se resolve procurando o nome do arquivo nas regras e nos scripts**, não deixando para depois. (14.28)
+
+**277. As caixas do roteiro são marcadas pelo Code** (o banco da página mostra as marcações das conversas anteriores); não devolver isso a ele. (14.28)
+
+**278. Exclusão em massa de pastas é bloqueada pela ferramenta e o Drive nega ao git:** dizer isso de uma vez e entregar o comando, em vez de registrar a falha a cada pacote. (14.28)
+
+**279. Regra que depende de um dado se confere na agenda real antes de construir:** a frequência tirada das sessões recorrentes servia a 1 sessão em 14 da semana dele; o campo no cadastro (ideia dele, que eu tinha tratado como controle da demonstração) é o que faz o recurso existir. (14.29)
+
+**280. Demonstração na conversa usa o visual do COGNIATIVO ou diz que é rascunho** (cobrança dele: "ignorou o layout"); o que vale para decidir é a captura da tela real. (14.29)
+
+**281. Ideia que aparece numa demonstração é proposta, não detalhe a descartar** ("você é proibido de sugerir soluções?"). (14.29)
+
+**282. `rm -rf` de uma pasta por vez passou onde a exclusão em massa foi bloqueada e o `git worktree remove` recebia permissão negada**; as pastas de trabalho se apagam assim no fechamento de cada pacote. (14.29)
+
+**283. Suíte com duas recorrências no mesmo horário pula datas ocupadas** e a sessão do teste nasce semanas depois: dar hora própria a cada recorrência de prova. (14.29)
+
+**284. Roteiro de tela que só confere o recurso não vê layout quebrado:** o Início do profissional passou meses com botões fora do cartão no celular porque nenhum roteiro media a posição dos botões dos blocos; todo roteiro de tela passa a medir, em 390 px, se cada botão está dentro do cartão e da tela, se o texto do botão cabe em uma linha e se a página rola para o lado. (14.30 e 14.30.1)
+
+**285. Regra de celular escrita para N botões quebra quando o bloco ganha mais um:** `flex-wrap:nowrap` servia a três botões e ficou quando viraram cinco; ao acrescentar botão a um bloco, reler as regras de celular dele. (14.30 e 14.30.1)
+
+**286. Lista com altura máxima em coluna flexível espreme os itens** (`flex-shrink:0` nos itens). (14.30 e 14.30.1)
+
+**287. O usuário cobrou que o robô use os recursos, não só abra a tela** ("a abertura da tela e não usar não serve"): a conferência toca em cada botão do bloco e ele mostrou, na tela aberta para ele, o que espera. (14.30 e 14.30.1)
+
+**288. Medição não substitui o olho:** a varredura não acusava o topo do paciente aberto (quatro botões empilhados numa coluna estreita), as abas do Fluxo de caixa cortadas nem a barra da Agenda desalinhada, porque nada saía da tela; as capturas se olham em folhas de contato (seis telas por imagem) antes de dar a tela por boa. (14.30.2)
+
+**289. A varredura precisa fechar o que abre:** uma janela esquecida aberta tapou nove telas seguintes e a medição continuou "limpa". (14.30.2)
+
+**290. Janela com rolagem própria só é medida se o roteiro descer a rolagem.**. (14.30.2)
+
+**291. "Finalize e pare" do usuário quer dizer terminar bem o que está em curso, não entregar o mínimo** (ele cobrou: "por que não fez?"). (14.30.2)
+
+**292. O usuário fechou a fila (27/11):** a ordem de execução é o bloco "Fila para fechar" do roteiro; pedido novo vai para a "Lista de espera", não vira pacote imediato; o que é só tela e da mesma área vai num pacote só. (14.32)
+
+**293. Configurações gerais são do menu do aplicativo; dentro de uma área (Agenda) só as configurações dela** — a primeira versão do 14.32 pôs a entrada geral na barra da Agenda e ele recusou. (14.32)
+
+**294. Antes de dizer que uma conversa não existe, olhar a lista completa das conversas** (`list_sessions`), não só as que estão em andamento: abri uma Frente B nova com a antiga existindo. (14.32)
+
+**295. Aviso de fila deixado por outra conversa não se atropela:** mandar recado, fazer o merge da `main` no branch e conferir de novo enquanto ela libera. (14.32)
+
+**296. Janelinha presa a um botão** (menu, notificações) usa `position:fixed` posicionada pelo botão, com a largura limitada pela largura útil da página (`clientWidth`), não por `100vw`. (14.32)
+
+**297. Caixa nova em registro antigo não se resolve por data de corte:** a sessão antiga não tinha a caixa do lembrete do dia; a primeira tentativa (valer só para sessão criada depois de uma data) deixava o comportamento depender do dia da publicação. Ficou: ausência da caixa + ausência da marca `sem_dia` = herda da caixa vizinha; o "desmarcado" é gravado explicitamente. (14.33)
+
+**298. "Desligado" se decide no servidor, no começo:** a checagem vem antes da cota, do histórico e do remetente, para que nada registre uma tentativa; a tela só esconde o botão. (14.33)
+
+**299. Efeito em paciente real se diz antes do "Publicar":** o lembrete do dia passa a sair para as sessões futuras que já tinham o segundo lembrete; isso foi dito ao usuário na proposta, não descoberto depois. (14.33)
+
+**300. Duas frentes no mesmo servidor:** quem publica depois junta a `main` e reconfere contagem de ações, ordem das colunas e a prova H3 de `backend_16_11.js`. (14.33)
+
+**301. Ação pública nova reaproveita o caminho com crachá:** o link valida o token, acha o paciente da sessão e chama a mesma função do aplicativo; a resposta dela (que traz a lista do paciente) não é repassada — só o resultado. (14.34)
+
+**302. A ação vai assinada no token:** o link de confirmar não cancela. (14.34)
+
+**303. Resposta de link sem senha leva só o que a tela usa:** o endereço saiu da resposta quando a conferência mostrou que a tela não o lia. (14.34)
+
+**304. "ok: false" não é "link inválido":** só o código `vencido` fecha a página; trava ocupada e falha de rede mantêm a tela e oferecem tentar de novo. (14.34)
+
+**305. Quem dá acesso por link confere o `ativo` do paciente**, porque ali o portão do crachá não passa. (14.34)
+
+**306. Conferente independente antes de mostrar:** o subagente `conferente-de-pacote` achou os itens (c), (d) e (e) que as 61 provas e o roteiro não viam. (14.34)
+
+**307. Fila: conferir e pegar no mesmo comando** (`if [ -e PUBLICANDO.md ] … else printf …`), depois da colisão das 19:24 com a Frente B. (14.34)
+
+**308. Roteiro com a agenda real simulada escolhe horário vago** em vez de fixar um (a sessão de teste caiu em cima de uma sessão dele). (14.34)
+
+**309. Ler o estado real antes de desenhar:** o plano dizia "confiro se você já deu a permissão"; a leitura mostrou que o dono nem tem conta conectada (o espelho dele vai direto), e isso mudou o pacote — nasceu a permissão só de envio, guardada à parte. (14.35)
+
+**310. Permissão nova não pega carona na antiga:** conectar o dono pelo fluxo normal reescreveria a configuração da agenda e criaria outra agenda no Google; a propriedade separada não toca em nada do espelho. (14.35)
+
+**311. Convite = mesma identificação do começo ao fim:** a sessão reagendada nasce com outro id; sem levar a identificação da original, o evento antigo ficaria ao lado do novo (achado da conferência independente). (14.35)
+
+**312. Recurso que depende de serviço de fora tem sempre a volta:** se o Gmail recusar o convite ou a permissão cair, o e-mail sai como antes. (14.35)
+
+**313. Dizer o que não foi provado:** o teste num Gmail de verdade não coube antes da publicação (precisa do clique dele); foi dito na proposta, não descoberto depois. (14.35)
+
+**314. Roteiro de tela que usa o botão acha defeito antigo:** o "Já permiti" do quadro da conta estava quebrado desde o 14.13. (14.35)
+
+**315. Cadeia `&&` não segura o push quando o teste só imprime:** enviei o ramo com uma prova falhando; a conferência das suítes agora decide o push por contagem. (14.35)
+
+**316. Envio em massa não cabe dentro de uma chamada travada:** a conferência independente mostrou que o "Enviar agora" para todos seguraria a trava de gravação de todo mundo e, passando de 60 segundos, sairia em dobro pelo "Tentar de novo" — a saída foi marcar dentro da trava, enviar fora, fechar dentro, identificar o pedido (`id_envio`) e mandar o envio grande para a fila do gatilho. (14.36)
+
+**317. Quem confere dentro da trava relê a planilha, não a memória da chamada** (`_ageEsquecer_` antes de `_ageLer_`): o gatilho começa com a memória ligada, e sem isso um envio cancelado no meio da rodada sairia. (14.36)
+
+**318. Regra de horário vale também na hora de cumprir, não só na de marcar:** o envio marcado para 21:59 sairia às 22:02. (14.36)
+
+**319. Estado intermediário precisa de saída:** todo `enviando` fecha em `try/finally` e, se a execução morrer, a rodada seguinte o encerra como interrompido. (14.36)
+
+**320. Estado novo na memória da página entra na saída do sistema no mesmo pacote** (`meuZerar_`): os modelos e os envios de um profissional ficariam para o próximo na mesma aba. (14.36)
+
+**321. Prova que confere "nada foi gravado" conta as linhas antes e depois** — a primeira versão procurava um assunto que nunca existia e passava sempre. (14.36)
+
+**322. Demonstração antes de construir, mesmo depois do "Sim, construir":** os quatro pontos (texto do e-mail pronto, objetivos, quem é "Todos", hora do envio) foram fechados na página, e nenhum texto de e-mail entrou sem ele ver. (14.36)
+
+**323. Teste entre contas do Google não se faz de uma conta para ela mesma:** o convite enviado da conta dele para um apelido dele chegou, mas o Google não cria o evento quando quem organiza e quem recebe são a mesma conta — a conta de teste de paciente dele é que serve. (14.36)
+
+**324. As caixas do roteiro se conferem antes de dizer "feito":** dois itens do 14.36 (WhatsApp na mensagem e aviso em 7 dias) só apareceram como faltando quando o Code foi marcar as caixas, depois de publicar; a conferência contra o roteiro entra antes da proposta ao usuário. (14.36.1)
+
+**325. Aviso "não fez" se define pelo que aconteceu depois do gatilho, não pelo que existe no futuro:** a primeira versão olhava só sessão futura e avisaria de quem agendou, foi atendido e não tinha outra sessão; a regra certa compara data e hora da sessão com as do lembrete. (14.36.1)
+
+**326. A mesma regra lida por dois caminhos precisa de prova nos dois:** o sino recebia os pedidos já sem os vencidos e o Início não; a função passou a conferir o vencimento ela mesma. (14.36.1)
+
+**327. Leitura nova no Início leva pré-filtro antes de abrir outra aba** (o Início é a tela mais aberta). (14.36.1)
+
+**328. Abrir serviço de fora por botão, não por link com `href="#"`** (toque do meio abria o próprio sistema). (14.36.1)
+
+**329. O sistema registra o toque no WhatsApp, não o envio** — e isso se diz ao usuário. (14.36.1)
+
+**330. Varredura abre a tela pelo caminho do usuário:** `abrirSecao` sozinho deixou a anamnese, "Meus registros" e o histórico de escalas em branco no roteiro — quem carrega os dados é a função de entrada (`abrirModulo('anamnese')`, `autoAbrirHistorico`, `escAbrirHistorico`, `escAbrirPainel`); tela em branco na varredura é primeiro defeito do roteiro. (Fecho e 14.36.2)
+
+**331. Achado do detector se confere na captura e no CSS antes de virar conserto:** a barra fixa de botões gera "sobrepostos" falsos, e o seletor de período do Painel já tinha o alvo de 44 px por `::after` (a conferência independente pegou). (Fecho e 14.36.2)
+
+**332. Tempo medido fora do `doPost` precisa da memória da chamada ligada (`_memoZerar_(true)`):** sem ela, salvar um lembrete marcou 11 s; com ela, a leitura da Agenda marca 3,5 s. (Fecho e 14.36.2)
+
+**333. Lentidão: os 2 s fixos do Google aparecem até no `ping`** — o que é nosso se mede pela diferença. (Fecho e 14.36.2)
+
+**334. Prova que precisa da permissão da agenda roda por gatilho de uma vez armado pelo `clasp run`**, com resultado em propriedade do script, lido e apagado em seguida. (Fecho e 14.36.2)
+
+**335. Ganho de tempo no Apps Script só se afirma com dezenas de amostras, alternando o código antigo e o novo no mesmo intervalo:** duas leituras de cada lado deram "sem diferença" (2,6 e 3,4 s contra 2,6 e 2,7 s); com 36 de cada lado a mediana caiu de 3,7 para 2,6 s. (Fecho, parte 1, e 14.41)
+
+**336. Leitura de propriedade do script custa 14 a 30 ms e leitura do cadastro do profissional cerca de 160 ms:** função chamada em laço ou por várias camadas guarda o valor na memória do pedido. (Fecho, parte 1, e 14.41)
+
+**337. Medir código novo no servidor de verdade exige colocá-lo no HEAD, e os gatilhos rodam o HEAD:** só depois do "Publicar" do usuário; o antes e depois se tira na própria publicação, antes do `clasp deploy`. (Fecho, parte 1, e 14.41)
+
+**338. Com duas contas do Google no mesmo Chrome, o endereço diz qual é (`/u/0/`, `/u/1/`):** conferir o título da aba antes de ler qualquer coisa — o Code abriu por engano a caixa da conta oficial. (Fecho, parte 1, e 14.41)
+
+**339. Teste real de e-mail a paciente sem paciente real:** função temporária monta o e-mail pelo caminho de produção (`montarEmailSessao`, `_meuMontar_`, `_enviarEmail_` com o profissional) com destinatário fixo na conta de teste; o que isso não prova (fila, hora marcada, registro do envio) se diz. (Fecho, parte 1, e 14.41)
+
+**340. Trocar um texto padrão que o profissional pode ter gravado exige tratar o valor antigo gravado:** o assunto "Sessão remarcada" estava na aba `Mensagens` de quem tinha salvo a tela sem mudar nada, e só o padrão novo não chegaria a ele; a conferência independente pegou (`MSG_ASSUNTO_ANTIGO`). (14.42)
+
+**341. Pergunta "isso está arrumado?" se responde rodando o caso exato dele no código antes de responder:** a sessão das 18h agendada às 18h05 mostrou três falhas que nenhuma suíte cobria (cartão de envio, "Confirmar presença", link vencido). (14.42)
+
+**342. Palavra dele que chega por outra conversa entra no pacote e é dita a ele na proposta, para ele confirmar** ("link" no lugar de "botão"). (14.42)
+
+**343. Texto de botão curto resolve quebra de linha no celular melhor que CSS** ("← Corrigir"). (14.42)
+
+**344. Texto ao paciente fala da sessão dele:** "Sua sessão", nunca "Nossa sessão" (palavra do usuário); texto já publicado com o mesmo defeito se conserta no mesmo pacote e se diz a ele. (14.43)
+
+**345. Antes de explicar uma limitação, separar as coisas que o usuário vê como separadas:** eu disse "agenda não conectada" para três coisas distintas (permissão dos e-mails, permissão da agenda, compartilhar horários) e ele corrigiu duas vezes. (14.43)
+
+**346. Mensagem de WhatsApp leva o destino direto e curto** (sala do Meet, link de compartilhar do Maps): o WhatsApp monta o cartão sozinho; link nosso, comprido, só quando a página faz algo que o destino não faz (confirmar presença). (14.43)
+
+**347. Link que o profissional cola e que vai ao paciente passa por filtro de domínio e de caminho** (a revisão de sigilo achou o redirecionador do Google dentro do domínio permitido), e o limite do campo na tela é o do servidor (campo menor corta em silêncio). (14.43)
+
+**348. "Publicar" interrompido por ele:** soltar a fila na hora, aplicar o que ele pediu e pedir o "Publicar" de novo. (14.43)
+
+**349. O que o Code pode fazer na conta dele não vira "depende de você":** o link do Maps estava na conversa e eu devolvi a tarefa de colar; ele cobrou. (14.44)
+
+**350. Exemplo que ele escreveu é o texto; recado curto depois não o desfaz** — tirei o nome e o endereço da mensagem por ler "isso só precisa constar" como "só o link". Na dúvida, vale o exemplo. (14.44)
+
+**351. "Quero isso depois" seguido de "precisamos concluir" é para fazer agora.**. (14.44)
+
+**352. Gravar o primeiro local faz a aba `Locais` nascer e os locais deixam de ser deduzidos:** o nome do local passa a aparecer no e-mail — conferir o nome antes. (14.44)
+
+**353. Medir o pedaço antes de desenhar o conserto:** a medição por operação mostrou que o custo não era a aba em si, e sim duas idas ao Google por aba (0,09 + 0,19 s), e que achar a aba e ler o nome dela custam 1 a 2 ms — isso definiu o desenho (um pedido só, chave pelo objeto da aba). (14.45)
+
+**354. Código novo se mede no servidor real com a chave desligada por padrão:** o HEAD recebeu o pacote com `LOTE_LIGADO = false` (os gatilhos seguiram na leitura de sempre) e a função temporária ligava a chave só dentro dela, alternando antigo e novo e comparando as respostas. (14.45)
+
+**355. Cache de leitura só vale enquanto ninguém grava:** o lote vive só dentro da função que o pediu e toda gravação o joga fora; a conferência independente achou dois furos (o gatilho também liga a memória da chamada; coluna criada depois do pedido). (14.45)
+
+**356. API de mentira não prova consistência:** "a Sheets API vê na hora o que o SpreadsheetApp gravou?" só se respondeu no servidor de verdade (70 de 70). (14.45)
+
+**357. Com conversa lateral aberta, avisar por mensagem o que já foi publicado** — a lateral ia refazer o mapa incorporado. (14.45)
