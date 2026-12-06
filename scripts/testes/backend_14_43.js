@@ -1,5 +1,5 @@
 /* Pacote 14.43 — sessão agendada em cima da hora (já começou e ainda não terminou).
-   Blocos: A regra pura · B salvar · C e-mail pelo clique · D link sem senha · E mudar o horário · T estrutura.
+   Blocos: A regra pura · B salvar · C e-mail pelo clique · D link sem senha · E mudar o horário · F link do Maps do local · T estrutura.
    Agora simulado: quarta, 25/11/2026, 14:05. Arnês: o da suíte 14.26.1.
    Uso: node scripts/testes/backend_14_43.js */
 'use strict';
@@ -224,6 +224,34 @@ tenta('E', () => {
   irPara(2026, 11, 25, 14, 5);
   r = sessao(P1, { id: sMuda, data: '2026-12-03', hora: '10:00' });
   ok('E2 (controle) mudada para o futuro: oferece, como sempre', r.ok === true && r.aviso === 'clique', { aviso: r.aviso, erro: r.erro });
+});
+
+/* ---------------------------------------------------------------- F */
+console.log('F. O link do Google Maps do local');
+tenta('F', () => {
+  const limpo = S('_mapaLinkLimpo_'), LINK = 'https://maps.app.goo.gl/AbCdEf123456789';
+  ok('F1 só endereço do Google Maps passa', [LINK, 'https://goo.gl/maps/AbC12', 'https://www.google.com/maps/place/Exemplo/@0.0,0.0,17z', 'https://maps.google.com/?q=Rua+de+Exemplo+100'].every(u => limpo(u) === u)
+    && ['http://maps.app.goo.gl/x', 'https://exemplo.test/maps.app.goo.gl/x', 'https://maps.app.goo.gl.exemplo.test/x', 'https://www.google.com.exemplo.test/maps/x', 'https://maps.google.com/url?q=https://exemplo.test', 'https://www.google.com/maps/../url?q=https://exemplo.test', 'https://www.google.com/maps/%2e%2e/url?q=x', 'https://www.google.com/maps/%2E%2E%2Fx', 'https://www.google.com/maps/url', 'javascript:alert(1)', LINK + '" onclick="x', LINK + ' x', LINK + '<b>', 'https://maps.app.goo.gl/' + 'a'.repeat(1000), '', null, undefined].every(u => limpo(u) === ''));
+  const local = d => prof('profSalvarLocal', { periodo: PER, dados: Object.assign({ id: 'loc-consultorio', nome: 'Consultório', tipo: 'presencial', endereco: 'Rua de Exemplo, 100, sala 2', cor: 'verde-agua' }, d) });
+  const temAba = () => !!h.ctrl.getSheetByName('Locais');
+  let r = local({ mapa_link: 'https://exemplo.test/mapa' });
+  ok('F2 link que não é do Google Maps: recusado, com a frase, e nada é gravado', r.ok === false && r.codigo === 'mapa_link' && /Compartilhar/.test(r.erro) && !temAba(), r);
+  r = local({ mapa_link: '  ' + LINK + ' ' });
+  const doLocal = () => prof('profLerAgenda', PER).config.locais.filter(l => l.id === 'loc-consultorio')[0];
+  ok('F3 link do Maps: gravado como texto na coluna nova e devolvido na lista de locais', r.ok === true && cel('Locais', 'loc-consultorio', 'mapa_link') === LINK && doLocal().mapa_link === LINK && cel('Locais', 'loc-online', 'mapa_link') === '', [r.erro, doLocal()]);
+  irPara(2026, 11, 25, 15, 5);
+  ok('F4 a sessão presencial do local leva o link colado (leitura do profissional)', lida(sLogo).mapa === LINK && lida(sLogo).endereco === 'Rua de Exemplo, 100, sala 2' && lida(sAgora).mapa === '', [lida(sLogo).mapa, lida(sAgora).mapa]);
+  r = pub({ t: tokenDe(sLogo) });
+  ok('F5 a página do link, com a sessão em andamento, abre o mapa pelo link colado', r.codigo === 'andamento' && r.mapa === LINK, r);
+  const nAnt = aoPaciente().length, av = avisar(sLogo, { tipo: 'confirmacao' }), corpoE = html(aoPaciente().slice(-1)[0] || {});
+  ok('F6 o botão "Abrir o endereço no mapa" do e-mail leva o link colado', av.enviado === true && aoPaciente().length === nAnt + 1 && corpoE.indexOf(LINK) !== -1 && corpoE.indexOf('maps/search') === -1, av);
+  r = local({});
+  ok('F7 salvar sem o campo (página antiga aberta) não apaga o link', r.ok === true && cel('Locais', 'loc-consultorio', 'mapa_link') === LINK, r.erro);
+  r = local({ mapa_link: '' });
+  ok('F8 campo apagado: o mapa volta a ser a busca pelo endereço', r.ok === true && cel('Locais', 'loc-consultorio', 'mapa_link') === '' && /^https:\/\/www\.google\.com\/maps\/search\//.test(lida(sLogo).mapa), [r.erro, lida(sLogo).mapa]);
+  r = prof('profSalvarLocal', { periodo: PER, dados: { id: 'loc-online', nome: 'On-line', tipo: 'online', cor: 'azul', mapa_link: LINK } });
+  ok('F9 local on-line nunca guarda link de mapa', r.ok === true && cel('Locais', 'loc-online', 'mapa_link') === '', r.erro);
+  irPara(2026, 11, 25, 14, 5);
 });
 
 /* ---------------------------------------------------------------- T */

@@ -25638,13 +25638,17 @@ function ageWhatsLink_(tipo, s, anterior) {
     : (tipo === 'cancelamento' ? 'A sessão de ' + lemDataBR_(s.data, true) + ' às ' + s.hora + ' foi cancelada. Para marcar outra data: ' + VMC_SITE_URL
     : (tipo === 'remarcacao' ? 'Sua sessão passou de ' + lemDataBR_(anterior.data, true) + ' às ' + anterior.hora + ' para ' + lemDataBR_(s.data, true) + ' às ' + s.hora + ' (' + ageModNome_(s.modalidade) + ').' + (s.confirmada ? confirmar : onde)
     : 'Sua sessão está marcada para ' + quando + '.' + confirmar));
-  // 14.43 (textos aprovados pelo usuário em 05/12/2026): sessão em andamento — a mensagem leva direto à sala ou ao endereço
+  // 14.43 (textos do usuário, 05/12/2026): sessão em andamento — a mensagem leva o link direto, da sala do Meet ou do Google Maps
+  // (o WhatsApp monta sozinho o cartão do link); o link do Maps é o que o profissional colou no local e, sem ele, a busca pelo endereço
+  var emLinhas = false;
   if ((tipo === 'confirmacao' || tipo === 'lembrete') && s.estado !== 'cancelada' && ageFase_(s) === 'durante') {
     var diaA = s.data === lemHojeIso_() ? 'hoje' : lemDataBR_(s.data, true); // sessão que atravessa a meia-noite leva a data
-    corpo = (s.modalidade === 'online' && s.meet_link && s.link_confirmar) ? 'Sua sessão de ' + diaA + ', às ' + s.hora + ', já está aberta. Para entrar na sala, toque aqui: ' + s.link_confirmar
-      : 'Sua sessão de ' + diaA + ' é às ' + s.hora + '.' + ((s.modalidade !== 'online' && s.endereco && s.link_confirmar) ? ' Para ver o endereço, toque aqui: ' + s.link_confirmar : '');
+    corpo = 'Sessão agendada para ' + diaA + ' às ' + String(s.hora).replace(':', 'h') + '.';
+    if (s.modalidade === 'online') corpo += s.meet_link ? '\nPara entrar na sala, toque no link:\n' + s.meet_link : '';
+    else if (s.mapa) corpo += ((s.endereco && s.mapa.indexOf('https://www.google.com/maps/search/') === 0) ? '\nEndereço: ' + s.endereco : '') + '\n' + s.mapa;
+    emLinhas = true;
   }
-  var msg = 'Olá' + (pac ? ', ' + pac : '') + '! ' + (quem ? 'Aqui é ' + artigo + ' ' + quem + '. ' : '') + corpo;
+  var msg = 'Olá' + (pac ? ', ' + pac : '') + '!' + (quem ? ' Aqui é ' + artigo + ' ' + quem + '.' : '') + (emLinhas ? '\n' : ' ') + corpo;
   return 'https://wa.me/55' + String(s.telefone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(msg);
 }
 function ageWhatsBotao_(tipo, s, anterior) {
@@ -28404,8 +28408,8 @@ function locEditar_(id) {
   if (!AGE.agenda || LOC.ocupado) return;
   var l = locDe_(id), usadas = locTodos_().map(function (x) { return x.cor; });
   var livre = LOC_CORES.filter(function (c) { return usadas.indexOf(c[0]) === -1; })[0] || LOC_CORES[0];
-  LOC.p = l ? { id: l.id, novo: false, nome: l.nome, tipo: l.tipo, endereco: l.endereco, cor: l.cor, valor: l.valor, dur: l.duracao_min || '', desde: l.desde, ativo: l.ativo, erro: '' }
-    : { id: vmcNovoIdEnvio_(), novo: true, nome: '', tipo: 'presencial', endereco: '', cor: livre[0], valor: '', dur: '', desde: '', ativo: true, erro: '' };
+  LOC.p = l ? { id: l.id, novo: false, nome: l.nome, tipo: l.tipo, endereco: l.endereco, mapa: l.mapa_link || '', cor: l.cor, valor: l.valor, dur: l.duracao_min || '', desde: l.desde, ativo: l.ativo, erro: '' }
+    : { id: vmcNovoIdEnvio_(), novo: true, nome: '', tipo: 'presencial', endereco: '', mapa: '', cor: livre[0], valor: '', dur: '', desde: '', ativo: true, erro: '' };
   document.getElementById('locModal').classList.add('show');
   locRender_();
   var campo = document.getElementById('locNome');
@@ -28417,6 +28421,7 @@ function locLer_() {
   if (v('locNome') !== null) p.nome = v('locNome').replace(/\s+/g, ' ').trim();
   if (v('locTipo') !== null) p.tipo = v('locTipo') === 'online' ? 'online' : 'presencial';
   if (v('locEnd') !== null) p.endereco = v('locEnd').replace(/\s+/g, ' ').trim();
+  if (v('locMapa') !== null) p.mapa = v('locMapa').trim(); // 14.43
   if (v('locValor') !== null) p.valor = v('locValor').trim();
   if (v('locDur') !== null) p.dur = v('locDur').trim();
   if (v('locDesde') !== null) p.desde = v('locDesde');
@@ -28431,6 +28436,7 @@ function locRender_() {
     '<div class="loc-dupla">' + ageCampo_('Nome do local', '<input type="text" id="locNome" maxlength="60" autocomplete="off">', 'locNome') +
     ageCampo_('Tipo', '<select id="locTipo" onchange="locTipoMudou_()"' + (p.novo ? '' : ' disabled') + '><option value="presencial">Presencial</option><option value="online">On-line</option></select>', 'locTipo') + '</div>' +
     (online ? '' : ageCampo_('Endereço', '<input type="text" id="locEnd" maxlength="200" autocomplete="off"><span class="age-dica">Vai no e-mail, no mapa e na página de confirmação das sessões deste local.</span>', 'locEnd')) +
+    (online ? '' : ageCampo_('Link do Google Maps', '<input type="url" id="locMapa" maxlength="1000" inputmode="url" autocomplete="off"><span class="age-dica">Opcional. No Google Maps, abra o local, toque em Compartilhar e copie o link. Com ele, a mensagem de WhatsApp mostra o cartão do local.</span>', 'locMapa')) +
     '<div class="loc-dupla">' + ageCampo_('Valor padrão da sessão (R$)', '<input type="text" id="locValor" maxlength="12" inputmode="decimal" autocomplete="off">', 'locValor') +
     ageCampo_('Duração padrão (min)', '<input type="number" id="locDur" min="10" max="240" step="5" inputmode="numeric">', 'locDur') + '</div>' +
     '<div class="loc-dupla">' + (online ? '' : ageCampo_('Atendo aqui a partir de', '<input type="date" id="locDesde"><span class="age-dica">Em branco: desde sempre.</span>', 'locDesde')) +
@@ -28441,7 +28447,7 @@ function locRender_() {
   document.getElementById('locAcoes').innerHTML = ageBtn_('Cancelar', 'locFechar_()', false, 'locBtnCancelar') + ageBtn_('Salvar', 'locSalvar_()', true, 'locBtnSalvar');
   document.getElementById('locNome').value = p.nome; document.getElementById('locTipo').value = p.tipo;
   document.getElementById('locValor').value = p.valor; document.getElementById('locDur').value = p.dur;
-  if (!online) { document.getElementById('locEnd').value = p.endereco; document.getElementById('locDesde').value = p.desde; }
+  if (!online) { document.getElementById('locEnd').value = p.endereco; document.getElementById('locMapa').value = p.mapa || ''; document.getElementById('locDesde').value = p.desde; }
   if (!p.novo) document.getElementById('locAtivo').value = p.ativo ? 'sim' : 'nao';
   document.getElementById('locBtnSalvar').disabled = LOC.ocupado;
 }
@@ -28459,7 +28465,7 @@ async function locSalvar_() {
   if (!p.nome) { p.erro = 'Escreva o nome do local.'; locRender_(); return; }
   var geracao = VMC_GERACAO_SESSAO;
   LOC.ocupado = true; p.erro = ''; locRender_();
-  var r = await chamarServidor('profSalvarLocal', { dados: { id: p.id, nome: p.nome, tipo: p.tipo, endereco: p.endereco, cor: p.cor, valor: p.valor, duracao_min: p.dur, desde: p.tipo === 'online' ? '' : p.desde, ativo: p.ativo }, periodo: agePeriodo_() });
+  var r = await chamarServidor('profSalvarLocal', { dados: { id: p.id, nome: p.nome, tipo: p.tipo, endereco: p.endereco, mapa_link: p.tipo === 'online' ? '' : (p.mapa || ''), cor: p.cor, valor: p.valor, duracao_min: p.dur, desde: p.tipo === 'online' ? '' : p.desde, ativo: p.ativo }, periodo: agePeriodo_() });
   if (geracao !== VMC_GERACAO_SESSAO || LOC.p !== p) return;
   LOC.ocupado = false;
   if (!r || !r.ok) { p.erro = (r && r.erro) || 'Não foi possível salvar agora.'; locRender_(); return; }

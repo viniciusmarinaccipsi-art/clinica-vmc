@@ -7697,7 +7697,7 @@ function confirmarSessaoPorLink(token) {
   if (faseL === 'durante') {
     var onL = x.modalidade === 'online', endL = onL ? '' : _ageEndereco_(cfgL, x.data, x.local);
     return { ok: false, codigo: 'andamento', erro: '', data: x.data, hora: _lemHora_(x.hora_inicio), hoje: agora.data,
-      modalidade: onL ? 'online' : 'presencial', estado: 'agendada', endereco: endL, mapa: _ageMapa_(endL), meet_link: onL ? String(x.meet_link || '') : '' };
+      modalidade: onL ? 'online' : 'presencial', estado: 'agendada', endereco: endL, mapa: onL ? '' : _ageMapaDe_(cfgL, x.data, x.local), meet_link: onL ? String(x.meet_link || '') : '' };
   }
   if (faseL !== 'antes') return vencido;
   _AGE_ATOR_ = 'paciente'; // 14.27
@@ -7706,9 +7706,9 @@ function confirmarSessaoPorLink(token) {
   var online = x.modalidade === 'online';
   var ender = online ? '' : _ageEndereco_(cfgL, x.data, x.local);
   if (cedo) return { ok: false, codigo: 'cedo', erro: _ageConfirmaAbreFrase_(x.data, x.hora_inicio, cfgL), abre: _ageConfirmaAbreEm_(x.data, x.hora_inicio, cfgL), data: x.data, hora: _lemHora_(x.hora_inicio),
-    modalidade: online ? 'online' : 'presencial', estado: 'agendada', endereco: ender, mapa: _ageMapa_(ender), meet_link: online ? String(x.meet_link || '') : '' };
+    modalidade: online ? 'online' : 'presencial', estado: 'agendada', endereco: ender, mapa: online ? '' : _ageMapaDe_(cfgL, x.data, x.local), meet_link: online ? String(x.meet_link || '') : '' };
   return { ok: true, ja_confirmada: ja, data: x.data, hora: _lemHora_(x.hora_inicio), modalidade: online ? 'online' : 'presencial',
-    estado: 'agendada', endereco: ender, mapa: _ageMapa_(ender), meet_link: online ? String(x.meet_link || '') : '' };
+    estado: 'agendada', endereco: ender, mapa: online ? '' : _ageMapaDe_(cfgL, x.data, x.local), meet_link: online ? String(x.meet_link || '') : '' };
 }
 
 /** Marcas dos tres lembretes para uma sessao que nasce ou muda de data: 'dispensado' quando ela ja esta dentro do prazo daquele lembrete. */
@@ -8010,7 +8010,7 @@ function _ageSessaoProf_(ctx, x, pacs) {
     pedido_reagendar: ctx.pedidos.some(function (q) { return q.sessao_id === x.id && q.tipo === 'remarcar' && q.estado === 'pendente'; }),
     link_confirmar: ((x.estado === 'agendada' || x.estado === '') && ctx.profId) ? _ageLinkConfirmar_(ctx.profId, x.id) : '', // 14.4
     meet_link: x.modalidade === 'online' ? (x.meet_link || '') : '', endereco: x.modalidade === 'online' ? '' : _ageEndereco_(ctx.cfg, x.data, x.local), // 14.5
-    mapa: x.modalidade === 'online' ? '' : _ageMapa_(_ageEndereco_(ctx.cfg, x.data, x.local)), no_calendar: !!x.gcal_evento,
+    mapa: x.modalidade === 'online' ? '' : _ageMapaDe_(ctx.cfg, x.data, x.local), no_calendar: !!x.gcal_evento,
     telefone: p.telefone, tem_email: !!p.email,
     proxima: _ageProximaDoPaciente_(ctx, x), confirmada_em: x.confirmada_em || '', aviso_ultimo: _ageAvisoUltimo_(x), // 14.27: o balao da grade
     credito: _ageViraCredito_(ctx, x), // 14.28: cancelada sem cobranca que ja estava paga
@@ -8682,7 +8682,7 @@ function montarEmailSessao(tipo, p) {
   if (['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'remarcacao', 'pedido_aprovado'].indexOf(tipo) !== -1) {
     var ondeFrase = '';
     if (x.modalidade === 'online' && p.meet) { ondeFrase = 'A sessão acontece pelo Google Meet.'; extra = { rotulo: 'Iniciar sessão on-line', url: p.meet }; } // 14.17: o mesmo nome para o profissional e para o paciente
-    else if (x.modalidade !== 'online' && p.endereco) { ondeFrase = 'Endereço: ' + (p.local_nome ? p.local_nome + ', ' : '') + p.endereco + '.'; extra = { rotulo: 'Abrir o endereço no mapa', url: _ageMapa_(p.endereco) }; }
+    else if (x.modalidade !== 'online' && p.endereco) { ondeFrase = 'Endereço: ' + (p.local_nome ? p.local_nome + ', ' : '') + p.endereco + '.'; extra = { rotulo: 'Abrir o endereço no mapa', url: p.mapa || _ageMapa_(p.endereco) }; }
     // 14.30: com o marcador {onde} no texto, a frase do local entra onde o profissional pos; sem ele, vai no fim, como sempre
     if (t.paragrafo.indexOf('{onde}') !== -1) t.paragrafo = t.paragrafo.replace(/\s*\{onde\}/g, ondeFrase ? ' ' + ondeFrase : '').trim();
     else if (ondeFrase) t.paragrafo += ' ' + ondeFrase;
@@ -8736,6 +8736,7 @@ function _ageAvisarPaciente_(ctx, profId, pac, tipo, sessao, caixa, extra) {
     if (locId === undefined && sessao.id && ctx.abaS) { var gravadaLoc = _ageLer_(ctx.abaS).filter(function (y) { return y.id === sessao.id; })[0]; locId = gravadaLoc ? gravadaLoc.local : ''; }
     var locE = _ageLocalDe_(ctx.cfg, { modalidade: 'presencial', data: sessao.data, local: locId });
     p.endereco = _ageEndereco_(ctx.cfg, sessao.data, locId);
+    p.mapa = _ageMapaDe_(ctx.cfg, sessao.data, locId); // 14.43
     p.local_nome = (locE && !locE.deduzido) ? locE.nome : '';
   }
   // 14.35: convite de agenda. Quando o remetente manda convite (conta conectada com a permissao de enviar), TODO e-mail de uma sessao
@@ -9542,7 +9543,7 @@ function _ageMinhas_(ctx, alvo, agora) {
       pode_repor: _agePodeRepor_(ctx, x) && !pend,
       meet_link: (agendada && futura && x.modalidade === 'online') ? (x.meet_link || '') : '', // 14.5
       endereco: (agendada && futura && x.modalidade !== 'online') ? _ageEndereco_(ctx.cfg, x.data, x.local) : '',
-      mapa: (agendada && futura && x.modalidade !== 'online') ? _ageMapa_(_ageEndereco_(ctx.cfg, x.data, x.local)) : '',
+      mapa: (agendada && futura && x.modalidade !== 'online') ? _ageMapaDe_(ctx.cfg, x.data, x.local) : '',
       pedido: ultimo ? { tipo: ultimo.tipo, estado: ultimo.estado, data: ultimo.data, hora: _lemHora_(ultimo.hora), sugestao: ultimo.sugestao || '' } : null };
   }).sort(function (a, b) { var p = a.data + ' ' + a.hora, q = b.data + ' ' + b.hora; return p < q ? -1 : (p > q ? 1 : 0); });
   // 14.7: pedidos de agendamento do paciente — o que espera resposta e o que foi recusado ha ate 7 dias (so de horario que ainda nao passou)
@@ -10147,7 +10148,8 @@ function _age2_(n) { return ('0' + Math.floor(n)).slice(-2); }
 // A aba nasce no primeiro Salvar; ate la os locais sao DEDUZIDOS da Config (o on-line, o endereco de hoje e o "novo endereco a partir de"),
 // e tudo funciona como antes. A sessao guarda o id do local na coluna `local`; sem ele, vale o local padrao da modalidade naquela data.
 var ABA_LOCAIS = 'Locais';
-var COLUNAS_LOCAIS = ['id', 'nome', 'tipo', 'endereco', 'cor', 'valor', 'duracao_min', 'desde', 'ativo', 'criado_em', 'atualizado_em'];
+var COLUNAS_LOCAIS = ['id', 'nome', 'tipo', 'endereco', 'cor', 'valor', 'duracao_min', 'desde', 'ativo', 'criado_em', 'atualizado_em',
+  'mapa_link']; // 14.43: o link do Google Maps do local (o do botao Compartilhar), colado pelo profissional
 var LOCAIS_CORES = ['azul', 'safira', 'turquesa', 'verde-agua', 'bambu', 'oliva', 'lilas', 'violeta', 'rosa', 'ameixa', 'areia', 'cinza'];
 var LOCAIS_MAX = 20;
 
@@ -10166,7 +10168,8 @@ function _locaisLer_(controle, cfg) {
   return linhas.map(function (l) {
     return { id: String(l.id), nome: String(l.nome || ''), tipo: l.tipo === 'online' ? 'online' : 'presencial', endereco: l.tipo === 'online' ? '' : String(l.endereco || ''),
       cor: LOCAIS_CORES.indexOf(l.cor) !== -1 ? l.cor : 'cinza', valor: String(l.valor || ''), duracao_min: parseInt(l.duracao_min, 10) > 0 ? parseInt(l.duracao_min, 10) : '',
-      desde: _lemDia_(l.desde) === null ? '' : String(l.desde), ativo: String(l.ativo || '').toLowerCase() !== 'nao', deduzido: false };
+      desde: _lemDia_(l.desde) === null ? '' : String(l.desde), ativo: String(l.ativo || '').toLowerCase() !== 'nao', deduzido: false,
+      mapa_link: l.tipo === 'online' ? '' : _mapaLinkLimpo_(l.mapa_link) };
   });
 }
 /** O local de uma sessao: o gravado nela (se ainda combina com a modalidade); senao o padrao — o on-line, ou o presencial que vale naquela data. Funcao pura. */
@@ -10199,6 +10202,9 @@ function profSalvarLocal(s, dados, periodo) {
   var desde = String(d.desde || '').trim();
   if (desde && _lemDia_(desde) === null) return { ok: false, erro: 'Data inválida.' };
   var dur = parseInt(d.duracao_min, 10);
+  // 14.43: o link do Google Maps e opcional; cliente antigo (sem o campo) nao apaga o que esta gravado
+  var mapaDado = d.mapa_link !== undefined && d.mapa_link !== null, mapaLink = (mapaDado && tipo !== 'online') ? String(d.mapa_link).trim() : '';
+  if (mapaLink && !_mapaLinkLimpo_(mapaLink)) return { ok: false, codigo: 'mapa_link', erro: 'Cole o link do Google Maps: no Maps, toque em Compartilhar e copie o link.' };
   var cfg = _ageConfig_(alvo.controle), atuais = cfg.locais || [];
   var aba = _ageAba_(alvo.controle, ABA_LOCAIS, COLUNAS_LOCAIS, true);
   if (!_lembretesLer_(aba).length) { // primeira vez: os deduzidos viram linhas, com os mesmos ids
@@ -10222,6 +10228,7 @@ function profSalvarLocal(s, dados, periodo) {
     valor: String(d.valor === undefined || d.valor === null ? '' : d.valor).replace(/[^0-9.,]/g, '').slice(0, 12), duracao_min: (dur >= 10 && dur <= 240) ? String(dur) : '',
     desde: desde, ativo: ativo ? 'Sim' : 'Nao', atualizado_em: agora.carimbo };
   if (!existente) { campos.id = id; campos.criado_em = agora.carimbo; }
+  if (mapaDado || tipo === 'online') campos.mapa_link = mapaLink;
   _ageGravar_(aba, COLUNAS_LOCAIS, existente ? existente.__linha : 0, campos);
   _ageEsquecer_(aba);
   if (_MEMO_.age) _MEMO_.age.cfg = new Map(); // a configuracao guardada na chamada leva os locais: le de novo
@@ -10242,6 +10249,17 @@ function _ageEndereco_(cfg, dataIso, localId) {
 /** Link que abre o endereco no mapa do aparelho (Google Maps). */
 function _ageMapa_(endereco) {
   return endereco ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(endereco) : '';
+}
+/** 14.43: o link do Google Maps que o profissional colou no local — so endereco do proprio Google Maps; '' se nao for. Funcao pura. */
+function _mapaLinkLimpo_(v) {
+  var t = String(v === undefined || v === null ? '' : v).trim();
+  if (/\.\.|%2e|%2f|%5c|\/url([\/?#]|$)/i.test(t)) return ''; // nada de subir de pasta nem do redirecionador do Google (/url?q=)
+  return (t.length <= 1000 && /^https:\/\/(maps\.app\.goo\.gl\/|goo\.gl\/maps\/|(www\.)?google\.com(\.br)?\/maps[\/?]|maps\.google\.com(\.br)?\/)[A-Za-z0-9\-._~:\/?#@!$&()*+,;=%]*$/.test(t)) ? t : '';
+}
+/** 14.43: o mapa de uma sessao presencial — o link colado no local dela; sem ele, a busca pelo endereco, como sempre. */
+function _ageMapaDe_(cfg, dataIso, localId) {
+  var c = cfg || {}, loc = (c.locais && c.locais.length) ? _ageLocalDe_(c, { modalidade: 'presencial', data: dataIso, local: localId }) : null;
+  return (loc && loc.mapa_link) || _ageMapa_(_ageEndereco_(c, dataIso, localId));
 }
 
 /** Instante de agora em UTC, no formato do .ics, e um numero de sequencia que so cresce (minutos). */
