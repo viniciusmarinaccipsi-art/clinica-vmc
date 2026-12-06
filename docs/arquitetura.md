@@ -2406,3 +2406,30 @@ Só `index-dev.html`. Paleta escolhida pelo usuário em 25/11/2026 (a "alternati
 - **Grade que se estende:** `calFaixaHoras_(dias)` recalcula `CAL_HORA_INI` e `CAL_HORA_FIM` a cada `calRender` — 6h às 22h, ou até a sessão que estiver fora disso nos dias mostrados (fecha o débito 8.95-3).
 - **Ícones nos botões de aviso:** `#i-mail` em "Enviar e-mail agora" e `#i-whats` em "Avisar pelo WhatsApp" (símbolos criados pela Frente B no 19.4); o texto do botão troca por `ageBtnRotulo_`, que preserva o ícone.
 - Roteiro de tela `..\PACOTE_14_14_fluxo.js` (390 e 1280, temas claro e escuro).
+
+## Pacotes 14.15 a 14.42 — onde está o registro
+
+Este documento não recebeu seção própria para os Pacotes 14.15 a 14.42 (25/11 a 05/12/2026). As regras de cada um estão no parágrafo da Agenda do `CLAUDE.md` do repositório (uma entrada por pacote) e o detalhe em `..\VMC-offline\PACOTE_<N>_RELATORIO.md`.
+
+## Pacote 14.43 — Sessão agendada em cima da hora e link do Google Maps do local (05/12/2026)
+
+- **Fase da sessão.** `_ageFase_(dataIso, hora, dur, agora)` no servidor (pura) e `ageFase_(s)` na tela: `antes`, `durante` (começou e não terminou, pela duração) ou `depois`. É a única regra que diz se a sessão está em andamento.
+- **Em andamento.** `profSalvarSessao` devolve `aviso: 'clique'` também para a sessão em andamento; `profAvisarSessao` troca o lembrete pelo e-mail do agendamento; o e-mail não leva link de confirmar, reagendar ou cancelar. `confirmarSessaoPorLink` responde `codigo: 'andamento'` com dia, hora, modalidade, endereço, mapa e sala — **não grava nada**. Os links de cancelar e reagendar e `_ageConfirmaAberta_` continuam fechando no início da sessão.
+- **Terminada.** `profAvisarSessao` responde `motivo: 'terminou'` (menos para cancelamento e recorrentes); na tela, `ageAbrirAviso_` não abre o cartão.
+- **Link do Maps.** Coluna `mapa_link` no fim de `COLUNAS_LOCAIS`. `_mapaLinkLimpo_` (pura) só aceita endereço https do Google Maps, sem `..` nem `/url`; vale na gravação (`profSalvarLocal`, que não apaga o link quando o campo não vem) e na leitura (`_locaisLer_`). `_ageMapaDe_(cfg, dataIso, localId)` devolve o link do local da sessão ou, sem ele, `_ageMapa_` (busca pelo endereço); é o único caminho do campo `mapa` das leituras e do botão do e-mail.
+- **WhatsApp** (`ageWhatsLink_`). "Sua sessão" em todas as mensagens. Na sessão em andamento, a mensagem vai em linhas com o link direto: a sala do Meet ou `s.mapa`.
+
+## Pacote 14.44 — Nome e endereço na mensagem presencial e mapa na página do link (06/12/2026, só frontend)
+
+- Em `ageWhatsLink_`, a presencial em andamento leva, um por linha, o nome do local (se não for deduzido), `s.mapa` e o endereço.
+- `ageMapaHtml_(s)` desenha o mapa do endereço (quadro do Google, classe `.age-mapa`) na página do link da sessão presencial, depois de `ageOndeHtml_`. A CSP do `index-dev.html` ganhou `frame-src https://www.google.com`.
+
+## Pacote 14.45 — Lentidão: leitura em lote (06/12/2026, só backend)
+
+- **Medição.** Cada aba lida sozinha custa cerca de 0,3 s (`getLastRow` 0,09 + `getDataRange().getDisplayValues()` 0,19); `getSheetByName` e `getName` custam 1 a 2 ms. Dez abas, uma a uma, 4,0 s; as dez num `batchGet`, 0,18 s.
+- **Motor.** `_loteCom_(controle, nomes, fn)` pede de uma vez as abas que `fn` vai ler (`Sheets.Spreadsheets.Values.batchGet`, `FORMATTED_VALUE` — os mesmos textos de `getDisplayValues`, com as células vazias do fim da linha cortadas) e guarda os valores em `_MEMO_.age.lote`, um Map cuja chave é o objeto da aba (a instância de `_ageAba_`). `_loteTomar_(aba)` entrega os valores uma vez; `_lembretesLer_` e `_ageConfigLer_` usam-no e, sem lote, leem como sempre.
+- **Onde.** `_ageCtx_` (`_loteAgenda_()`), `profLerAgenda` (mais `Lembretes_Agenda`, `Mensagens`, `Envios_Email`), `_finCtx_` (`_loteFin_()`) e `profLerFinanceiro`. As listas são funções porque algumas constantes de nome de aba são declaradas mais abaixo no arquivo.
+- **Regras de segurança.** (1) Só nos pedidos do site: o gatilho `enviarLembretes_` marca `_MEMO_.age.semLote`, e função chamada à mão não tem memória da chamada. (2) O lote vive só dentro do `_loteCom_` mais externo; o que sobra é jogado fora na saída, inclusive com exceção. (3) `_ageGravar_`, `_ageEsquecer_`, `_ageConfigGravar_` e `_garantirColunas_` (ao criar coluna) chamam `_loteLimpar_()`. (4) `SpreadsheetApp.flush()` antes do pedido. (5) Qualquer falha da Sheets API = leitura de sempre, sem log e sem erro. (6) Aba que não existe, que já foi pedida ou que já está em `_MEMO_.age.linhas` não entra no pedido; com menos de duas abas não há pedido.
+- **Como estender.** Leitor novo que queira o lote pega a aba por `_ageAba_` e lê por `_lembretesLer_`; a aba entra na lista do contexto. Quem gravar em aba da Controle por fora dos quatro pontos acima, dentro de um `_loteCom_`, chama `_loteLimpar_()`. A chave `LOTE_LIGADO` desliga tudo.
+- **Fora do lote.** `lerAbaComoObjetos` (aba Pacientes, com `getValues` e datas) e as leituras por `controle.getSheetByName` direto.
+- **Resultado (conta do dono, tempo no servidor, 16 rodadas alternadas, respostas idênticas).** Agenda da semana 3,3 → 1,4 s; Início 3,1 → 1,2 s; financeiro do mês 1,9 → 0,8 s.
