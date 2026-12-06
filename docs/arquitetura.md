@@ -2407,9 +2407,295 @@ Só `index-dev.html`. Paleta escolhida pelo usuário em 25/11/2026 (a "alternati
 - **Ícones nos botões de aviso:** `#i-mail` em "Enviar e-mail agora" e `#i-whats` em "Avisar pelo WhatsApp" (símbolos criados pela Frente B no 19.4); o texto do botão troca por `ageBtnRotulo_`, que preserva o ícone.
 - Roteiro de tela `..\PACOTE_14_14_fluxo.js` (390 e 1280, temas claro e escuro).
 
-## Pacotes 14.15 a 14.42 — onde está o registro
+## Pacote 14.15 — Janela da sessão (etapa 2 do plano de correções, parte 2 — 25/11/2026)
 
-Este documento não recebeu seção própria para os Pacotes 14.15 a 14.42 (25/11 a 05/12/2026). As regras de cada um estão no parágrafo da Agenda do `CLAUDE.md` do repositório (uma entrada por pacote) e o detalhe em `..\VMC-offline\PACOTE_<N>_RELATORIO.md`.
+Tela e servidor; nenhuma ação nova. O nome da época era "janela da consulta" (a palavra virou "sessão" no 14.21).
+
+- **Paciente pela busca, só pelo nome.** Nenhum nome aparece antes de digitar; na busca e na janela aparece só o nome — nem sigla nem e-mail (decisão do usuário).
+- **Nada grava antes do Salvar.** O status deixou de gravar ao ser trocado: vai em `dados.situacao` de `profSalvarSessao`, numa chamada só; a regra é uma (`_ageStatusCampos_`), usada também pelo bloco do Início. Campo novo do painel entra em `ageFoto_` (a comparação do "Sair sem salvar?"). No quadro "Sua conta do Google", a opção dos compromissos pessoais tem Salvar próprio.
+- **Faixa** (`ageFaixa_`): diz o quê e para quem e some sozinha; a de erro e a que traz botão ficam.
+- **Sessões recorrentes.** `profEditarSerie` não refaz a sessão que continua na regra (ela guarda a confirmação do paciente e o pedido pendente), fecha como `sem_efeito` o pedido da sessão que sai e aceita `desfazer: true`. Depois de mudar as recorrentes o painel continua aberto (`agePainelDe_`). "Alterar" fica abaixo de Data e Hora; "Não se repete" numa sessão recorrente abre "Deixar de repetir", com a lista antes de confirmar.
+
+## Pacote 14.16 — "Nova sessão" e "Bloquear datas" no topo da Agenda (etapa 2, parte 3 — 25/11/2026)
+
+Tela e servidor; nenhuma ação nova. Os dois botões foram reunidos no botão "Novo" no 14.32.
+
+- A leitura da Agenda devolve `bloqueios_futuros` (todos os bloqueios de hoje em diante, sem depender da semana mostrada); a grade continua com `bloqueios`, só do período.
+- A tela dos bloqueios lista, edita e apaga; o formulário aberto pela lista leva `p.soBloqueio` (sem abas, volta para a lista). "Novo bloqueio" vem com "Dia inteiro" marcado.
+- As mensagens dizem qual bloqueio (`ageBloqQuando_`).
+
+## Pacote 14.17 — "Iniciar sessão on-line" e "Sessões de hoje" (etapa 2, parte 4 — 25/11/2026)
+
+Tela e servidor. Com ele a etapa 2 ficou concluída (14.14 a 14.17).
+
+- **Um nome só.** "Iniciar sessão on-line" é o nome do botão para o profissional e para o paciente, na tela e no e-mail.
+- `ageSalaBotoes_` desenha "Iniciar sessão on-line" e "Copiar link para o paciente" (Início e janela da sessão). No cartão da Agenda, a câmera (`.cal-ev-cam`) abre a sala e o resto do cartão abre a janela.
+- **Bloco "Sessões de hoje" no Início:** lê `sessoes_hoje`, que vem na leitura que o Início já fazia (`_finInicio_` → `_hojeVisao_`) — nenhuma chamada nova. Sessão cancelada não aparece.
+- Os botões da sala só existem em sessão on-line ainda agendada.
+
+## Pacote 14.18 — Os nomes do status (etapa 3, parte 1 — 25/11/2026, só frontend)
+
+- "Status da sessão", "Agendada", "Realizada" e "Falta" em todo lugar (janela, cartão e legenda da Agenda, blocos do Início, tela do paciente). Só texto de tela: os valores gravados continuam vazio, `realizada` e `falta`, e nenhuma sessão gravada precisou de conversão.
+- Decisão do usuário colhida nesta rodada: o pedido de reagendar do paciente cancela a sessão na hora (construído no 14.22).
+
+## Pacote 14.19 — Cancelar pelo campo "Status da sessão" (etapa 3, parte 2 — 25/11/2026)
+
+Tela e servidor. O botão de cancelar e a tela separada do cancelamento saíram.
+
+- **"Cancelada" é opção do campo.** As três linhas (quem cancelou, antecedência, cobrança) e a mensagem ao paciente vêm do servidor sem gravar: `profCancelarSessao` com `simular: true`, pedido por `iniLerQuieto`.
+- **Prazo** conta de quando o paciente avisou (`avisou_em`, nunca no futuro). `cobrar` é o clique do profissional sobre a regra: só a sessão aberta, só cancelamento do paciente; na falta, por `_ageStatusCampos_`. Cancelada pelo profissional nunca é cobrada.
+- **A sessão cancelada continua na leitura do profissional**, cobrada ou não, sem ocupar o horário (`_ageCanceladaVisivel_`); quem decide ocupação continua sendo `_ageAtiva_`. Neste pacote ela ficava desenhada na grade — mudado no 14.24 (lista própria abaixo da grade).
+- O motivo (`cancel_motivo`) nunca vai para a tela do paciente. O texto do e-mail de cancelamento mora em `_ageTextoCancelamento_`; o e-mail continua saindo só com o clique (14.13).
+
+## Pacote 14.19.1 — Cores e sinais da Agenda (25/11/2026, só frontend)
+
+- Presencial em verde-água (`--cal-ev-presencial`; o laranja do 14.14 saiu) e on-line em azul (`--cal-ev-online`). A barra lateral é só do status: verde na realizada, vermelha na falta.
+- Canceladas com contorno tracejado e nome riscado: a cobrada em amarelado com a carteira (`#i-wallet`), a não cobrada em cinza com a carteira riscada (`#i-wallet-off`). As entradas das canceladas na legenda saíram no 14.24 (a grade deixou de desenhá-las); a cor de fundo do cartão passou a ser a do local no 14.38.
+- Regra que ficou: todo estado novo na grade entra com marca própria e com entrada na legenda.
+
+## Pacote 14.20 — Política de cobrança, regras de agendamento e cancelamento pré-preenchido (etapa 3, parte 3 — 25/11/2026)
+
+Tela e servidor. Tudo é configuração de cada profissional, na `Config_Agenda`, com padrão igual ao comportamento anterior.
+
+- **Política de cobrança** (cartão na Grade de Atendimento): `prazo_cancelar_horas` (o prazo de cancelar é separado da antecedência para agendar), `cobrar_falta`, `cobrar_cancel_fora`, `cobrar_cancel_dentro`.
+- **Agendamento do paciente:** `agendar_primeiro` e `agendar_ultimo` (antecedência mínima e período aberto; padrão de uma semana), lidos por `_ageAgendarLimites_`. Só o paciente é limitado.
+- **Quem decide cobrança é sempre `_ageCobrada_(evento, noPrazo, ehReposicao, cfg)`** — chamador novo passa a configuração.
+- **Cancelamento na janela:** "Quem cancelou", "Antecedência" e "Cobrança" vêm preenchidos e os três se trocam (`no_prazo` e `cobrar` em `profCancelarSessao`; coluna `cancel_no_prazo`).
+- Decisão do usuário registrada aqui: a palavra é "sessão", nunca "consulta", em tela e e-mail (aplicada no 14.21).
+
+## Pacote 14.21 — A palavra é "sessão" (26/11/2026)
+
+- "Consulta" saiu de todo texto visível, na tela e nos textos do servidor ("Nova sessão", "Criar sessão", "Só esta sessão" etc.). As chaves internas ficam: `aba: 'consulta'`, `.p8-consulta` e `modoConsulta`.
+- As frases da antecedência do cancelamento ficaram como estavam, por palavra do usuário (lista com as horas; sessão cancelada com "dentro do prazo" / "fora do prazo").
+
+## Pacote 14.22 — Status "Reagendada" (26/11/2026)
+
+Tela e servidor; coluna nova `reagendada_para` em `Sessoes`.
+
+- **A sessão reagendada continua `estado = cancelada`** e ganha `reagendada_para` (o id da nova, `rg-<id>`). Quem cria a nova é sempre `_ageReagendar_`: reposição sem cobrança se a original foi cobrada; sessão comum se não.
+- `profCancelarSessao` aceita `opcoes.reagendar {data, hora}`, com prévia no `simular`. Na tela, "Reagendada" é opção do campo "Status da sessão", com nova data e nova hora.
+- **O pedido de reagendar do paciente cancela a sessão na hora.** `profDecidirPedido` aprova (nasce a nova, a confirmar) ou recusa (a original continua cancelada). Fora do prazo o paciente também cancela e pede, com a cobrança pela política (`_ageCancelarPeloPaciente_`); sessão que já passou é recusada.
+- Texto ao paciente sobre prazo e cobrança se monta pela `Config_Agenda` do profissional, nunca com número fixo, e começa pela empatia. No 14.28 o pedido de reagendar deixou de mostrar ao paciente qualquer coisa sobre cobrança.
+
+## Pacote 14.23 — Botão "Cancelar sessão" no topo da janela (26/11/2026, só frontend)
+
+- Na janela da sessão agendada, um botão que só escolhe "Cancelada" no campo do status e leva até as perguntas do cancelamento. Nenhum caminho novo de gravação: quem grava continua sendo o Salvar, por `profCancelarSessao`.
+- O botão foi substituído no 14.24 pela barra de ícones Reagendar · Cancelar · Apagar (`ageStatusAbrir_`).
+
+## Pacote 14.24 — Canceladas fora da grade, "Apagar sessão" e barra de ícones (26/11/2026)
+
+Tela e servidor; ação nova `profApagarSessao`. Substitui a decisão do 14.19 sobre a grade.
+
+- **Grade:** não desenha mais sessão cancelada nem reagendada. A lista "Canceladas e reagendadas" (`calCancRender_`), abaixo da grade, mostra as do período que está na tela.
+- **"Apagar sessão" não destrói a linha:** grava `cancelada_por = 'engano'` e toda leitura a esconde por `_ageSemRegistro_` — **leitura nova de sessões passa por esse filtro**. O pagamento lançado se confere só na hora de apagar.
+- **Barra de ícones** no topo da janela da sessão agendada: Reagendar · Cancelar · Apagar (`ageBarraBtn_`, `ageStatusAbrir_`).
+- Regra de suíte que nasceu aqui: toda suíte termina com `process.exit(falhas ? 1 : 0)`.
+
+## Pacote 14.25 — A janela da sessão em seções que recolhem (26/11/2026, só frontend)
+
+- Cinco blocos com título (Paciente, Data e hora, Status da sessão, Detalhes, Avisos ao paciente): `ageSecao_` desenha, `ageSecAlternar_` recolhe e abre, `ageSecResumos_` escreve o resumo do bloco recolhido.
+- **Recolher só esconde:** campo novo da janela entra dentro de uma seção e continua lido por `ageLer_`. A memória do que ficou recolhido é da página (`AGE_SEC_FECHADAS`), nunca do aparelho. Comando que leva a um campo abre a seção dele antes.
+- O lápis ao lado do nome chama o `pacEdAbrir` do 19.6 ("Editar paciente"); o nome novo volta à janela por `ageNomeMudou_`.
+
+## Pacote 14.26 — Lembrete do profissional na Agenda (26/11/2026)
+
+Tela e servidor; ações novas `profSalvarLembreteAgenda` e `profApagarLembreteAgenda`.
+
+- **Aba `Lembretes_Agenda` na Controle** — não é a aba `Lembretes` da Fase 19. Texto literal; nasce no primeiro lembrete. Leitura e forma por `_lemAgLer_`, `_lemAgSaida_` e `_lemAgEntre_`.
+- **O lembrete não ocupa horário** (nenhuma regra de ocupação o lê), **nunca vai ao paciente e não gera e-mail.**
+- A leitura da Agenda devolve `lembretes` e a do Início `lembretes_hoje`.
+- Na tela: terceira aba "Lembrete" ao tocar num horário vazio (`ageRenderLembrete_`), faixa `.cal-lem` na grade (com entrada na legenda) e linhas `.hoje-lem` no bloco "Sessões de hoje".
+- O espelho na Google Agenda veio no 14.31.
+
+## Pacote 14.26.1 — "Confirmar presença" só perto da sessão (26/11/2026)
+
+Tela e servidor. Decisão do usuário.
+
+- A confirmação abre `confirmar_abre_horas` antes da sessão (`Config_Agenda`, padrão em `CONFIRMAR_ABRE_PADRAO`; campo "Confirmação de presença abre" na Grade).
+- **Quem decide é sempre `_ageConfirmaAberta_` — porta nova de confirmação passa por ela.** Passam hoje: `_ageMinhas_` (tela do paciente), `pacienteConfirmarSessao`, `confirmarSessaoPorLink` (antes da hora responde `codigo: 'cedo'`, com o dia e quando a confirmação abre) e o link no e-mail, em `_ageAvisarPaciente_`.
+- Sessão já confirmada continua confirmada. As suítes antigas da Agenda rodam com `CONFIRMAR_ABRE_PADRAO` gigante; a janela é provada em `scripts/testes/backend_14_26_1.js`.
+
+## Pacote 14.27 — Balão, histórico de eventos e menu "Mais" (26/11/2026)
+
+Tela e servidor; ação nova `profLerHistoricoSessao`.
+
+- **Aba `Eventos_Sessoes` na Controle** (nasce no primeiro evento; precisa da coluna `id` para `_ageLer_`).
+- **O registro mora em `_ageGravar_`:** gravação de sessão que passa por ele já entra no histórico (`_ageLogMudanca_`), e nada vai à planilha antes de `_ageLogGravar_`, chamado no fim do `doPost` e do gatilho. **Entrada nova que grave sessão fora desses dois chama `_ageLogGravar_` no fim.**
+- Quem age vem do crachá (`_AGE_ATOR_`). E-mail ao paciente é anotado em `_ageAvisoLog_` e, se saiu, vira `aviso_ultimo` na sessão.
+- O histórico nunca devolve nome, e-mail ou telefone.
+- Na tela: balão ao parar o mouse no cartão (`calBalaoMostrar_`, só com mouse), botão "Mais" na janela (`ageMaisHtml_`: histórico, próxima sessão, duplicar, mover), vista `historico`, `ageProximaAbrir_`, `ageRLivresRender_` e, na tela do paciente, `sesTresHtml_`.
+
+## Pacote 14.28 — Crédito, pedido que vence e dia e hora preferidos (27/11/2026)
+
+Tela e servidor.
+
+- **Pedido que vence é calculado na leitura e nunca gravado:** `_agePedidosVencer_`, em `_ageCtx_` — quem ler `Pedidos_Agenda` por fora passa a lista por ele. Vence no horário pedido ou `PEDIDO_SEM_DATA_DIAS` depois de feito (pedido só com texto). `profDecidirPedido` recusa com `codigo: 'vencido'`. O vencimento libera o horário e aparece só no sino (evento `venceu`), sem e-mail.
+- **Crédito sai de `_finCtx_`:** alocação em sessão cancelada sem cobrança não conta como usada (`c.devolvidas`) e volta a ser crédito do paciente — nada é apagado.
+- `pacientePedirAgenda` aceita `preferido: true` (dia e hora fora dos horários livres; o texto é opcional).
+- No pedido de reagendar o paciente não lê nada sobre cobrança (palavra do usuário); o cálculo da cobrança não mudou.
+
+## Pacote 14.29 — Sugestões ao reagendar e "Frequência das sessões" (27/11/2026)
+
+Tela e servidor. Último pacote planejado da etapa 3.
+
+- A janela do reagendamento só sugere ao paciente: nunca bloqueia, nunca avisa o profissional.
+- **Quem define a janela é a coluna `frequencia` do cadastro do paciente** (`AGE_FREQUENCIAS`), escolhida pelo profissional em "Editar paciente"; sem escolha, vale a das sessões recorrentes (`_ageJanelaReagendar_`).
+- `lerHorariosLivres` recebe `sessao` (a que está sendo trocada) e devolve `sugeridos` e `janela_dias`, sempre dentro do período aberto ao paciente na Grade. Na tela do paciente, o bloco "Sugestões para você" vem antes de "Outros horários".
+- A leitura do profissional (`profLerHorariosLivres`) não tem sugestões.
+
+## Pacote 14.30 — Tela dos e-mails de sessão (etapa 4, primeiro pacote — 27/11/2026)
+
+Tela e servidor; ações novas `profLerMensagens` e `profSalvarMensagem`. A tela nasceu com o nome "Mensagens" e passou a "Configurações de e-mail" no 14.32.
+
+- **Aba `Mensagens` na Controle:** só o que o profissional mudou (texto literal; nasce no primeiro Salvar). O padrão mora em `MSG_PADRAO`; `restaurar: true` apaga a linha.
+- **Texto, título e assunto de e-mail de sessão saem de `_msgLer_`.** E-mail novo de sessão entra em `MSG_PADRAO` e `MSG_ORDEM`, nunca com texto fixo em `montarEmailSessao`.
+- **Marcadores:** `{paciente}`, `{profissional}`, `{dia}`, `{quando}`, `{antes}`, `{depois}`, `{quantas}`, `{pedido}`, `{onde}`, `{prazo}`. Marcador que não existe some; o texto é escapado.
+- **Hora do e-mail automático:** quem decide é `_msgEnvia_` — nenhum sai entre 22h e 6h59 (vai para as 20h).
+- Segundo lembrete em 36 horas por padrão (era 24); as suítes antigas fixam 24 com `av('MSG_PADRAO.lembrete.horas = 24')`. As caixas de aviso da sessão seguem a tela (`ageAvisoMsg_`).
+
+## Pacote 14.30.1 — Início do profissional no celular (27/11/2026, só frontend)
+
+- Os botões dos blocos do Início ficam dentro do cartão (grade em `.stp-acoes`); item e botões do lembrete no mesmo cartão (`.prof-lem-linha`); ícone novo `#i-copy`.
+- Regra de roteiro: em 390 px, medir se cada botão está dentro do cartão e da tela e usar cada botão, não só abrir a tela.
+
+## Pacote 14.30.2 — Varredura das telas do celular (27/11/2026, só frontend)
+
+- `..\PACOTE_14_30_2_varredura.js` (montado por `..\PACOTE_14_30_2_monta_varredura.py`; `VMC_PASTA=<pasta do pacote>`) abre as telas do profissional e do paciente em 390 e 1280 e mede: página rolando para o lado, botão fora da tela, filho passando da borda do cartão, texto cortado, clicáveis sobrepostos, botão com menos de 44 px, texto de botão em mais de uma linha. Eram 47 telas neste pacote; os defeitos achados foram consertados.
+- Regra que ficou: pacote que mexe em tela roda a varredura e olha as capturas em folhas de contato antes de mostrar; tela nova entra na lista da varredura.
+
+## Pacote 14.31 — Lembrete na Google Agenda e apagar reposição (27/11/2026)
+
+Tela e servidor.
+
+- **Espelho do lembrete:** `_calSincLembretes_`, com as colunas `gcal_evento` e `gcal_sinc` em `Lembretes_Agenda` (`''` nunca foi, `pendente`, `ok`). Roda na resposta das gravações da Agenda (`_ageResposta_`) e no gatilho; mão única; nunca bloqueia; o que falha fica na fila.
+- **O evento do lembrete** (`_calLembreteEvento_`) nunca leva convidado nem sala; o lembrete continua sem ocupar horário e sem ir ao paciente. `profApagarLembreteAgenda` tira o evento do Google antes de apagar a linha (`_calLembreteApagar_`).
+- Evento de lembrete apagado direto no Google só volta quando o lembrete é salvo de novo (o `_calRecolocar_` é só das sessões).
+- **Reposição:** a que ainda está agendada pode ser apagada (`_agePodeApagar_`), e a original volta a poder ser reposta.
+- A varredura das telas do paciente é `..\PACOTE_14_31_varredura_paciente.js`.
+
+## Pacote 14.32 — Barra da Agenda e Configurações (30/11/2026, só frontend)
+
+- **Configurações gerais** entram pelo menu do Início (`cfgAbrirTela('inicio')`; tela `sec-prof-config`); dentro da Agenda a engrenagem abre só as da Agenda (`cfgAbrirTela('agenda', 'agenda')`: Grade e conta). **Entrada nova de configuração vira um `.cfg-item` em `#cfgLista`** (com `data-cfg-agenda` se for da Agenda), nunca um botão novo na barra. O Voltar da Grade e dos e-mails é `cfgVoltarDe_`.
+- A tela `sec-prof-mensagens` chama-se "Configurações de e-mail"; o nome "Mensagens" fica guardado para o chat com o paciente.
+- **Barra da Agenda:** "Novo" (`calNovoEscolher_`: sessão, bloqueio, lembrete), sino, "Conectar agenda" e engrenagem. Menu e notificações são janelinhas presas ao botão (`calPopAbrir_`/`calPopFechar_`; fecham com Esc, clique fora e rolagem).
+- Reposição é a letra "R" no cartão (`.cal-ev-repo`); o status pendente do Início é um campo único (`stpEscolher_`); "Abrir na Agenda" não abre janela (`hojeAbrirAgenda_`).
+
+## Pacote 14.33 — E-mails, parte 2 (30/11/2026)
+
+Tela e servidor.
+
+- **Todo e-mail de sessão liga e desliga em "Configurações de e-mail".** Desligado, não é enviado nem com o clique: `_ageAvisarPaciente_` devolve `desligado_msg` antes da cota e do histórico, e o botão de enviar não aparece na tela (`ageMsgLigada_`).
+- **"Lembrete do dia"** (`lembrete_dia`): automático, 3 horas antes por padrão, com a marca na coluna `lembrete_dia_em` de `Sessoes`.
+- **A coluna `avisos` da sessão se lê sempre por `_ageAvisosDaSessao_`:** sessão antiga herda o lembrete do dia da caixa do segundo lembrete; a marca `sem_dia` guarda o desmarcado.
+- **Botão "Confirmar presença" por e-mail:** segue a caixa da tela (`confirmar` na aba `Mensagens`); `MSG_PADRAO.<tipo>.confirma` diz quem pode levá-lo.
+- O prazo de reagendar e cancelar vai por extenso no e-mail, sem a palavra cobrança.
+
+## Pacote 14.34 — Reagendar e cancelar pelo e-mail (30/11/2026)
+
+Tela e servidor; duas ações públicas novas, `cancelarSessaoPorLink` e `reagendarSessaoPorLink` (até aqui `confirmarSessaoPorLink` era a única ação pública da Agenda).
+
+- **Token com a ação assinada** (`_ageTokenLink_`: `conf`, `canc`, `reag`), válido só para aquela sessão.
+- **Quem acha o alvo é sempre `_ageLinkAlvo_`:** profissional e paciente ativos, sessão agendada que não começou, limite de tentativas. A resposta leva só o que a tela usa (`_ageLinkSessao_`: dia, hora, modalidade e prazo) — nunca nome, e-mail, telefone ou endereço.
+- **Regra de cancelar ou de pedir não se copia para o link:** as duas ações chamam o caminho do paciente (`pacienteCancelarSessao`, `pacientePedirAgenda`, `lerHorariosLivres`).
+- **Cancelar tem dois toques:** sem `confirmar: true` nada é gravado.
+- Os botões "Reagendar" e "Cancelar" do e-mail seguem as caixas `reagendar` e `cancelar` de cada e-mail (`MSG_PADRAO.<tipo>.acoes`).
+- **Na tela**, as páginas `?cancelar=` e `?reagendar=` são as telas do paciente em modo de link (`SES_LINK`, funções `lnk*`). Só o código `vencido` fecha a página; falha passageira mantém a tela.
+
+## Pacote 14.35 — Convite de agenda (01/12/2026)
+
+Tela e servidor.
+
+- **O e-mail de sessão vira convite** (iCalendar `REQUEST`/`CANCEL`) só quando o remetente manda convite (`_emailRemetente_(...).convite`: conta conectada com `gmail.send`, ou o dono com a permissão só de envio). Quem não manda continua com o anexo `sessao.ics`, e toda falha do convite volta para esse caminho — o paciente nunca fica sem o e-mail por causa do convite.
+- **Identificação:** todo e-mail de uma sessão leva o convite daquela sessão, com o mesmo `UID` (o id da sessão); a sessão reagendada usa `id_convite`, o id da sessão de origem. Nas recorrentes, só a primeira data.
+- **Evento:** organizador = a conta que envia; único convidado = o paciente; `RSVP=FALSE`; título neutro. Nada é lido de volta.
+- **Permissão só de envio do dono:** mora na propriedade `envio:<profissional>` (funções `_envio*`), nunca em planilha, resposta ou log, e nada do espelho da agenda a lê. É pedida e retirada por `profAgendaConectar` com `dados.envio`; `_gcalRetorno_` pode devolver `envio` e a `conectar.html` tem a frase própria.
+- **Na tela:** `ageContaConviteHtml_`/`ageContaConvite_` no quadro da conta e a linha do cartão de aviso; a releitura quieta de `ageCarregar_` vale com o quadro da conta aberto.
+- Provado no Google de verdade em 05/12/2026 (parte 1 do Fecho, seção do 14.41). Teste de uma conta para ela mesma não serve: o Google não cria o evento.
+
+## Pacote 14.36 — Os e-mails do profissional (02/12/2026)
+
+Tela e servidor; ações novas `profSalvarEmailProprio`, `profEnviarEmailProprio` e `profCancelarEnvioEmail`; `profLerMensagens` devolve `meus`.
+
+- **Dados:** modelos livres na aba `Emails_Proprios` e um registro por envio na aba `Envios_Email` (texto literal; estados `marcado`, `enviando`, `enviado`, `cancelado`, `falhou`).
+- **Nada sai sozinho:** só com o clique e a confirmação na tela, ou no dia e hora que o profissional marcou (`enviarEmailsMarcados_`, no fim de `enviarLembretes_`). O envio marcado não sai entre 22h e 6h59.
+- **Trava:** `profEnviarEmailProprio` fica fora de `ACOES_COM_TRAVA` de propósito — marca e fecha o envio dentro da trava e manda os e-mails fora dela. Todo envio leva `id_envio` (pedido repetido não envia de novo); acima de `MEU_AGORA_MAX` pacientes o "Enviar agora" vai para a fila do gatilho. Quem confere um envio dentro da trava chama `_ageEsquecer_(aba)` antes de `_ageLer_`. Todo `enviando` fecha em `try/finally`; o que ficar preso vira `falhou` (`interrompido`).
+- **Sigilo:** cada paciente recebe sozinho, sem botão, sem link e sem convite; destinatários só ativos com e-mail; a leitura devolve só sigla e nome; o texto nunca vai para log. Cota `proprios` por profissional (`_reservarEmail_(cota, quantos, dono)`).
+- **"Lembrar de agendar"** é o décimo e-mail de `MSG_ORDEM` (`agendar`): sai com o clique no menu "Mais" da sessão e leva o botão "Agendar sessão" (`?ir=sessoes`).
+- **Na tela**, o estado mora em `MEU`; estado novo de tela do profissional entra na saída do sistema no mesmo pacote (`meuZerar_`).
+- Provado no Gmail de verdade em 05/12/2026 (parte 1 do Fecho); o envio marcado para dia e hora não foi provado de verdade.
+
+## Pacote 14.36.1 — WhatsApp nas mensagens da sessão e aviso "ainda não agendou" (02/12/2026)
+
+Tela e servidor; nenhuma ação nova.
+
+- **WhatsApp:** no menu "Mais" da sessão, o botão ao lado do de e-mail (`ageMsgWhats_`, `ageMsgWhatsTexto_`). O sistema só abre o WhatsApp do profissional com o texto pronto e registra o toque em `Envios_Email` (coluna `canal`); `profEnviarEmailProprio` com `dados.canal = 'whatsapp'` nunca envia nada. Serviço de fora abre por botão com `window.open`, nunca por link com `href="#"`.
+- O lembrete de agendar por e-mail também é registrado (`modo: 'agendar'`, `_meuRegistrarUm_`, com `id_envio`).
+- **Aviso ao profissional calculado na leitura, nunca gravado:** `_ageNaoAgendou_` (evento `nao_agendou` em `_ageEventos_`, no sino e no Início). Prazo em `avisar_dias` da aba `Mensagens` (opções em `MSG_AVISAR_DIAS`; 0 = não avisar; campo `#msgAvisar` em "Lembrar de agendar"), contado do último lembrete por e-mail ou WhatsApp.
+- **Não avisa** quem tem sessão não cancelada em data e hora posteriores ao lembrete nem quem tem pedido pendente ainda não vencido. Regra nova de "o paciente não fez" compara com o momento do lembrete, nunca só com o futuro.
+- Leitura nova no Início leva pré-filtro antes de abrir outra aba. `_agendaApagarDoPaciente_` apaga também os envios feitos só para o paciente.
+- Não provado com o WhatsApp de verdade. Os rótulos dos dois botões mudaram no 14.42.
+
+## Pacote 14.36.2 — Alvos de toque na anamnese e na área administrativa (03/12/2026, só frontend)
+
+- Alvo de toque de 44 px na anamnese (`index-dev.html`) e no `admin.html`. Achado pela varredura do Fecho.
+- **`..\FECHO_varredura.js`** (`VMC_PASTA=<pasta>`) varre as telas que as outras duas varreduras não abrem — anamnese passo a passo e revisão, "Meus registros" com dados, escala até o resultado, área administrativa por dentro — com o `Código.js` real. Pacote que mexe nessas telas roda as três. A varredura abre a tela pela função de entrada (`abrirModulo('anamnese')`, `autoAbrirHistorico`, `escAbrirHistorico`, `escAbrirPainel`), nunca só por `abrirSecao`.
+- No mesmo fechamento (partes 2 a 5 do Fecho), sem mudança de código: o lembrete do profissional foi provado na Google Agenda de verdade e a lentidão foi medida por passo (os consertos vieram no 14.41 e no 14.45). Tempo medido fora do `doPost` só vale com `_memoZerar_(true)`.
+
+## Pacote 14.37 — Arrastar a sessão na grade (27/11/2026, só frontend; Frente B)
+
+Etapa 8. Publicado antes do 14.32, sobre o servidor do 14.31.
+
+- **Arrastar a sessão agendada** para outro dia ou horário, com o mouse e por toque (segurar o cartão por cerca de meio segundo: `ARR_TOQUE_MS`). O toque rápido continua abrindo a sessão; deslizar continua rolando a tela.
+- **Hora livre:** o cartão anda de 5 em 5 minutos (`ARR_PASSO_MIN`), sem encaixe de 30 em 30. O horário anterior fica livre enquanto arrasta e enquanto a confirmação está aberta.
+- **Nada vai ao servidor antes do "Mover"** (`arrConfirmar_`). Quem grava é `profSalvarSessao`, a mesma ação do Salvar da janela, com `simular` para a lista das seguintes nas recorrentes ("Só esta sessão" ou "Esta e as seguintes"). Horário bloqueado ou ocupado: o servidor recusa e o cartão não sai do lugar.
+- O cartão que anda é uma cópia flutuante, para a grade poder ser redesenhada (troca de dia) no meio do arrasto. O bloco é o das funções `arr*` (estado em `ARR`); em `ageDesenharDia_` entraram só duas linhas.
+- Sessão realizada, com falta ou cancelada não se arrasta; lembrete e bloqueio também não. Depois de mover, a sessão volta a ficar a confirmar e o cartão "Avisar o paciente" aparece (o e-mail continua só com o clique).
+
+## Pacote 14.38 — Locais de atendimento (30/11/2026; Frente B)
+
+Etapa 9, primeiro pacote. Tela e servidor; ação nova `profSalvarLocal` (com crachá, na trava).
+
+- **Aba `Locais` na Controle** (`COLUNAS_LOCAIS`; só nasce no primeiro Salvar) e coluna `local` no fim de `Sessoes`. O on-line é um local como os outros.
+- **Sem cadastrar nada, tudo igual:** os locais são deduzidos da configuração (`_locaisDeduzidos_`); a leitura é `_locaisLer_`, e os locais vão dentro da configuração da Agenda.
+- `_ageLocalDe_(cfg, x)` decide o local da sessão; `_ageEndereco_(cfg, data, localId)` devolve o endereço dele — e-mail, mapa e página de confirmação usam o endereço do local da sessão.
+- **Travas:** nome repetido, cor fora da paleta, tipo de local com sessão não muda, sempre sobra um local ativo de cada tipo. Editar sessão sem mandar o local mantém o gravado.
+- **Tela:** "Locais de atendimento" nas Configurações da agenda (`locAbrirTela`, funções `loc*`); o fundo do cartão da Agenda é a cor do local e a legenda troca "Tipo de sessão" por "Locais" (a barra lateral continua só do status); na janela da sessão, o campo "Local" no lugar de "Modalidade". Os campos de endereço saíram da Grade de Atendimento.
+- As cores do evento na Google Agenda continuam por modalidade. A coluna `mapa_link` do local veio no 14.43.
+
+## Pacote 14.39 — Horários por local e o paciente vê o local (30/11/2026; Frente B)
+
+Etapa 9, segundo pacote. Tela e servidor; nenhuma ação nova.
+
+- **Colunas novas:** `locais` em `Grade_Horarios` e `local` no fim de `Pedidos_Agenda`.
+- `_ageJanelaLocais_(cfg, j, data)` decide os locais de um período numa data; `_ageLivres_` devolve `locais` em cada horário (id, nome, tipo, endereço — nunca valor nem cor).
+- `pacienteAgendarSessao` e `pacientePedirAgenda` aceitam `dados.local` (opcional: página antiga continua funcionando). Local inexistente ou desativado na Grade é recusado (`sem_local`); período cujo local não vale na data não oferece horário.
+- **Períodos que já existiam** continuam seguindo a regra antiga até alguém mexer neles.
+- **Aprovação do pedido:** a sessão nasce no local do pedido; aprovada em outro horário, nasce onde a Grade atende ali.
+- **Link público de reagendar (14.34):** continua devolvendo só dia, hora e modalidades, sem a lista de locais; a sessão reagendada por ele mantém o local da original.
+
+## Pacote 14.40 — Filtro da Agenda e bloqueio por local (30/11/2026; Frente B)
+
+Etapa 9, terceiro e último pacote. Tela e servidor; nenhuma ação nova.
+
+- **Filtro por local:** cada local da legenda é um botão que mostra ou esconde as sessões dele na grade (`calFiltroAlternar_`, `calFiltroLimpar_`, `calFiltroAviso_`). O estado é só da página (`CAL_FILTRO`): ao recarregar, volta tudo. No celular os botões ficam no topo da grade. A lista "Canceladas e reagendadas" não é filtrada.
+- **Bloqueio por local:** coluna `local` no fim de `Bloqueios` (vazio = todos os locais); o formulário ganhou "Vale para".
+- **`_ageOcupado_` ganhou o parâmetro `localId`:** o bloqueio de um local só conta para sessão daquele local; quem agenda passa o local (`_ageLocalId_`). Os outros locais continuam abertos no mesmo horário.
+- Nos horários livres o local bloqueado sai do horário; a aprovação de pedido recusa o local bloqueado; trocar só o local de uma sessão para um local bloqueado também é recusado. Nas recorrentes, a data em que o local está bloqueado é pulada.
+
+## Pacote 14.41 — Leitura mais rápida e a parte 1 do Fecho (05/12/2026, só backend)
+
+- **Memória do pedido:** `_MEMO_.segredo`, `_MEMO_.dono` e `_MEMO_.gcalCliente` guardam o que `_segredoSessao_`, `_calDoDono_` e `_gcalCliente_` reliam a cada uso. Segredo ausente e falha ao perguntar quem executa não são guardados.
+- **Regra:** valor de propriedade do script ou do cadastro usado em laço ou por várias camadas entra em `_MEMO_`, nunca em variável global solta; nada de `_MEMO_` vai a resposta, planilha ou log.
+- **Resultado:** a leitura da Agenda caiu de 3,7 para 2,6 s no servidor (mediana de 36 leituras de cada lado). Ganho de tempo só se afirma com dezenas de amostras alternando antigo e novo; código novo só vai ao HEAD depois do "Publicar" (os gatilhos rodam o HEAD).
+- **Parte 1 do Fecho (sem código):** o convite de agenda (14.35) foi provado no Google de verdade e os e-mails do profissional (14.36) no Gmail de verdade, na conta de teste de paciente do usuário. Não provados: o envio marcado para dia e hora e a mensagem dentro do WhatsApp.
+
+## Pacote 14.42 — Textos: "reagendar" e os dois botões de envio (05/12/2026)
+
+Tela e servidor; nenhuma regra, ação ou coluna nova.
+
+- "Reagendar" no lugar de "remarcar" em todo texto (assunto do e-mail de reagendamento, avisos ao profissional, aviso do bloqueio, sino, Grade).
+- **Texto padrão que muda e que o profissional pode ter gravado** leva o valor antigo em `MSG_ASSUNTO_ANTIGO`, para `_msgLer_` tratá-lo como o padrão novo.
+- No WhatsApp do "Lembrar de agendar", a frase é a do e-mail com "link" no lugar de "botão" (`ageMsgWhatsTexto_`); "← Corrigir" na revisão da anamnese; os botões do painel de mensagem da sessão são "Enviar no e-mail" (`#i-mail`) e "Enviar no WhatsApp" (`#i-whats`).
 
 ## Pacote 14.43 — Sessão agendada em cima da hora e link do Google Maps do local (05/12/2026)
 
