@@ -751,7 +751,8 @@ function _ageLer_(aba) {
 // ---------- 14.45: leitura em lote ----------
 // Medido em 06/12/2026 na conta do dono: cada aba lida sozinha custa ~0,3 s (ultima linha + valores) e dez abas custam ~4 s;
 // as mesmas dez num pedido so (Sheets API, batchGet) custam ~0,2 s. _loteCom_ pede de uma vez as abas que `fn` vai ler e as
-// entrega a _lembretesLer_ e a _ageConfigLer_ (_loteTomar_). Regras: (1) so dentro do doPost (memoria da chamada ligada);
+// entrega a _lembretesLer_ e a _ageConfigLer_ (_loteTomar_). Regras: (1) so nos pedidos do site (doPost) — o gatilho liga a
+// memoria da chamada mas marca `semLote`, e funcao chamada a mao nao tem memoria;
 // (2) os valores pedidos so valem enquanto `fn` roda — o que sobrar e jogado fora na saida; (3) toda gravacao da Agenda
 // (_ageGravar_, _ageEsquecer_, _ageConfigGravar_) joga o lote fora; (4) antes do pedido, o que esta por gravar e descarregado
 // (a Sheets API nao ve o que o SpreadsheetApp ainda nao gravou); (5) qualquer falha = leitura de sempre, aba por aba.
@@ -759,7 +760,7 @@ function _ageLer_(aba) {
 var LOTE_LIGADO = true;
 function _loteCom_(controle, nomes, fn) {
   var m = _MEMO_.age;
-  if (!LOTE_LIGADO || !m || !controle) return fn();
+  if (!LOTE_LIGADO || !m || m.semLote || !controle) return fn();
   if (!m.lote) m.lote = new Map();
   m.loteNivel = (m.loteNivel || 0) + 1;
   try { _lotePedir_(m, controle, nomes); } catch (e) { m.lote.clear(); }
@@ -1765,6 +1766,7 @@ function _garantirColunas_(aba, lista) {
   lista.forEach(function (col) {
     if (header.indexOf(col) === -1) {
       header.push(col);
+      _loteLimpar_(); // 14.45: coluna nova = o cabecalho que veio no lote ja nao vale
       aba.getRange(1, header.length).setValue(col).setFontWeight('bold');
       // 18.2: coluna de identificacao ja nasce como texto
       if (_colunaTexto_(col)) aba.getRange(1, header.length, aba.getMaxRows(), 1).setNumberFormat('@');
@@ -7089,7 +7091,7 @@ function montarEmailLembrete(tipo, nome, assinatura, detalhe, destino) {
  * Devolve so contagens (nenhuma sigla, nenhum e-mail).
  */
 function enviarLembretes_(quando) {
-  _memoZerar_(true);
+  _memoZerar_(true); _MEMO_.age.semLote = true; // 14.45: o gatilho le aba por aba, como sempre
   var agora = _lemAgora_(quando);
   var r = { ok: true, data: agora.data, hora: agora.hora, profissionais: 0, itens: 0, vencendo: 0, enviados: 0,
     ja_enviados: 0, sem_email: 0, sem_conexao: 0, inativos: 0, sem_cota: 0, falhas: 0 };

@@ -169,7 +169,11 @@ tenta('A', () => {
   ok('A5 o Início faz um pedido em lote', f.ok === true && API.chamadas.length - n >= 1 && API.chamadas.length - n <= 2, API.chamadas.slice(n).map(c => c.faixas.length));
   n = API.chamadas.length;
   h.memo(); S('_ageCtx_')(h.ctrl, false);
-  ok('A6 fora de um pedido do site (gatilho, função à mão) não há lote', API.chamadas.length === n, API.chamadas.length - n);
+  ok('A6 função chamada à mão (sem a memória da chamada) não usa o lote', API.chamadas.length === n, API.chamadas.length - n);
+  av('_memoZerar_(true); _MEMO_.age.semLote = true;'); S('_ageCtx_')(h.ctrl, false); S('_finCtx_')(h.ctrl);
+  ok('A7 com a marca do gatilho (memória ligada, sem lote) não há pedido em lote', API.chamadas.length === n, API.chamadas.length - n);
+  gatilho(quando(2026, 11, 25, 14, 5));
+  ok('A8 o gatilho de verdade roda inteiro sem nenhum pedido em lote', API.chamadas.length === n && /_memoZerar_\(true\); _MEMO_\.age\.semLote = true;/.test(fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8')), API.chamadas.length - n);
 });
 
 /* ---------------------------------------------------------------- B */
@@ -249,6 +253,12 @@ tenta('E', () => {
     _memoZerar_(true);
     _loteCom_(c, [ABA_SESSOES, ABA_SERIES], function () { var a = _ageAba_(c, ABA_SESSOES, COLUNAS_SESSOES, false); _ageLer_(a); saida.tomada = !_MEMO_.age.lote.has(a); _ageEsquecer_(a); saida.depoisDeEsquecer = _MEMO_.age.lote.size; });
     _memoZerar_(true);
+    saida.colunaNova = _loteCom_(c, [ABA_SESSOES, ABA_SERIES], function () {
+      var a = _ageAba_(c, ABA_SERIES, COLUNAS_SERIES, false);
+      _garantirColunas_(a, COLUNAS_SERIES.concat(['coluna_de_prova_1445']));
+      return _MEMO_.age.lote.size;
+    });
+    _memoZerar_(true);
     try { _loteCom_(c, [ABA_SESSOES, ABA_SERIES], function () { throw new Error('quebrou'); }); } catch (e) { saida.erro = String(e.message); }
     saida.sobra3 = _MEMO_.age.lote.size; saida.nivel = _MEMO_.age.loteNivel;
     var abaS = c.getSheetByName(ABA_SESSOES), ln = _lembretesLer_(abaS).filter(function (x) { return x.id === 'lote-prova-1'; })[0];
@@ -260,6 +270,7 @@ tenta('E', () => {
   ok('E2 o que sobra do lote é jogado fora na saída', r.sobra === 0 && r.sobra2 === 0, r);
   ok('E3 pedido dentro de pedido: o de dentro só pede o que falta e só o de fora limpa', r.aninhado[0] === 4 && r.aninhado[1] === 4, r.aninhado);
   ok('E4 cada aba do lote é entregue uma vez; _ageEsquecer_ também joga o lote fora', r.tomada === true && r.depoisDeEsquecer === 0, r);
+  ok('E6 coluna criada no meio da leitura joga o lote fora', r.colunaNova === 0, r.colunaNova);
   ok('E5 erro dentro da leitura: o erro sobe e o lote não fica para trás', r.erro === 'quebrou' && r.sobra3 === 0 && r.nivel === 0, r);
 });
 
