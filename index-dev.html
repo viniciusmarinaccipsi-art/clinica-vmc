@@ -849,7 +849,7 @@ body.vmc-largo .topbar-in{max-width:1360px;}
 .prt-nota-priv-l{display:inline-flex;align-items:center;gap:6px;min-height:var(--hit-min);font:var(--t-body-sm);color:var(--c-ink-2);cursor:pointer;}
 .prt-nota-priv-l input{width:20px;height:20px;}
 .prt-nota-ferr{display:flex;flex-wrap:wrap;gap:var(--s-1);margin:0 0 var(--s-2);}
-.prt-nota-bt{padding:0 var(--s-2);}
+.prt-nota-bt{padding:0 var(--s-2);min-width:var(--hit-min);}
 .prt-nota-risco-bt{color:var(--c-risk-ink);}
 .prt-nota-txt{min-height:88px;padding:10px 12px;border:1.5px solid var(--c-line);border-radius:var(--r-field);background:var(--c-surface);color:var(--c-ink);font:var(--t-body);overflow-wrap:anywhere;cursor:text;}
 .prt-nota-txt:focus{outline:2px solid var(--c-action);outline-offset:1px;border-color:var(--c-action);}
@@ -29163,6 +29163,9 @@ async function prtEvoSalvar_() {
   var algum = PRT_EVO_SECOES.some(function (x) { return String(ed.campos[x[0]] || '').trim(); });
   if (!algum) { PRT.msg = { erro: true, texto: 'Escreva a evolução antes de salvar.' }; prtRender_(); return; }
   PRT.salvando = true; PRT.msg = null; PRT.sair = false; prtRender_();
+  var fotoEvo = JSON.stringify(ed.campos);
+  if (ed.fotoEnvio && ed.fotoEnvio !== fotoEvo) ed.idEnvio = vmcNovoIdEnvio_(); // 21.2: texto mudado depois de um envio sem resposta vai com id novo
+  ed.fotoEnvio = fotoEvo;
   var r = await chamarServidor('profSalvarEvolucao', { siglaPaciente: sigla, dados: { sessao_id: s.id, base: ed.base, id_envio: ed.idEnvio, campos: ed.campos } });
   PRT.salvando = false;
   if (PRT.sigla !== sigla || !HIS.dados) return; // trocou de paciente no meio
@@ -29406,6 +29409,9 @@ async function prtNotasSalvar_() {
   if (r.blocos.every(function (b) { return prtNotaVazia_(b.h); })) { PRT.notasMsg = { erro: true, texto: 'Escreva alguma nota antes de salvar.' }; prtRender_(); return; }
   PRT.salvando = true; PRT.notasMsg = null; PRT.notasSair = false; prtRender_();
   var envio = r.blocos.map(function (b) { return { k: b.k, t: String(b.t || '').trim(), h: b.h, p: !!b.p }; });
+  var foto = JSON.stringify([r.modelo, envio]);
+  if (r.fotoEnvio && r.fotoEnvio !== foto) r.idEnvio = vmcNovoIdEnvio_(); // 21.2: o que mudou depois de um envio sem resposta vai com id novo
+  r.fotoEnvio = foto;
   var res = await chamarServidor('profSalvarNotas', { siglaPaciente: sigla, dados: { sessao_id: s.id, base: r.base, id_envio: r.idEnvio, modelo: r.modelo, blocos: envio } });
   PRT.salvando = false;
   if (PRT.sigla !== sigla || !HIS.dados) return; // trocou de paciente no meio
