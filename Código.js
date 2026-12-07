@@ -5198,8 +5198,9 @@ function _excluirPlano_(controle, paciente) {
     anamnese: !!String(paciente.data_anamnese || '').trim() || !!String(paciente.ind_nome || '').trim(),
     registros: parseInt(paciente.ind_total_auto, 10) || 0, escalas: parseInt(paciente.ind_total_escalas, 10) || 0,
     sessoes_saem: sessoes.length - ficam, lembretes: ler(ABA_LEMBRETES).length,
-    ficam: { sessoes: ficam, pagamentos: ler(ABA_FIN_PAGAMENTOS).length, recibos: ler(ABA_FIN_RECIBOS).length } };
-  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos > 0;
+    ficam: { sessoes: ficam, pagamentos: ler(ABA_FIN_PAGAMENTOS).length, recibos: ler(ABA_FIN_RECIBOS).length,
+      evolucoes: Object.keys(ler(ABA_EVOLUCOES).reduce(function (m, e) { if (e.sessao_id) m[e.sessao_id] = 1; return m; }, {})).length } }; // 21.1: sessoes com evolucao (ficam guardadas)
+  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos + p.ficam.evolucoes > 0; // com algo guardado, a sigla nao volta a ser usada (ninguem herda as evolucoes)
   return { plano: p, guardar: guardar, semValor: sessoes.filter(function (x) { return guardar[x.id] && !_finCent_(x.valor); }) };
 }
 
@@ -9993,7 +9994,7 @@ function _ageInicio_(controle) {
 /** Paciente excluido: sessoes e pedidos dele saem (a sigla pode voltar a ser usada por outro paciente). */
 function _agendaApagarDoPaciente_(controle, sigla, guardar) {
   var alvo = _siglaChave_(sigla), fica = guardar || {}; // 19.6: `guardar` = { id da sessao: true } — so vale para a aba Sessoes
-  [[ABA_SESSOES, COLUNAS_SESSOES], [ABA_SERIES, COLUNAS_SERIES], [ABA_PEDIDOS_AGENDA, COLUNAS_PEDIDOS_AGENDA], [ABA_LEMBRETES_AGENDA, COLUNAS_LEMBRETES_AGENDA], [ABA_EVOLUCOES, COLUNAS_EVOLUCOES]].forEach(function (par) { // 14.26: os lembretes vinculados a ele saem junto; 21.1: as evolucoes tambem
+  [[ABA_SESSOES, COLUNAS_SESSOES], [ABA_SERIES, COLUNAS_SERIES], [ABA_PEDIDOS_AGENDA, COLUNAS_PEDIDOS_AGENDA], [ABA_LEMBRETES_AGENDA, COLUNAS_LEMBRETES_AGENDA]].forEach(function (par) { // 14.26: os lembretes vinculados a ele saem junto (21.1: as evolucoes FICAM — decisao do usuario, 07/12/2026: o registro de atendimento da Resolucao CFP 001/2009 fica guardado)
     var aba = _ageAba_(controle, par[0], par[1], false);
     if (!aba) return;
     _lembretesLer_(aba).reverse().forEach(function (x) { if (_siglaChave_(x.sigla) === alvo && !(par[0] === ABA_SESSOES && fica[x.id])) aba.deleteRow(x.__linha); });

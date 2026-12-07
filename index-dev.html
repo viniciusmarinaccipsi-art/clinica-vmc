@@ -12650,7 +12650,8 @@ function pacExPasso2Html_(s) {
   if (f.recibos) fica.push(pacExPlural_(f.recibos, 'recibo', 'recibos'));
   return '<p class="pac-ex-texto">Será apagado:</p><ul class="pac-ex-lista">' + sai.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
     '<p class="pac-ex-texto">A planilha do paciente fica 30 dias na lixeira do seu Google Drive.</p>' +
-    (fica.length ? '<p class="pac-ex-fica">Continua no Fluxo de caixa, com o nome marcado como excluído: ' + esc(fica.join(', ')) + '.</p>' : '');
+    (fica.length ? '<p class="pac-ex-fica">Continua no Fluxo de caixa, com o nome marcado como excluído: ' + esc(fica.join(', ')) + '.</p>' : '') +
+    (f.evolucoes ? '<p class="pac-ex-fica">Continua guardado na sua planilha de controle, fora da tela: ' + esc(pacExPlural_(f.evolucoes, 'evolução de sessão', 'evoluções de sessão')) + ' (registro de atendimento da Resolução CFP 001/2009).</p>' : ''); // 21.1
 }
 async function pacExAvancar() {
   var sigla = PAC_EX.sigla, btn = document.getElementById('pacExBtn'), erro = document.getElementById('pacExErro');

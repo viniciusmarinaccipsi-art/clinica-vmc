@@ -1,6 +1,6 @@
 /* Pacote 21.1 — Evolução Profissional da sessão (aba `Evolucoes` na Controle; registro de atendimento da Resolução CFP 001/2009).
    Cada salvamento é uma versão nova que aponta para a que substitui; a ativa é a que nenhuma outra substitui; quem salva com a tela
-   desatualizada recebe conflito e nada é gravado. Só sessão Realizada; nunca vai ao paciente; sai com o paciente excluído.
+   desatualizada recebe conflito e nada é gravado. Só sessão Realizada; nunca vai ao paciente; fica guardada quando o paciente é excluído (decisão dele, 07/12/2026).
    Blocos: A ler e salvar · B versões e conflito · C recusas · D sigilo · E paciente excluído · T estrutura.
    Agora simulado: quarta, 25/11/2026, 14:00.
    Uso: node scripts/testes/backend_21_1.js */
@@ -208,9 +208,12 @@ tenta('E', () => {
   irPara(2026, 11, 10, 9, 0); sessao(P2, { id: sR2, data: '2026-11-20', hora: '10:00' }); irPara(2026, 11, 25, 14, 0);
   prof('profMarcarSituacao', { id: sR2, situacao: 'realizada', periodo: PER });
   salvar(P2, sR2, '', CAMPOS);
-  const antes = linhasEvo(), deP1 = antes - 1;
+  const antes = linhasEvo();
+  const sim = prof('profExcluirPaciente', { siglaPaciente: P1, simular: true });
+  ok('E1 a simulação da exclusão diz que 1 sessão com evolução fica guardada e que algo fica (a sigla não volta a ser usada)', sim.ok === true && sim.simulacao.ficam.evolucoes === 1 && sim.simulacao.fica_algo === true, sim.simulacao);
+  ok('E2 a simulação não apagou nada', linhasEvo() === antes);
   av("(function (sig) { _agendaApagarDoPaciente_(ctrl, sig, {}); _memoZerar_(); })")(P1);
-  ok('E1 as evoluções do paciente excluído saem; as do outro ficam', linhasEvo() === 1 && h.celula(evoAba(), 2, 'sigla') === P2, [antes, deP1, linhasEvo()]);
+  ok('E3 depois de apagar a agenda do paciente, todas as evoluções continuam na planilha (as dele e as do outro)', linhasEvo() === antes && h.celula(evoAba(), 2, 'sigla') === P1, [antes, linhasEvo()]);
 });
 
 /* ---------------------------------------------------------------- T */
