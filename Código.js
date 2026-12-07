@@ -597,7 +597,6 @@ function _despachar_(acao, payload, s) {
         resposta = profAvisarSessao(s, payload.id, payload.dados);
         break;
 
-
       // Fase 20 - Fluxo de caixa (profissional)
       case 'profLerFinanceiro':
         resposta = profLerFinanceiro(s, payload);

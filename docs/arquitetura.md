@@ -2076,11 +2076,11 @@ Grade (`graCfgEndereco`, `graCfgEnderecoNovo`, `graCfgEnderecoDesde`, `graCfgCal
   pelo mesmo `delta`. `simular` devolve `datas`, `puladas`, `conflito`, `seguintes`. No cliente, `ageSalvar_` chama a
   simulação quando o escopo é `seguintes` e a data mudou, e mostra a vista `listaSeg`; `ageSalvarSeg_` confirma (`AGE.segOk`).
 - **Limite de agendamentos:** existiu só no 14.6; **saiu no 14.7** (todo agendamento do paciente passa pela aprovação).
-- **Valor por paciente:** (a ação própria do 14.6, `profSalvarValorSessao`, saiu no 21.3.1 — débito 8.100; o valor do cadastro é gravado por `profSalvarCadastroFinanceiro`) grava a coluna
-  `valor_sessao` da aba Pacientes da Controle como texto literal (`_lemCelula_`, por `camposServidor` de
-  `_atualizarLinhaPorChave_`); `listarPacientesDoProfissional` devolve `valor_sessao`. Cliente: campo no cabeçalho do paciente
-  (`profBuildHeader_`, valor posto por `.value` em `profValorPintar_`), `profValorSalvar_`, e `ageEscolher_` preenche o valor
-  da nova consulta quando ele está vazio.
+- **Valor por paciente:** coluna `valor_sessao` da aba Pacientes da Controle, texto literal, gravada por
+  `profSalvarCadastroFinanceiro` (o valor chega em centavos e vira reais; `_lemCelula_` + `_atualizarLinhaPorChave_`);
+  `listarPacientesDoProfissional` devolve `valor_sessao`; a tela atualiza a lista no retorno do cadastro financeiro, e
+  `ageEscolher_` preenche o valor da nova sessão quando ele está vazio. A ação própria do 14.6 (`profSalvarValorSessao`)
+  saiu no 21.3.1 (débito 8.100).
 
 ## Pacote 14.7 — Agenda: agendamento do paciente com aprovação (23/11/2026)
 
