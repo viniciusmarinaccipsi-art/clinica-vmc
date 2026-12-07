@@ -207,8 +207,8 @@ tenta('E', () => {
 
 console.log('T. Estrutura e versão');
 tenta('T', () => {
-  ok('T1 VERSAO_PACOTE = 21.2', S('VERSAO_PACOTE') === '21.2', S('VERSAO_PACOTE'));
-  ok('T2 uma ação nova, com crachá, na trava, na Agenda e fora das leituras; 111 no doPost', S('ACOES_COM_TRAVA').indexOf('profSalvarNotas') !== -1 && S('ACOES_DA_AGENDA').indexOf('profSalvarNotas') !== -1 && S('ACOES_PUBLICAS').indexOf('profSalvarNotas') === -1 && S('ACOES_SO_LEITURA').indexOf('profSalvarNotas') === -1 && (fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length === 111);
+  ok('T1 VERSAO_PACOTE = 21.2 ou posterior', /^21\.(2|[3-9]|\d{2})/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
+  ok('T2 uma ação nova, com crachá, na trava, na Agenda e fora das leituras; 113 no doPost (as 2 do 21.2.1)', S('ACOES_COM_TRAVA').indexOf('profSalvarNotas') !== -1 && S('ACOES_DA_AGENDA').indexOf('profSalvarNotas') !== -1 && S('ACOES_PUBLICAS').indexOf('profSalvarNotas') === -1 && S('ACOES_SO_LEITURA').indexOf('profSalvarNotas') === -1 && (fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length === 113);
   ok('T3 colunas da aba nova e os sete modelos', S('COLUNAS_NOTAS_SESSAO').join() === 'id,sigla,sessao_id,substitui,modelo,blocos,salvo_em,salvo_por' && S('NOTAS_MODELOS').join() === 'PADRAO,SOAP,TCC,ANALISE_COMPORTAMENTO,ACT,DBT,ESQUEMAS');
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
   ok('T4 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));

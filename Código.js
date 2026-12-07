@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '21.2';
+var VERSAO_PACOTE = '21.2.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -519,6 +519,12 @@ function _despachar_(acao, payload, s) {
       case 'profSalvarNotas': // 21.2
         resposta = profSalvarNotas(s, payload.siglaPaciente, payload.dados);
         break;
+      case 'profSalvarModeloNotas': // 21.2.1
+        resposta = profSalvarModeloNotas(s, payload.dados);
+        break;
+      case 'profApagarModeloNotas': // 21.2.1
+        resposta = profApagarModeloNotas(s, payload.id);
+        break;
 
       case 'profDecidirPedido':
         resposta = profDecidirPedido(s, payload.id, payload.aprovar, payload.periodo, payload.quando);
@@ -810,7 +816,7 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
 // 14.12: gravacoes da Agenda — nenhuma delas muda a aba Profissionais, entao o cadastro do profissional e lido uma vez por chamada
 var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio',
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
-  'profSalvarEvolucao', 'profSalvarNotas', // 21.1 e 21.2
+  'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -980,7 +986,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarLembrete', 'profEncerrarLembrete', 'profLembrarAgora', // 19.2.1
   'profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio', 'profDecidirPedido', // 14.3; profApagarSessao no 14.24
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
-  'profSalvarEvolucao', 'profSalvarNotas', // 21.1 e 21.2
+  'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -7236,6 +7242,11 @@ var ABA_NOTAS_SESSAO = 'Notas_Sessao';
 var COLUNAS_NOTAS_SESSAO = ['id', 'sigla', 'sessao_id', 'substitui', 'modelo', 'blocos', 'salvo_em', 'salvo_por'];
 var NOTAS_MODELOS = ['PADRAO', 'SOAP', 'TCC', 'ANALISE_COMPORTAMENTO', 'ACT', 'DBT', 'ESQUEMAS'];
 var NOTAS_BLOCO_MAX = 10000, NOTAS_TOTAL_MAX = 45000, NOTAS_BLOCOS_MAX = 30;
+// 21.2.1: "Montar o meu modelo" (palavra dele: "vou deixar também a possibilidade do profissional poder montar o próprio modelo de sessão").
+// Um modelo por linha, na Controle, texto literal; `blocos` = JSON [{k, t}]; apagar so marca `apagado_em` (as notas que usaram o modelo continuam legiveis).
+var ABA_MODELOS_NOTAS = 'Modelos_Notas';
+var COLUNAS_MODELOS_NOTAS = ['id', 'nome', 'blocos', 'criado_em', 'atualizado_em', 'apagado_em'];
+var MODELOS_NOTAS_MAX = 20, MODELO_BLOCOS_MAX = 15;
 var _AGE_LOG_ = [];          // eventos desta execucao, gravados de uma vez no fim (`_ageLogGravar_`)
 var _AGE_DONO_ = new Map();  // aba -> a Controle dela (quem registra precisa saber em que Controle esta)
 var _AGE_LOG_N_ = 0;
@@ -8908,7 +8919,7 @@ function _ageHistorico_(controle, siglaPaciente) {
       valor: x.reposicao_de ? '' : (String(x.valor === undefined || x.valor === null ? '' : x.valor).trim() || pac.valor || ''),
       estado: x.estado || 'agendada', confirmada: !!x.confirmada_em, reposicao: !!x.reposicao_de, reagendada: !!x.reagendada_para }; // 14.24: a etiqueta "Reagendada" do histórico
   }).sort(function (a, b) { var ka = a.data + ' ' + a.hora, kb = b.data + ' ' + b.hora; return ka < kb ? 1 : (ka > kb ? -1 : 0); });
-  return { ok: true, historico: lista, hoje: agora.data, hora: agora.hora, evolucoes: _evoAtivas_(controle, sig), notas: _notasAtivas_(controle, sig) }; // 21.1 e 21.2
+  return { ok: true, historico: lista, hoje: agora.data, hora: agora.hora, evolucoes: _evoAtivas_(controle, sig), notas: _notasAtivas_(controle, sig), modelos_notas: _modelosNotas_(controle, true) }; // 21.1, 21.2 e 21.2.1 (os apagados vêm marcados, para mostrar as notas antigas)
 }
 
 /** 21.1: as evolucoes ativas de um paciente, por sessao: { id da sessao: {id, salvo_em, tipo, registro, ...} }. */
@@ -8991,6 +9002,58 @@ function profSalvarEvolucao(s, siglaPaciente, dados) {
   return { ok: true, evolucao: _evoAtivas_(alvo.controle, sig)[sessao.id] || null };
 }
 
+/** 21.2.1: os modelos de notas do profissional: [{id, nome, blocos: [{k, t}], apagado}]; sem `comApagados`, so os vivos. */
+function _modelosNotas_(controle, comApagados) {
+  return _ageLer_(_ageAba_(controle, ABA_MODELOS_NOTAS, COLUNAS_MODELOS_NOTAS, false)).filter(function (x) { return comApagados || !x.apagado_em; }).map(function (x) {
+    var b = [];
+    try { b = JSON.parse(x.blocos || '[]'); } catch (e) { b = []; }
+    return { id: x.id, nome: x.nome, blocos: Array.isArray(b) ? b : [], apagado: !!x.apagado_em };
+  });
+}
+/** 21.2.1: cria ou edita um modelo de notas do profissional. dados: { id ('' = novo), id_envio, nome, blocos: [{k, t}] }. */
+function profSalvarModeloNotas(s, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _ageProf_(s);
+  if (!alvo.ok) return alvo;
+  var nome = String(d.nome === undefined || d.nome === null ? '' : d.nome).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!nome) return { ok: false, erro: 'Dê um nome ao modelo.' };
+  var entrada = Array.isArray(d.blocos) ? d.blocos : [], blocos = [], chaves = {};
+  for (var i = 0; i < entrada.length; i++) {
+    var b = entrada[i] && typeof entrada[i] === 'object' ? entrada[i] : {};
+    var k = String(b.k || '').trim(), t = String(b.t === undefined || b.t === null ? '' : b.t).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!t) continue;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(k) || chaves[k]) return { ok: false, erro: 'Parametros incompletos' };
+    chaves[k] = true;
+    blocos.push({ k: k, t: t });
+  }
+  if (!blocos.length) return { ok: false, erro: 'Escreva o título de pelo menos um bloco.' };
+  if (blocos.length > MODELO_BLOCOS_MAX) return { ok: false, erro: 'O modelo pode ter até ' + MODELO_BLOCOS_MAX + ' blocos.' };
+  var aba = _ageAba_(alvo.controle, ABA_MODELOS_NOTAS, COLUNAS_MODELOS_NOTAS, true), agora = _lemAgora_().carimbo;
+  var todos = _ageLer_(aba), id = String(d.id || '').trim();
+  if (id) {
+    var x = todos.filter(function (y) { return y.id === id && !y.apagado_em; })[0];
+    if (!x) return { ok: false, erro: 'Este modelo não existe mais.' };
+    _ageGravar_(aba, COLUNAS_MODELOS_NOTAS, x.__linha, { nome: nome, blocos: JSON.stringify(blocos), atualizado_em: agora });
+  } else {
+    if (!_ageIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
+    id = 'mm-' + String(d.id_envio).trim();
+    if (!todos.some(function (y) { return y.id === id; })) {
+      if (todos.filter(function (y) { return !y.apagado_em; }).length >= MODELOS_NOTAS_MAX) return { ok: false, erro: 'Você pode ter até ' + MODELOS_NOTAS_MAX + ' modelos próprios.' };
+      _ageGravar_(aba, COLUNAS_MODELOS_NOTAS, 0, { id: id, nome: nome, blocos: JSON.stringify(blocos), criado_em: agora, atualizado_em: agora, apagado_em: '' });
+    }
+  }
+  return { ok: true, id: id, modelos_notas: _modelosNotas_(alvo.controle) };
+}
+/** 21.2.1: apaga (marca `apagado_em`) um modelo do profissional; as notas que o usaram continuam como estao. */
+function profApagarModeloNotas(s, id) {
+  var alvo = _ageProf_(s);
+  if (!alvo.ok) return alvo;
+  var aba = _ageAba_(alvo.controle, ABA_MODELOS_NOTAS, COLUNAS_MODELOS_NOTAS, false);
+  var x = _ageLer_(aba).filter(function (y) { return y.id === String(id || '').trim(); })[0];
+  if (x && !x.apagado_em) _ageGravar_(aba, COLUNAS_MODELOS_NOTAS, x.__linha, { apagado_em: _lemAgora_().carimbo });
+  return { ok: true, modelos_notas: aba ? _modelosNotas_(alvo.controle) : [] };
+}
+
 /**
  * 21.2: salva uma versao nova das notas de uma sessao realizada. dados: { sessao_id, base, id_envio, modelo, blocos: [{k, t, h, p}] }.
  * Mesmas regras da evolucao: so sessao Realizada do paciente do profissional; `base` velha = conflito e nada gravado; id_envio repetido
@@ -9003,7 +9066,7 @@ function profSalvarNotas(s, siglaPaciente, dados) {
   var sig = _siglaChave_(alvo.sigla);
   if (!_ageIdValido_(d.id_envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
   var modelo = String(d.modelo || '').trim();
-  if (NOTAS_MODELOS.indexOf(modelo) === -1) return { ok: false, erro: 'Modelo de notas desconhecido.' };
+  if (NOTAS_MODELOS.indexOf(modelo) === -1 && !_modelosNotas_(alvo.controle, true).some(function (m) { return m.id === modelo; })) return { ok: false, erro: 'Modelo de notas desconhecido.' }; // 21.2.1: ou um modelo do profissional (mesmo apagado depois, para as notas que ja o usam)
   var sessao = _ageLer_(_ageAba_(alvo.controle, ABA_SESSOES, COLUNAS_SESSOES, false)).filter(function (x) {
     return x.id === String(d.sessao_id).trim() && _siglaChave_(x.sigla) === sig && !_ageSemRegistro_(x);
   })[0];
