@@ -2076,7 +2076,7 @@ Grade (`graCfgEndereco`, `graCfgEnderecoNovo`, `graCfgEnderecoDesde`, `graCfgCal
   pelo mesmo `delta`. `simular` devolve `datas`, `puladas`, `conflito`, `seguintes`. No cliente, `ageSalvar_` chama a
   simulação quando o escopo é `seguintes` e a data mudou, e mostra a vista `listaSeg`; `ageSalvarSeg_` confirma (`AGE.segOk`).
 - **Limite de agendamentos:** existiu só no 14.6; **saiu no 14.7** (todo agendamento do paciente passa pela aprovação).
-- **Valor por paciente:** ação `profSalvarValorSessao(s, siglaPaciente, valor)` (na trava; 72 ações) grava a coluna
+- **Valor por paciente:** (a ação própria do 14.6, `profSalvarValorSessao`, saiu no 21.3.1 — débito 8.100; o valor do cadastro é gravado por `profSalvarCadastroFinanceiro`) grava a coluna
   `valor_sessao` da aba Pacientes da Controle como texto literal (`_lemCelula_`, por `camposServidor` de
   `_atualizarLinhaPorChave_`); `listarPacientesDoProfissional` devolve `valor_sessao`. Cliente: campo no cabeçalho do paciente
   (`profBuildHeader_`, valor posto por `.value` em `profValorPintar_`), `profValorSalvar_`, e `ageEscolher_` preenche o valor

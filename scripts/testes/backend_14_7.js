@@ -60,7 +60,7 @@ const livresProf = (de, pedido) => prof('profLerHorariosLivres', { de: de, pedid
 const P1 = novo('Paula Primeira', 'p1@exemplo.test');
 const P2 = novo('Pedro Segundo', 'p2@exemplo.test');
 grade({ avisos_sessao: 'Nao' });
-prof('profSalvarValorSessao', { siglaPaciente: P1, valor: '280' });
+prof('profSalvarCadastroFinanceiro', { siglaPaciente: P1, dados: { valor: 28000 } }); // 8.100: o valor do cadastro vem do cadastro financeiro
 const uA = uuid();
 
 /* ---------------------------------------------------------------- A */

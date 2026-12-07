@@ -142,27 +142,19 @@ tenta('L', () => {
 /* ---------------------------------------------------------------- V */
 console.log('V. Valor da sessão no cadastro do paciente');
 tenta('V', () => {
-  let r = prof('profSalvarValorSessao', { siglaPaciente: P1, valor: '250,00' });
-  ok('V1 grava o valor no cadastro e devolve o que ficou', r.ok === true && r.valor_sessao === '250,00' && h.celula(h.abaPac, h.linhaDe(h.abaPac, 'sigla', P1), 'valor_sessao') === '250,00', r);
+  // 8.100 (21.3.1): a ação própria do valor saiu; o valor do cadastro vem do cadastro financeiro (centavos), o caminho da tela.
+  let r = prof('profSalvarCadastroFinanceiro', { siglaPaciente: P1, dados: { valor: 25000 } });
+  ok('V1 o cadastro financeiro grava o valor no cadastro do paciente', r.ok === true && h.celula(h.abaPac, h.linhaDe(h.abaPac, 'sigla', P1), 'valor_sessao') === '250', r);
   let lista = prof('profListarPacientes').pacientes;
-  ok('V2 a lista de pacientes traz o valor (e vazio para quem não tem)', lista.filter(p => p.sigla === P1)[0].valor_sessao === '250,00' && lista.filter(p => p.sigla === P2)[0].valor_sessao === '', lista.map(p => [p.sigla, p.valor_sessao]));
-  r = prof('profSalvarValorSessao', { siglaPaciente: P1, valor: '=SOMA(1;2) R$ 300 <b>' });
-  ok('V3 só números, vírgula e ponto ficam (fórmula e marcação não entram)', r.ok === true && r.valor_sessao === '1230' ? true : /^[0-9.,]*$/.test(r.valor_sessao), r);
-  r = prof('profSalvarValorSessao', { siglaPaciente: P1, valor: '0300' });
-  const bruto = h.abaPac.getRange(h.linhaDe(h.abaPac, 'sigla', P1), h.cab(h.abaPac).indexOf('valor_sessao') + 1).getValue();
-  ok('V4 a célula é texto literal (o zero à esquerda fica)', r.valor_sessao === '0300' && String(bruto).replace(/^'/, '') === '0300', bruto);
-  r = prof('profSalvarValorSessao', { siglaPaciente: P1, valor: '' });
-  ok('V5 vazio apaga o valor', r.ok === true && r.valor_sessao === '' && prof('profListarPacientes').pacientes.filter(p => p.sigla === P1)[0].valor_sessao === '');
-  ok('V6 paciente que não existe: recusado', prof('profSalvarValorSessao', { siglaPaciente: 'ZZZ', valor: '100' }).ok === false);
-  ok('V7 crachá de paciente não grava valor', pac(P1, 'profSalvarValorSessao', { siglaPaciente: P1, valor: '1' }).ok === false);
-  ok('V8 sem crachá: recusado', h.post({ acao: 'profSalvarValorSessao', siglaPaciente: P1, valor: '1' }).ok === false);
-  prof('profSalvarValorSessao', { siglaPaciente: P1, valor: '280' });
+  ok('V2 a lista de pacientes traz o valor (e vazio para quem não tem)', lista.filter(p => p.sigla === P1)[0].valor_sessao === '250' && lista.filter(p => p.sigla === P2)[0].valor_sessao === '', lista);
+  ok('V3 a ação antiga não existe mais', prof('profSalvarValorSessao', { siglaPaciente: P1, valor: '1' }).ok === false);
+  prof('profSalvarCadastroFinanceiro', { siglaPaciente: P1, dados: { valor: 28000 } });
 });
 
 /* ---------------------------------------------------------------- T */
 console.log('T. Listas e versão');
 tenta('T', () => {
-  ok('T1 a ação nova está na trava e não é pública nem só leitura', S('ACOES_COM_TRAVA').indexOf('profSalvarValorSessao') !== -1 && S('ACOES_PUBLICAS').indexOf('profSalvarValorSessao') === -1 && S('ACOES_SO_LEITURA').indexOf('profSalvarValorSessao') === -1);
+  ok('T1 a ação do 14.6 saiu das listas (8.100)', S('ACOES_COM_TRAVA').indexOf('profSalvarValorSessao') === -1 && S('ACOES_PUBLICAS').indexOf('profSalvarValorSessao') === -1);
   ok('T2 o valor é coluna do cadastro, não de Sessoes', S('COLUNAS_SESSOES').indexOf('valor_sessao') === -1);
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
   ok('T3 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));

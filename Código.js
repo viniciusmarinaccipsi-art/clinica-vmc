@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '21.2.1';
+var VERSAO_PACOTE = '21.3.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -597,9 +597,6 @@ function _despachar_(acao, payload, s) {
         resposta = profAvisarSessao(s, payload.id, payload.dados);
         break;
 
-      case 'profSalvarValorSessao': // 14.6
-        resposta = profSalvarValorSessao(s, payload.siglaPaciente, payload.valor);
-        break;
 
       // Fase 20 - Fluxo de caixa (profissional)
       case 'profLerFinanceiro':
@@ -995,7 +992,6 @@ var ACOES_COM_TRAVA = [
   'confirmarSessaoPorLink', 'profMarcarEventosVistos', 'profAvisarSessao', // 14.4
   'cancelarSessaoPorLink', 'reagendarSessaoPorLink', // 14.34
   'profAgendaConectar', 'profAgendaDesconectar', 'profAgendaOpcao', // 14.8
-  'profSalvarValorSessao', // 14.6
   'profSalvarCadastroFinanceiro', 'profSalvarConfigFinanceiro', 'profSalvarPagamento', 'profEstornarPagamento', 'profDecidirComprovante', // Fase 20
   'profGerarCobrancas', 'profEnviarCobranca', 'profDescartarCobranca', 'profNaoCobrarSessao', 'profSalvarDespesa', 'profEncerrarDespesaFixa', // Fase 20
   'pacienteEnviarComprovante', 'pacientePedirRecibo', // Fase 20
@@ -9616,22 +9612,6 @@ function _ageSeguintesPlano_(ctx, seguintes, delta, hora, dur, idAberta) {
   plano.movidas.sort(function (a, b) { return a.data < b.data ? -1 : 1; });
   plano.puladas.sort();
   return plano;
-}
-
-/** 14.6: valor da sessao no cadastro do paciente (coluna `valor_sessao` da aba Pacientes da Controle, texto literal). A nova consulta ja abre com ele. */
-function profSalvarValorSessao(s, siglaPaciente, valor) {
-  var auth = _authProfissional_(s);
-  if (!auth.ok) return auth;
-  var profId = auth.profissional.profissional_id;
-  var dono = resolverProfissionalIdPorSigla(siglaPaciente, 'paciente');
-  if (!dono) return { ok: false, erro: 'Paciente nao encontrado' };
-  if (dono !== profId) return { ok: false, erro: 'Este paciente nao pertence a voce' };
-  var controle = abrirControleDoProfissional(profId);
-  var aba = controle ? controle.getSheetByName(ABA_PACIENTES) : null;
-  if (!aba) return { ok: false, erro: 'Paciente não encontrado na Controle.' };
-  var v = String(valor === undefined || valor === null ? '' : valor).replace(/[^0-9.,]/g, '').slice(0, 12);
-  if (!_atualizarLinhaPorChave_(aba, 'sigla', siglaPaciente, {}, { valor_sessao: _lemCelula_(v) })) return { ok: false, erro: 'Paciente não encontrado na Controle.' };
-  return { ok: true, valor_sessao: v };
 }
 
 /** 14.4: zera o contador do sino (guarda o instante em que os eventos foram vistos). */

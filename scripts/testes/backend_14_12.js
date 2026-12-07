@@ -166,7 +166,7 @@ tenta('B', () => {
   r = prof('profDecidirPedido', { id: uP, aprovar: true, periodo: PER });
   ok('B5 aprovar um pedido: a sessão nasce, o pedido sai dos pendentes, tudo igual à planilha', rp.ok !== false && r.ok === true && r.agenda.sessoes.some(x => x.id === 'ag-' + uP) && !r.agenda.pedidos.some(p => p.id === uP) && igualAPlanilha(r), r.erro);
   ok('B6 e, nessa ação, o cadastro do profissional não é relido a cada passo (a aba Profissionais é lida no máximo duas vezes)', leu('objetos:Profissionais') <= 2, leu('objetos:Profissionais'));
-  const v = prof('profSalvarValorSessao', { siglaPaciente: P2, valor: '250' });
+  const v = prof('profSalvarCadastroFinanceiro', { siglaPaciente: P2, dados: { valor: 25000 } }); // 8.100
   const uQ = uuid();
   pac(P2, 'pacienteAgendarSessao', { dados: { id: uQ, data: '2026-12-11', hora: '08:00', modalidade: 'presencial' } });
   r = prof('profDecidirPedido', { id: uQ, aprovar: true, periodo: PER });

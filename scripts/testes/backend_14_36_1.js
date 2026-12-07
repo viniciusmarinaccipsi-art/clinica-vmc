@@ -261,7 +261,7 @@ console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 VERSAO_PACOTE é 14.36.1 ou posterior', /^(14\.(36\.[1-9]|3[7-9]|[4-9]\d)|2\d\.)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 nenhuma ação nova: 110 no doPost', (src.match(/\n      case '/g) || []).length === 113, (src.match(/\n      case '/g) || []).length);
+  ok('T2 nenhuma ação nova: 110 no doPost', (src.match(/\n      case '/g) || []).length === 112, (src.match(/\n      case '/g) || []).length);
   ok('T3 as colunas novas entram no fim das duas abas', S('COLUNAS_MENSAGENS').slice(-1)[0] === 'avisar_dias' && S('COLUNAS_ENVIOS_EMAIL').slice(-1)[0] === 'canal');
   ok('T4 o aviso é calculado na leitura: `_ageNaoAgendou_` não grava', (() => { const a = src.indexOf('function _ageNaoAgendou_'), b = src.indexOf('\n}', a); const corpo = src.slice(a, b); return a > 0 && !/_ageGravar_|setValue|appendRow|_enviarEmail_/.test(corpo); })());
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
