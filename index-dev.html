@@ -9667,8 +9667,7 @@ function profFluxoAdaptar_(acao, dados) {
 }
 function profFluxoEncerrar_(msgOk, resultado) { // 19.0.1: resultado = { cod, idEnvio } da escala recém-aplicada
   const sigla = PROF_FLUXO ? PROF_FLUXO.sigla : '';
-  const volta = PRT_VOLTA && PRT_VOLTA.sigla === sigla ? PRT_VOLTA : null; // 21.3 (8.104): veio da página da sessão
-  PRT_VOLTA = null;
+  const ed = PROF_FLUXO && PROF_FLUXO.edicaoEscala, volta = ed && ed.volta && ed.volta.sigla === sigla ? ed.volta : null; // 21.3 (8.104): veio da página da sessão
   PROF_FLUXO = null;
   autoResetState();
   ESC_STATE.escalaAtual = null; ESC_STATE.respostas = {}; ESC_STATE.inicioPreenchimento = null;
@@ -12102,9 +12101,10 @@ async function profEscalaIniciar_(cod, edicao) {
 function profEditarEscalaAbrir(idxGlobal) {
   const reg = ESC_HIST_STATE.registros[idxGlobal];
   if (!reg || !PROF_SESSAO) return;
-  if (secaoAtivaId() === 'sec-prof-prontuario' && PRT.vista === 'sessao') PRT_VOLTA = { sigla: PRT.sigla, id: PRT.id, aba: PRT.aba }; // 21.3 (8.104)
+  // 21.3 (8.104): aberta pela página da sessão, a edição volta para ela — a volta vive no fluxo e morre com ele, e leva o texto ainda não salvo
+  const volta = (secaoAtivaId() === 'sec-prof-prontuario' && PRT.vista === 'sessao') ? { sigla: PRT.sigla, id: PRT.id, aba: PRT.aba, notas: PRT.notas, rascunhos: PRT.rascunhos } : null;
   escHistFecharDetalhe();
-  profEscalaIniciar_(String(reg.instrumento || '').trim(), { timestamp: String(reg.timestamp || ''), reg: reg });
+  profEscalaIniciar_(String(reg.instrumento || '').trim(), { timestamp: String(reg.timestamp || ''), reg: reg, volta: volta });
 }
 async function profEditarEscalaEnviar_(def) {
   const ed = PROF_FLUXO.edicaoEscala;
@@ -28931,7 +28931,7 @@ var PRT = { sigla: '', vista: 'lista', id: '', aba: 'prep', rascunhos: {}, salva
   notas: {}, notasModelos: null, notasMsg: null, notasConflito: null, notasSair: false }; // 21.2: notas da sessão
 var PRT_DIAS_ANTES = 7;
 function prtZerar_() {
-  PRT.sigla = ''; PRT.vista = 'lista'; PRT.id = ''; PRT.aba = 'prep'; PRT_VOLTA = null; // 21.3
+  PRT.sigla = ''; PRT.vista = 'lista'; PRT.id = ''; PRT.aba = 'prep'; PRT_PREP_TEXTOS = []; // 21.3
   PRT.rascunhos = {}; PRT.salvando = false; PRT.msg = null; PRT.conflito = null; PRT.sair = false; // 21.1: o texto não salvo nunca passa de um paciente para outro
   PRT.notas = {}; PRT.notasModelos = null; PRT.notasMsg = null; PRT.notasConflito = null; PRT.notasSair = false; // 21.2
   var c = document.getElementById('prtConteudo');
@@ -29597,7 +29597,8 @@ function prtPrepHtml_(d, s) {
   if (regs.length) itens.push('<li>' + prtQuantas_(regs.length, 'registro de automonitoramento', 'registros de automonitoramento') + ' (o último em ' + esc(lemDataBR_(regs[regs.length - 1])) + ')</li>');
   var desde = '<div class="prt-prep-cartao prt-prep-desde" id="prtPrepDesde"><h4 class="prt-evo-h"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg> Desde a sessão anterior <small>' + esc(lemDataBR_(ant.data)) + ' → ' + esc(lemDataBR_(s.data)) + '</small></h4>' +
     (itens.length ? '<ul class="prt-prep-lista">' + itens.join('') + '</ul>' : '<p class="prt-sub">Nenhuma escala nem registro de automonitoramento entre as duas sessões.</p>') +
-    (escs.length ? '<button type="button" class="prof-lem-btn" id="prtPrepVerEscalas" onclick="prtAba_(\'escalas\')"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg> Ver em Escalas e Inventários</button>' : '') + '</div>';
+    (escs.some(function (e) { return e.data < s.desde; }) ? '<p class="prt-sub" id="prtPrepJanela">A aba Escalas e Inventários mostra as respondidas no dia da sessão e na semana anterior.</p>' : '') +
+    (escs.some(function (e) { return e.data >= s.desde; }) ? '<button type="button" class="prof-lem-btn" id="prtPrepVerEscalas" onclick="prtAba_(\'escalas\')"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg> Ver em Escalas e Inventários</button>' : '') + '</div>';
   var comb = combinados.length ? '<div class="prt-prep-cartao" id="prtPrepCombinados"><h4 class="prt-evo-h"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg> Combinados em andamento <small>Plano de lembretes</small></h4><ul class="prt-prep-lista">' +
     combinados.map(function (l) { return '<li>' + esc(lemOQue_(l, true)) + ' <small>' + esc(lemRegra_(l)) + '</small></li>'; }).join('') + '</ul></div>' : '';
   var pb = prtPrepBlocos_(ant.nt), notas;
@@ -29616,11 +29617,11 @@ function prtPrepPreencher_() {
   if (PRT.aba !== 'prep') return;
   PRT_PREP_TEXTOS.forEach(function (h, k) { var el = document.getElementById('prtPrepTxt-' + k); if (el) prtNotaMontar_(el, h); });
 }
-/* 21.3 (débito 8.104): "Editar" numa escala aberta pela página da sessão volta para a mesma sessão e aba */
-var PRT_VOLTA = null;
+/* 21.3 (débito 8.104): "Editar" numa escala aberta pela página da sessão volta para a mesma sessão e aba, com o texto não salvo de volta */
 function prtVoltarASessao_(v) {
   if (!v || !PROF_PACIENTE_SEL || PROF_PACIENTE_SEL.sigla !== v.sigla) return;
   PRT.sigla = v.sigla; PRT.vista = 'sessao'; PRT.id = v.id; PRT.aba = v.aba;
+  PRT.notas = v.notas || {}; PRT.rascunhos = v.rascunhos || {};
   abrirSecao('sec-prof-prontuario');
   prtRender_();
 }
