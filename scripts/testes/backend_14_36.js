@@ -338,8 +338,8 @@ console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   const NOVAS = ['profSalvarEmailProprio', 'profEnviarEmailProprio', 'profCancelarEnvioEmail'];
-  ok('T1 VERSAO_PACOTE é 14.36 ou posterior', /^14\.(3[6-9]|[4-9]\d)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 três ações novas: 109 no doPost', (src.match(/\n      case '/g) || []).length === 109, (src.match(/\n      case '/g) || []).length);
+  ok('T1 VERSAO_PACOTE é 14.36 ou posterior', /^(14\.(3[6-9]|[4-9]\d)|2\d\.)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
+  ok('T2 três ações novas: 110 no doPost', (src.match(/\n      case '/g) || []).length === 110, (src.match(/\n      case '/g) || []).length);
   ok('T3 salvar e cancelar gravam dentro da trava da ação; enviar trava só as gravações (o envio fica fora); nenhuma é pública', ['profSalvarEmailProprio', 'profCancelarEnvioEmail'].every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1) && S('ACOES_COM_TRAVA').indexOf('profEnviarEmailProprio') === -1 && NOVAS.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1));
   ok('T4 sem crachá, as três são recusadas', NOVAS.every(a => { h.memo(); return h.post({ acao: a, dados: BASE, id: 'x' }).ok === false; }));
   ok('T5 o paciente não chama nenhuma das três', NOVAS.every(a => pac(P1, a, { dados: Object.assign({ para: { tipo: 'todos' } }, BASE), id: 'x' }).ok === false));

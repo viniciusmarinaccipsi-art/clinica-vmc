@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '14.45';
+var VERSAO_PACOTE = '21.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -513,6 +513,9 @@ function _despachar_(acao, payload, s) {
       case 'profApagarLembreteAgenda': // 14.26
         resposta = profApagarLembreteAgenda(s, payload.id, payload.periodo);
         break;
+      case 'profSalvarEvolucao': // 21.1
+        resposta = profSalvarEvolucao(s, payload.siglaPaciente, payload.dados);
+        break;
 
       case 'profDecidirPedido':
         resposta = profDecidirPedido(s, payload.id, payload.aprovar, payload.periodo, payload.quando);
@@ -804,6 +807,7 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
 // 14.12: gravacoes da Agenda — nenhuma delas muda a aba Profissionais, entao o cadastro do profissional e lido uma vez por chamada
 var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio',
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
+  'profSalvarEvolucao', // 21.1
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -973,6 +977,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarLembrete', 'profEncerrarLembrete', 'profLembrarAgora', // 19.2.1
   'profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio', 'profDecidirPedido', // 14.3; profApagarSessao no 14.24
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
+  'profSalvarEvolucao', // 21.1
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -7212,6 +7217,13 @@ var COLUNAS_SESSOES = ['id', 'sigla', 'data', 'hora_inicio', 'duracao_min', 'mod
 // tipo: mudou | status | cancelada | apagada | reagendada | confirmou | email | whatsapp. quem: profissional | paciente | sistema.
 var ABA_EVENTOS_SESSOES = 'Eventos_Sessoes';
 var COLUNAS_EVENTOS_SESSOES = ['id', 'sessao_id', 'em', 'tipo', 'quem', 'detalhe'];
+// 21.1: Evolucao Profissional da sessao (registro de atendimento da Resolucao CFP 001/2009). Na Controle, que o paciente nunca le;
+// texto literal; cada salvamento e uma linha nova que aponta para a versao que substitui (`substitui`) — nada e regravado por cima.
+// A ativa de uma sessao e a que nenhuma outra substitui. A aba nasce na primeira evolucao.
+var ABA_EVOLUCOES = 'Evolucoes';
+var COLUNAS_EVOLUCOES = ['id', 'sigla', 'sessao_id', 'substitui', 'tipo', 'registro', 'demanda', 'evolucao', 'procedimentos', 'encaminhamentos', 'salvo_em', 'salvo_por'];
+var EVO_CAMPOS = ['tipo', 'registro', 'demanda', 'evolucao', 'procedimentos', 'encaminhamentos'];
+var EVO_MAX = 10000; // caracteres por campo (a celula do Sheets aceita 50 mil)
 var _AGE_LOG_ = [];          // eventos desta execucao, gravados de uma vez no fim (`_ageLogGravar_`)
 var _AGE_DONO_ = new Map();  // aba -> a Controle dela (quem registra precisa saber em que Controle esta)
 var _AGE_LOG_N_ = 0;
@@ -8884,7 +8896,60 @@ function _ageHistorico_(controle, siglaPaciente) {
       valor: x.reposicao_de ? '' : (String(x.valor === undefined || x.valor === null ? '' : x.valor).trim() || pac.valor || ''),
       estado: x.estado || 'agendada', confirmada: !!x.confirmada_em, reposicao: !!x.reposicao_de, reagendada: !!x.reagendada_para }; // 14.24: a etiqueta "Reagendada" do histórico
   }).sort(function (a, b) { var ka = a.data + ' ' + a.hora, kb = b.data + ' ' + b.hora; return ka < kb ? 1 : (ka > kb ? -1 : 0); });
-  return { ok: true, historico: lista, hoje: agora.data, hora: agora.hora };
+  return { ok: true, historico: lista, hoje: agora.data, hora: agora.hora, evolucoes: _evoAtivas_(controle, sig) }; // 21.1
+}
+
+/** 21.1: as evolucoes ativas de um paciente, por sessao: { id da sessao: {id, salvo_em, tipo, registro, ...} }. */
+function _evoAtivas_(controle, sig) {
+  var linhas = _ageLer_(_ageAba_(controle, ABA_EVOLUCOES, COLUNAS_EVOLUCOES, false)).filter(function (x) { return _siglaChave_(x.sigla) === sig; });
+  var substituidas = {};
+  linhas.forEach(function (x) { if (x.substitui) substituidas[x.substitui] = true; });
+  var mapa = {};
+  linhas.forEach(function (x) {
+    if (substituidas[x.id] || !x.sessao_id) return;
+    var atual = mapa[x.sessao_id];
+    if (atual && atual.salvo_em > x.salvo_em) return;
+    var o = { id: x.id, salvo_em: x.salvo_em };
+    EVO_CAMPOS.forEach(function (c) { o[c] = x[c] || ''; });
+    mapa[x.sessao_id] = o;
+  });
+  return mapa;
+}
+
+/**
+ * 21.1: salva uma versao nova da evolucao de uma sessao realizada do paciente.
+ * dados: { sessao_id, base (id da versao que a tela mostrava; '' = nao havia), id_envio, campos: {tipo, registro, demanda,
+ * evolucao, procedimentos, encaminhamentos} }. A versao salva em outra tela depois da `base` volta como conflito
+ * (codigo 'conflito', com a versao atual) e nada e gravado. O mesmo id_envio repetido nao grava de novo.
+ */
+function profSalvarEvolucao(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_ageIdValido_(d.id_envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var sessao = _ageLer_(_ageAba_(alvo.controle, ABA_SESSOES, COLUNAS_SESSOES, false)).filter(function (x) {
+    return x.id === String(d.sessao_id).trim() && _siglaChave_(x.sigla) === sig && !_ageSemRegistro_(x);
+  })[0];
+  if (!sessao || sessao.estado !== 'realizada') return { ok: false, erro: 'A evolução só pode ser salva em sessão com status Realizada.' };
+  var c = d.campos && typeof d.campos === 'object' ? d.campos : {}, campos = {}, algum = false;
+  for (var i = 0; i < EVO_CAMPOS.length; i++) {
+    var v = String(c[EVO_CAMPOS[i]] === undefined || c[EVO_CAMPOS[i]] === null ? '' : c[EVO_CAMPOS[i]]).replace(/\r\n?/g, '\n').trim();
+    if (v.length > EVO_MAX) return { ok: false, erro: 'Um dos campos passou de ' + EVO_MAX + ' caracteres.' };
+    campos[EVO_CAMPOS[i]] = v;
+    if (v && EVO_CAMPOS[i] !== 'tipo') algum = true;
+  }
+  if (!algum) return { ok: false, erro: 'Escreva a evolução antes de salvar.' };
+  var aba = _ageAba_(alvo.controle, ABA_EVOLUCOES, COLUNAS_EVOLUCOES, true);
+  var id = 'ev-' + String(d.id_envio).trim();
+  var ativas = _evoAtivas_(alvo.controle, sig), atual = ativas[sessao.id] || null;
+  if (_ageLer_(aba).some(function (x) { return x.id === id; })) return { ok: true, duplicado: true, evolucao: atual };
+  var base = String(d.base || '').trim();
+  if ((atual ? atual.id : '') !== base) return { ok: false, codigo: 'conflito', erro: 'Esta evolução foi salva em outra tela enquanto você escrevia.', atual: atual };
+  var linha = { id: id, sigla: sig, sessao_id: sessao.id, substitui: atual ? atual.id : '', salvo_em: _lemAgora_().carimbo, salvo_por: 'profissional' };
+  EVO_CAMPOS.forEach(function (k) { linha[k] = campos[k]; });
+  _ageGravar_(aba, COLUNAS_EVOLUCOES, 0, linha);
+  return { ok: true, evolucao: _evoAtivas_(alvo.controle, sig)[sessao.id] || null };
 }
 
 /**
@@ -9928,7 +9993,7 @@ function _ageInicio_(controle) {
 /** Paciente excluido: sessoes e pedidos dele saem (a sigla pode voltar a ser usada por outro paciente). */
 function _agendaApagarDoPaciente_(controle, sigla, guardar) {
   var alvo = _siglaChave_(sigla), fica = guardar || {}; // 19.6: `guardar` = { id da sessao: true } — so vale para a aba Sessoes
-  [[ABA_SESSOES, COLUNAS_SESSOES], [ABA_SERIES, COLUNAS_SERIES], [ABA_PEDIDOS_AGENDA, COLUNAS_PEDIDOS_AGENDA], [ABA_LEMBRETES_AGENDA, COLUNAS_LEMBRETES_AGENDA]].forEach(function (par) { // 14.26: os lembretes vinculados a ele saem junto
+  [[ABA_SESSOES, COLUNAS_SESSOES], [ABA_SERIES, COLUNAS_SERIES], [ABA_PEDIDOS_AGENDA, COLUNAS_PEDIDOS_AGENDA], [ABA_LEMBRETES_AGENDA, COLUNAS_LEMBRETES_AGENDA], [ABA_EVOLUCOES, COLUNAS_EVOLUCOES]].forEach(function (par) { // 14.26: os lembretes vinculados a ele saem junto; 21.1: as evolucoes tambem
     var aba = _ageAba_(controle, par[0], par[1], false);
     if (!aba) return;
     _lembretesLer_(aba).reverse().forEach(function (x) { if (_siglaChave_(x.sigla) === alvo && !(par[0] === ABA_SESSOES && fica[x.id])) aba.deleteRow(x.__linha); });

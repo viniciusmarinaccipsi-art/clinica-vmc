@@ -257,7 +257,7 @@ tenta('F', () => {
 /* ---------------------------------------------------------------- T */
 console.log('T. Estrutura');
 tenta('T', () => {
-  ok('T1 VERSAO_PACOTE = 14.45', S('VERSAO_PACOTE') === '14.45', S('VERSAO_PACOTE'));
+  ok('T1 VERSAO_PACOTE = 14.45 ou posterior (21.1)', /^(14\.45|2\d\.)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
   ok('T2 (controle) a confirmação continua fechando no início da sessão', S('_ageConfirmaAberta_')('2026-11-25', '14:00', { data: '2026-11-25', hora: '14:00' }, {}) === false);
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
   ok('T3 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));

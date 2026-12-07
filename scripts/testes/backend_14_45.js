@@ -277,8 +277,8 @@ tenta('E', () => {
 /* ---------------------------------------------------------------- T */
 console.log('T. Estrutura');
 tenta('T', () => {
-  ok('T1 VERSAO_PACOTE = 14.45', S('VERSAO_PACOTE') === '14.45', S('VERSAO_PACOTE'));
-  ok('T2 o lote nasce ligado e nenhuma ação nova entrou (109)', (() => { const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8'); return /\nvar LOTE_LIGADO = true;/.test(src) && (src.match(/\n      case '/g) || []).length === 109; })());
+  ok('T1 VERSAO_PACOTE = 14.45 ou posterior (21.1)', /^(14\.45|2\d\.)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
+  ok('T2 o lote nasce ligado e nenhuma ação nova entrou (110)', (() => { const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8'); return /\nvar LOTE_LIGADO = true;/.test(src) && (src.match(/\n      case '/g) || []).length === 110; })());
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
   ok('T3 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));
 });

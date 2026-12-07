@@ -130,7 +130,7 @@ tenta('M', () => {
 console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
-  ok('T1 VERSAO_PACOTE é 14.41 ou posterior', /^14\.(4[1-9]|[5-9]\d)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
+  ok('T1 VERSAO_PACOTE é 14.41 ou posterior', /^(14\.(4[1-9]|[5-9]\d)|2\d\.)/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
   ok('T2 o segredo só é lido da propriedade dentro de _segredoSessao_', (src.match(/getProperty\('SEGREDO_SESSAO'\)/g) || []).length === 1);
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));
   ok('T3 o servidor não registrou nenhum erro', inesperados.length === 0, inesperados.slice(0, 5));
