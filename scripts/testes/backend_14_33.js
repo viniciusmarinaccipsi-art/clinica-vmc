@@ -259,7 +259,7 @@ console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 VERSAO_PACOTE é 14.33 ou 14.38 (os dois pacotes saíram no mesmo dia; o número de hoje é conferido em backend_16_11.js)', /^(14\.\d+|2\d\.)/.test(S('VERSAO_PACOTE')));
-  ok('T2 nenhuma ação nova no 14.33 (110 (106 até o 14.35; as 3 dos e-mails do profissional são do 14.36) no doPost desde o 14.34)', (src.match(/\n      case '/g) || []).length === 110);
+  ok('T2 nenhuma ação nova no 14.33 (110 (106 até o 14.35; as 3 dos e-mails do profissional são do 14.36) no doPost desde o 14.34)', (src.match(/\n      case '/g) || []).length === 111);
   ok('T3 a coluna nova entra no fim de Sessoes e a de Mensagens no fim da aba', S('COLUNAS_SESSOES').slice(-2)[0] === 'lembrete_dia_em' && S('COLUNAS_MENSAGENS').indexOf('confirmar') === 7);
   ok('T4 cinco caixas de aviso por sessão', S('AGENDA_AVISOS').join(',') === 'confirmacao,lembrete48,lembrete,lembrete_dia,cancelamento');
   ok('T5 o e-mail desligado é barrado antes de qualquer reserva de cota', src.indexOf("return 'desligado_msg';") < src.indexOf("var forcar = !!(extra && extra.forcar);") && src.indexOf("return 'desligado_msg';") > src.indexOf('function _ageAvisarPaciente_'));
