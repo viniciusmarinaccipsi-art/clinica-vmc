@@ -9032,7 +9032,7 @@ function profSalvarModeloNotas(s, dados) {
   var todos = _ageLer_(aba), id = String(d.id || '').trim();
   if (id) {
     var x = todos.filter(function (y) { return y.id === id && !y.apagado_em; })[0];
-    if (!x) return { ok: false, erro: 'Este modelo não existe mais.' };
+    if (!x) return { ok: false, codigo: 'sumiu', erro: 'Este modelo foi apagado em outra tela.', modelos_notas: _modelosNotas_(alvo.controle, true) };
     _ageGravar_(aba, COLUNAS_MODELOS_NOTAS, x.__linha, { nome: nome, blocos: JSON.stringify(blocos), atualizado_em: agora });
   } else {
     if (!_ageIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
@@ -9042,7 +9042,7 @@ function profSalvarModeloNotas(s, dados) {
       _ageGravar_(aba, COLUNAS_MODELOS_NOTAS, 0, { id: id, nome: nome, blocos: JSON.stringify(blocos), criado_em: agora, atualizado_em: agora, apagado_em: '' });
     }
   }
-  return { ok: true, id: id, modelos_notas: _modelosNotas_(alvo.controle) };
+  return { ok: true, id: id, modelos_notas: _modelosNotas_(alvo.controle, true) }; // com os apagados marcados: as notas antigas continuam com o nome deles
 }
 /** 21.2.1: apaga (marca `apagado_em`) um modelo do profissional; as notas que o usaram continuam como estao. */
 function profApagarModeloNotas(s, id) {
@@ -9051,7 +9051,7 @@ function profApagarModeloNotas(s, id) {
   var aba = _ageAba_(alvo.controle, ABA_MODELOS_NOTAS, COLUNAS_MODELOS_NOTAS, false);
   var x = _ageLer_(aba).filter(function (y) { return y.id === String(id || '').trim(); })[0];
   if (x && !x.apagado_em) _ageGravar_(aba, COLUNAS_MODELOS_NOTAS, x.__linha, { apagado_em: _lemAgora_().carimbo });
-  return { ok: true, modelos_notas: aba ? _modelosNotas_(alvo.controle) : [] };
+  return { ok: true, modelos_notas: aba ? _modelosNotas_(alvo.controle, true) : [] };
 }
 
 /**

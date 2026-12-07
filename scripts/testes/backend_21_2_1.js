@@ -150,9 +150,11 @@ let M2 = '';
 tenta('B', () => {
   M2 = salvarM({ id: '', id_envio: uuid(), nome: 'Outro', blocos: [{ k: 'meu-1', t: 'Único' }] }).id;
   const r = prof('profApagarModeloNotas', { id: M2 });
-  ok('B1 apagar: a linha fica, marcada; a lista devolvida não o traz', r.ok === true && linhasM() === 2 && h.celula(modAba(), 3, 'apagado_em') !== '' && r.modelos_notas.every(m => m.id !== M2));
+  ok('B1 apagar: a linha fica, marcada; a lista devolvida o traz marcado como apagado', r.ok === true && linhasM() === 2 && h.celula(modAba(), 3, 'apagado_em') !== '' && r.modelos_notas.filter(m => m.id === M2)[0].apagado === true);
   ok('B2 a leitura das sessões traz o apagado marcado (para mostrar notas antigas)', hist(P1).modelos_notas.filter(m => m.id === M2)[0].apagado === true);
-  ok('B3 editar um apagado é recusado', salvarM({ id: M2, nome: 'x', blocos: BL }).ok === false);
+  const rb = salvarM({ id: M2, nome: 'x', blocos: BL });
+  ok('B3 editar um apagado é recusado, com o código "sumiu" e a lista completa', rb.ok === false && rb.codigo === 'sumiu' && rb.modelos_notas.filter(m => m.id === M2)[0].apagado === true, rb);
+  ok('B3b salvar outro modelo devolve a lista com os apagados marcados (as notas antigas não perdem o nome)', salvarM({ id: M1, nome: 'Meu modelo', blocos: [{ k: 'meu-1', t: 'Queixa do dia' }] }).modelos_notas.some(m => m.id === M2 && m.apagado === true));
   ok('B4 apagar de novo ou id que não existe: ok, nada muda', prof('profApagarModeloNotas', { id: M2 }).ok === true && prof('profApagarModeloNotas', { id: 'mm-nada' }).ok === true && linhasM() === 2);
 });
 

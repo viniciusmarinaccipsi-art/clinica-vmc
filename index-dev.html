@@ -29477,10 +29477,10 @@ async function prtNotasMontarSalvar_() {
   var r = await chamarServidor('profSalvarModeloNotas', { dados: { id: mt.id, id_envio: mt.idEnvio || '', nome: String(mt.nome).trim(), blocos: blocos } });
   PRT.salvando = false;
   if (PRT.sigla !== sigla || PRT.notasModelos !== pn) return;
-  if (r && r.ok) {
-    if (HIS.dados) HIS.dados.modelos_notas = r.modelos_notas || [];
-    pn.montar = null; pn.escolhido = r.id;
-  } else pn.erro = (r && r.erro) || 'Não foi possível salvar o modelo agora.';
+  if (r && Array.isArray(r.modelos_notas) && HIS.dados) HIS.dados.modelos_notas = r.modelos_notas; // a lista completa, com os apagados marcados
+  if (r && r.ok) { pn.montar = null; pn.escolhido = r.id; }
+  else if (r && r.codigo === 'sumiu') { pn.montar = null; pn.escolhido = PRT_NOTAS_PADRAO; pn.erro = r.erro; } // apagado em outra tela: o formulário fecha
+  else pn.erro = (r && r.erro) || 'Não foi possível salvar o modelo agora.';
   prtRender_();
   var b = document.getElementById(pn.montar ? 'prtModeloSalvar' : 'prtNotasUsar'); if (b) b.focus();
 }
@@ -29495,7 +29495,7 @@ async function prtNotasModeloApagar_(sim) {
   var r = await chamarServidor('profApagarModeloNotas', { id: pn.escolhido });
   PRT.salvando = false;
   if (PRT.sigla !== sigla || PRT.notasModelos !== pn) return;
-  if (r && r.ok) { if (HIS.dados) HIS.dados.modelos_notas = (HIS.dados.modelos_notas || []).map(function (m) { return m.id === pn.escolhido ? Object.assign({}, m, { apagado: true }) : m; }); pn.escolhido = PRT_NOTAS_PADRAO; }
+  if (r && r.ok) { if (HIS.dados) HIS.dados.modelos_notas = Array.isArray(r.modelos_notas) ? r.modelos_notas : (HIS.dados.modelos_notas || []).map(function (m) { return m.id === pn.escolhido ? Object.assign({}, m, { apagado: true }) : m; }); pn.escolhido = PRT_NOTAS_PADRAO; }
   else pn.erro = (r && r.erro) || 'Não foi possível apagar o modelo agora.';
   prtRender_();
   var f = document.getElementById('prtModeloMontar'); if (f) f.focus();
