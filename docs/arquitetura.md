@@ -2316,6 +2316,7 @@ Primeiro de quatro pacotes do plano aprovado pelo usuário (14.8 Google · 14.9 
   Agenda quando a página volta a ser vista (`visibilitychange`) ou em "Já permiti". Bloco `.cal-ocup` na grade.
 - **Desligar:** `profAgendaDesconectar` e `desativarProfissional` chamam `_gcalDesligar_` (revoga no Google e apaga).
 - Saíram: `google_calendar` de `salvarGradeAtendimento`, `calendar_disponivel` de `lerGradeAtendimento`, o campo da Grade.
+
 ## Regras vigentes — Status das sessões
 
 Transferido do `CLAUDE.md` do repositório em 08/12/2026 (Frente 1), com o texto literal do item dos Princípios. Os caminhos `..\` são relativos a `repo-github\`, como no `CLAUDE.md`. Regra nova deste módulo entra aqui (seção 2 da skill `fechar-pacote`).
