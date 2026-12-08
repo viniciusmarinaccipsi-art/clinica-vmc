@@ -61,6 +61,10 @@ jobs:
         timeout-minutes: 3
         run: python scripts/validar_index_dev.py
 
+      - name: Tamanho do CLAUDE.md (50.000 bytes no arquivo; 2.500 por item dos Princípios)
+        timeout-minutes: 1
+        run: python scripts/conferir_tamanho_claude_md.py
+
       - name: Gabarito clínico (md5)
         timeout-minutes: 2
         run: python scripts/conferir_entrega_16_5.py --so-gabarito
