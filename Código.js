@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '21.4';
+var VERSAO_PACOTE = '21.4.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -534,8 +534,11 @@ function _despachar_(acao, payload, s) {
       case 'profEnvioParte': // 21.4 (fora da trava: so a linha final entra nela, dentro da funcao)
         resposta = profEnvioParte(s, payload.siglaPaciente, payload.dados);
         break;
-      case 'profLerEnvio': // 21.4
-        resposta = profLerEnvio(s, payload.siglaPaciente, payload.id);
+      case 'profLerEnvio': // 21.4 (21.4.1: `modo: 'texto'` le o texto tirado do Word ou do PDF)
+        resposta = profLerEnvio(s, payload.siglaPaciente, payload.id, payload.modo);
+        break;
+      case 'profExtrairEnvio': // 21.4.1 (fora da trava: a conversao no Drive demora; so a ligacao do texto entra nela, dentro da funcao)
+        resposta = profExtrairEnvio(s, payload.siglaPaciente, payload.id);
         break;
       case 'profRemoverEnvio': // 21.4
         resposta = profRemoverEnvio(s, payload.siglaPaciente, payload.id);
@@ -7268,7 +7271,9 @@ var COLUNAS_CONSENTIMENTO = ['id', 'sigla', 'resposta', 'data', 'salvo_em', 'sal
 // 21.4: Envio da sessao — arquivo (audio, txt, Word, PDF) guardado no Drive do profissional, pasta Envios_Sessao/<sigla>, ligado
 // a sessao por uma linha aqui; o paciente nunca le. Remover so marca `removido_em`: o arquivo fica no Drive (guarda, CFP 001/2009).
 var ABA_ENVIOS_SESSAO = 'Envios_Sessao';
-var COLUNAS_ENVIOS_SESSAO = ['id', 'sigla', 'sessao_id', 'tipo', 'nome', 'mime', 'tamanho', 'arquivo_id', 'estado', 'consentimento_de', 'enviado_em', 'removido_em'];
+// 21.4.1: `texto_id` = o .txt com o texto tirado do Word ou do PDF (ao lado do original, no Drive); `texto_paginas` = paginas do PDF contadas.
+var COLUNAS_ENVIOS_SESSAO = ['id', 'sigla', 'sessao_id', 'tipo', 'nome', 'mime', 'tamanho', 'arquivo_id', 'estado', 'consentimento_de', 'enviado_em', 'removido_em', 'texto_id', 'texto_paginas'];
+var ENVIO_PDF_PAGINAS_TEXTO = 80;          // 21.4.1, medido em 09/12/2026: no PDF o Google tira o texto so ate a pagina 80 (Word sem corte)
 var ENVIO_PASTA = 'Envios_Sessao';
 var ENVIO_AUDIO_MAX = 120 * 1024 * 1024;  // decisao dele (08/12/2026), medido com os audios reais: 128 kbps, ~115 MB em 2 h
 var ENVIO_TEXTO_MAX = 10 * 1024 * 1024;   // txt, Word e PDF (o padrao do mercado: HumanTrack, 10 MB)
@@ -9177,13 +9182,16 @@ function profSalvarConsentimento(s, siglaPaciente, dados) {
   return { ok: true, consentimento: _consentimento_(alvo.controle, sig) };
 }
 
-/** 21.4: os envios de um paciente, por sessao: { id da sessao: [{id, tipo, nome, tamanho, estado, consentimento_de, enviado_em}] } (sem os removidos). */
+/** 21.4: os envios de um paciente, por sessao: { id da sessao: [{id, tipo, nome, tamanho, estado, consentimento_de, enviado_em, com_texto, paginas}] }
+ *  (sem os removidos). 21.4.1: `com_texto` = ha texto para ver (o txt, ou o texto tirado do Word ou do PDF); `paginas` = do PDF, quando contadas;
+ *  `parcial` = o PDF passa de ENVIO_PDF_PAGINAS_TEXTO paginas e o texto veio so delas. */
 function _enviosSessao_(controle, sig) {
   var mapa = {};
   _ageLer_(_ageAba_(controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false)).forEach(function (x) {
     if (_siglaChave_(x.sigla) !== sig || x.removido_em || !x.sessao_id) return;
     (mapa[x.sessao_id] = mapa[x.sessao_id] || []).push({ id: x.id, tipo: x.tipo, nome: x.nome, tamanho: parseInt(x.tamanho, 10) || 0, estado: x.estado,
-      consentimento_de: x.consentimento_de || '', enviado_em: x.enviado_em });
+      consentimento_de: x.consentimento_de || '', enviado_em: x.enviado_em, com_texto: x.tipo === 'txt' || !!x.texto_id, paginas: parseInt(x.texto_paginas, 10) || 0,
+      parcial: !!x.texto_id && (parseInt(x.texto_paginas, 10) || 0) > ENVIO_PDF_PAGINAS_TEXTO });
   });
   return mapa;
 }
@@ -9323,18 +9331,102 @@ function _envioDoPaciente_(controle, sig, id) {
   return x ? { aba: aba, linha: x } : null;
 }
 
-/** 21.4: o conteudo de um envio de texto: txt = o texto; Word e PDF = o arquivo (base64) para abrir. O audio fica no Drive. */
-function profLerEnvio(s, siglaPaciente, id) {
+/** 21.4: o conteudo de um envio de texto: txt = o texto; Word e PDF = o arquivo (base64) para abrir. O audio fica no Drive.
+ *  21.4.1: `modo = 'texto'` devolve o texto tirado do Word ou do PDF (sem ele ainda: `codigo: 'sem_texto'`); sem `modo`, como antes. */
+function profLerEnvio(s, siglaPaciente, id, modo) {
   var alvo = _lembreteAlvo_(s, siglaPaciente);
   if (!alvo.ok) return alvo;
   var e = _envioDoPaciente_(alvo.controle, _siglaChave_(alvo.sigla), id);
   if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
   if (e.linha.tipo === 'audio') return { ok: false, erro: 'O áudio fica guardado no seu Google Drive.' };
+  if (modo === 'texto' && e.linha.tipo !== 'txt' && !e.linha.texto_id) return { ok: false, codigo: 'sem_texto', erro: 'O texto deste arquivo ainda não está disponível.' };
   try {
+    if (modo === 'texto' && e.linha.tipo !== 'txt') return { ok: true, texto: DriveApp.getFileById(e.linha.texto_id).getBlob().getDataAsString('UTF-8') };
     var blob = DriveApp.getFileById(e.linha.arquivo_id).getBlob();
     if (e.linha.tipo === 'txt') return { ok: true, texto: blob.getDataAsString('UTF-8') };
     return { ok: true, arquivo: { nome: e.linha.nome, tipo: e.linha.mime, base64: Utilities.base64Encode(blob.getBytes()) } };
   } catch (erroLeitura) { return { ok: false, erro: 'Não foi possível abrir o arquivo agora.' }; }
+}
+
+/** 21.4.1: paginas de um PDF pelo padrao `/Type /Page` nos bytes (melhor esforco: 0 = nao contou). Acertou nos PDFs medidos em 09/12/2026. */
+function _envioPdfPaginas_(blob) {
+  try { return (String(blob.getDataAsString('ISO-8859-1')).match(/\/Type\s*\/Page(?![A-Za-z])/g) || []).length; } catch (e) { return 0; }
+}
+
+/**
+ * 21.4.1: o texto de um Word ou PDF guardado no Drive (ou null). O Drive converte o arquivo numa copia Google Docs temporaria,
+ * na mesma pasta, que se le como texto e se apaga de vez na mesma hora, com ou sem erro. Nada do texto vai para o log.
+ * Medido em 09/12/2026 (VMC-offline\medida_21_4_1\MEDIDA.md): Word inteiro (200 paginas); PDF com texto ou escaneado so ate a pagina 80.
+ */
+function _envioExtrairTexto_(arquivoId, pastaId) {
+  var base = 'https://www.googleapis.com/drive/v3/files/', tmp = '';
+  var api = function (metodo, url, corpo) {
+    var o = { method: metodo, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + _tokenDoScript_() } };
+    if (corpo) { o.contentType = 'application/json; charset=UTF-8'; o.payload = JSON.stringify(corpo); }
+    return UrlFetchApp.fetch(url, o);
+  };
+  try {
+    var c = api('post', base + encodeURIComponent(arquivoId) + '/copy?supportsAllDrives=true&ocrLanguage=pt&fields=id',
+      { name: 'temporario_extracao', mimeType: 'application/vnd.google-apps.document', parents: [pastaId] });
+    if (c.getResponseCode() !== 200) throw new Error('copia: ' + c.getResponseCode());
+    tmp = String(JSON.parse(c.getContentText() || '{}').id || '');
+    if (!tmp) throw new Error('copia: sem id');
+    var e = api('get', base + encodeURIComponent(tmp) + '/export?mimeType=text%2Fplain');
+    if (e.getResponseCode() !== 200) throw new Error('exportar: ' + e.getResponseCode());
+    return String(e.getContentText('UTF-8')).replace(/^﻿/, '');
+  } catch (erro) {
+    console.error('_envioExtrairTexto_: ' + _envioLogSeguro_(erro));
+    return null;
+  } finally {
+    if (tmp) {
+      var apagou = false;
+      try { var d = api('delete', base + encodeURIComponent(tmp) + '?supportsAllDrives=true').getResponseCode(); apagou = d === 204 || d === 200 || d === 404; } catch (e2) { apagou = false; }
+      if (!apagou) { try { DriveApp.getFileById(tmp).setTrashed(true); } catch (e3) { console.error('_envioExtrairTexto_: temporario nao apagado'); } }
+    }
+  }
+}
+
+/**
+ * 21.4.1: tira o texto de um Word ou PDF ja enviado e o guarda como .txt ao lado do original, no Drive do profissional; a linha do
+ * envio passa a "texto" e aponta para ele (`texto_id`). A conversao roda fora da trava; so a ligacao entra nela (molde do
+ * profEnvioParte). Arquivo que ja tem texto responde a lista sem converter de novo. Sem texto: `codigo: 'sem_texto'`, nada gravado.
+ */
+function profExtrairEnvio(s, siglaPaciente, id) {
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla), e = _envioDoPaciente_(alvo.controle, sig, id);
+  if (!e || (e.linha.tipo !== 'word' && e.linha.tipo !== 'pdf')) return { ok: false, erro: 'Arquivo não encontrado.' };
+  var lista = function () { return _enviosSessao_(alvo.controle, sig)[e.linha.sessao_id] || []; };
+  if (e.linha.texto_id) return { ok: true, envios: lista() };
+  var falhou = function () { return { ok: false, codigo: 'sem_texto', erro: 'Não foi possível tirar o texto deste arquivo. Ele continua anexado.', envios: lista() }; };
+  var original, pasta, paginas = 0;
+  try {
+    original = DriveApp.getFileById(e.linha.arquivo_id);
+    pasta = original.getParents().next();
+    if (e.linha.tipo === 'pdf') paginas = _envioPdfPaginas_(original.getBlob());
+  } catch (erroArq) { console.error('profExtrairEnvio: ' + _envioLogSeguro_(erroArq)); return falhou(); }
+  var texto = _envioExtrairTexto_(e.linha.arquivo_id, pasta.getId());
+  if (!texto || !String(texto).trim()) return falhou();
+  var txt;
+  try { txt = pasta.createFile(String(original.getName()).replace(/\.[A-Za-z0-9]{2,5}$/, '') + '_texto.txt', texto, MimeType.PLAIN_TEXT); }
+  catch (erroTxt) { console.error('profExtrairEnvio: ' + _envioLogSeguro_(erroTxt)); return falhou(); }
+  var ligou = false;
+  try {
+    _comTrava_(function () {
+      var aba = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, true); // `true`: as colunas do 21.4.1 nascem aqui na primeira vez
+      _ageEsquecer_(aba);
+      var x = _ageLer_(aba).filter(function (y) { return y.id === e.linha.id; })[0];
+      if (!x || x.removido_em || x.texto_id) return; // removido ou ja ligado por outro pedido no meio: o .txt novo sai
+      _ageGravar_(aba, COLUNAS_ENVIOS_SESSAO, x.__linha, { estado: 'texto', texto_id: txt.getId(), texto_paginas: paginas ? String(paginas) : '' });
+      ligou = true;
+    });
+  } catch (erroTrava) {
+    try { txt.setTrashed(true); } catch (e1) { /* o .txt sem ligacao fica na pasta do paciente */ }
+    if (!erroTrava || erroTrava.message !== ERRO_TRAVA) throw erroTrava;
+    return { ok: false, erro: MSG_OCUPADO };
+  }
+  if (!ligou) { try { txt.setTrashed(true); } catch (e2) { /* idem */ } }
+  return { ok: true, envios: lista() };
 }
 
 /** 21.4: tira um envio da sessao. So marca `removido_em`; o arquivo continua no Drive do profissional. */
