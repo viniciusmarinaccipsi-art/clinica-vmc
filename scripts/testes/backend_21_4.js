@@ -46,7 +46,7 @@ global.UrlFetchApp = { fetch: (url, o) => {
   }
   if (metodo === 'put' && D.sessoes[url]) {
     D.puts++;
-    if (D.falharProximoPut) { D.falharProximoPut = false; throw new Error('rede caiu'); }
+    if (D.falharProximoPut) { D.falharProximoPut = false; throw new Error('Address unavailable: ' + url); } // como o Apps Script: a mensagem leva o endereço
     const s = D.sessoes[url], m = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(cab['Content-Range'] || '');
     if (!m || +m[1] !== s.bytes.length || +m[3] !== s.total) return resp(400, {});
     s.bytes = s.bytes.concat(o.payload);
@@ -145,7 +145,7 @@ tenta('B', () => {
   const lido = prof('profLerEnvio', { siglaPaciente: P2, id: l.id });
   ok('B3 o texto volta inteiro, com acentos e sinais', lido.ok === true && lido.texto === texto.toString('utf8'), lido);
   const arq = Object.values(D.arquivos)[0];
-  ok('B4 no Drive: o nome leva a sigla e a data da sessão; a pasta é Envios_Sessao/<sigla>', /^[A-Z0-9]+_2026-11-18_sessao\.txt$/.test(arq.nome), arq.nome);
+  ok('B4 no Drive: o nome leva a sigla e a data da sessão; na tela (linha da aba), só o nome original, sem a sigla', /^[A-Z0-9]+_2026-11-18_sessao\.txt$/.test(arq.nome) && l.nome === 'sessao.txt', [arq.nome, l.nome]);
   ok('B5 a leitura do Prontuário traz os envios da sessão', (hist(P2).envios[sQ] || []).length === 1);
 });
 
@@ -224,6 +224,7 @@ tenta('F', () => {
   ok('F2 a Agenda do período não leva envios nem consentimento', JSON.stringify(prof('profLerAgenda', PER)).indexOf('consentimento') === -1);
   const cache = []; CACHE.forEach((v, k) => { if (k.indexOf('env:') === 0) cache.push(v); });
   ok('F3 o endereço do envio no Drive fica só no servidor: nenhuma resposta o leva', JSON.stringify(hist(P1)).indexOf('upload.local') === -1 && cache.length > 0);
+  ok('F3b a queda de rede foi para o log sem o endereço do envio (vale como credencial de upload)', logServidor.some(l => /^profEnvioParte: Address unavailable: \[endereco\]/.test(l)) && logServidor.join(' ').indexOf('upload.local') === -1, logServidor.filter(l => /profEnvio/.test(l)));
   const sim = prof('profExcluirPaciente', { siglaPaciente: P1, simular: true });
   ok('F4 a simulação da exclusão diz que os envios (2 sessões) e o consentimento ficam, e que algo fica', sim.ok === true && sim.simulacao.ficam.envios === 2 && sim.simulacao.ficam.consentimento === 1 && sim.simulacao.fica_algo === true, sim.simulacao && sim.simulacao.ficam);
   const antesE = linhas('Envios_Sessao'), antesC = linhas('Consentimento_Gravacao');
@@ -240,7 +241,7 @@ tenta('T', () => {
   ok('T3 na trava: as que gravam numa chamada (consentimento e remover); as partes ficam fora (a linha final entra na trava por dentro)', S('ACOES_COM_TRAVA').indexOf('profSalvarConsentimento') !== -1 && S('ACOES_COM_TRAVA').indexOf('profRemoverEnvio') !== -1 && S('ACOES_COM_TRAVA').indexOf('profEnvioParte') === -1 && S('ACOES_COM_TRAVA').indexOf('profEnvioIniciar') === -1);
   ok('T4 colunas das abas novas e os limites', S('COLUNAS_CONSENTIMENTO').join() === 'id,sigla,resposta,data,salvo_em,salvo_por' && S('COLUNAS_ENVIOS_SESSAO').join() === 'id,sigla,sessao_id,tipo,nome,mime,tamanho,arquivo_id,estado,consentimento_de,enviado_em,removido_em' &&
     S('ENVIO_AUDIO_MAX') === 125829120 && S('ENVIO_TEXTO_MAX') === 10485760 && S('ENVIO_PARTE') === 8388608);
-  const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l) && !/^profEnvioParte: rede caiu/.test(l));
+  const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l) && !/^profEnvioParte: Address unavailable: \[endereco\]/.test(l));
   ok('T5 o servidor não registrou nenhum erro além da queda de rede provocada', inesperados.length === 0, inesperados.slice(0, 5));
 });
 

@@ -9199,6 +9199,8 @@ function _envioTipo_(nome) {
   var m = /\.([A-Za-z0-9]{2,5})$/.exec(String(nome || '').trim());
   return m && ENVIO_TIPOS[m[1].toLowerCase()] ? ENVIO_TIPOS[m[1].toLowerCase()] : null;
 }
+/** 21.4: mensagem de erro do envio para o log, sem endereco nenhum (o do envio retomavel vale como credencial de upload). */
+function _envioLogSeguro_(e) { return String(e && e.message || e).replace(/https?:\/\/\S+/g, '[endereco]').slice(0, 200); }
 function _envioChave_(profId, envio) { return 'env:' + profId + ':' + envio; }
 function _envioEstadoLer_(profId, envio) {
   var v = _cacheLer_(_envioChave_(profId, envio));
@@ -9237,7 +9239,8 @@ function profEnvioIniciar(s, siglaPaciente, dados) {
   if (_ageLer_(aba).some(function (x) { return x.id === 'en-' + envio; })) return { ok: true, duplicado: true, envios: _enviosSessao_(alvo.controle, sig)[sessao.id] || [] };
   var st = _envioEstadoLer_(alvo.profissionalId, envio);
   if (st) return { ok: true, envio: envio, parte: ENVIO_PARTE, recebido: st.rec };
-  var nome = sig + '_' + sessao.data + '_' + String(d.nome).trim().replace(/[^A-Za-z0-9._-]/g, '_').slice(-80);
+  var orig = String(d.nome).trim().replace(/[\u0000-\u001f]/g, '').slice(-120); // o nome que a tela mostra (sem a sigla, que saiu da tela no 19.6)
+  var nome = sig + '_' + sessao.data + '_' + orig.replace(/[^A-Za-z0-9._-]/g, '_').slice(-80); // o nome do arquivo no Drive
   try {
     var pasta = _envioPasta_(alvo.profissionalId, sig);
     if (!pasta) return { ok: false, erro: 'Pasta do profissional não encontrada.' };
@@ -9247,9 +9250,9 @@ function profEnvioIniciar(s, siglaPaciente, dados) {
       payload: JSON.stringify({ name: nome, mimeType: tipo[1], parents: [pasta.getId()] }) });
     var cab = r.getHeaders() || {}, url = cab.Location || cab.location || '';
     if (r.getResponseCode() !== 200 || !url) throw new Error('inicio do envio: ' + r.getResponseCode());
-    _envioEstadoGuardar_(alvo.profissionalId, envio, { u: url, total: total, rec: 0, sessao: sessao.id, sig: sig, nome: nome, tipo: tipo[0], mime: tipo[1], cons: cons ? cons.data : '', arq: '' });
+    _envioEstadoGuardar_(alvo.profissionalId, envio, { u: url, total: total, rec: 0, sessao: sessao.id, sig: sig, nome: orig, tipo: tipo[0], mime: tipo[1], cons: cons ? cons.data : '', arq: '' });
   } catch (erroInicio) {
-    console.error('profEnvioIniciar: ' + String(erroInicio && erroInicio.message || erroInicio).slice(0, 200));
+    console.error('profEnvioIniciar: ' + _envioLogSeguro_(erroInicio));
     return { ok: false, erro: 'Não foi possível começar o envio agora. Tente de novo.' };
   }
   return { ok: true, envio: envio, parte: ENVIO_PARTE, recebido: 0 };
@@ -9293,7 +9296,7 @@ function profEnvioParte(s, siglaPaciente, dados) {
       st.rec = st.total;
       _envioEstadoGuardar_(alvo.profissionalId, envio, st);
     } catch (erroParte) {
-      console.error('profEnvioParte: ' + String(erroParte && erroParte.message || erroParte).slice(0, 200));
+      console.error('profEnvioParte: ' + _envioLogSeguro_(erroParte));
       return { ok: false, codigo: 'falhou', erro: 'A conexão falhou no meio do envio.', recebido: st.rec };
     }
   }

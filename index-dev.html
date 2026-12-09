@@ -843,6 +843,7 @@ body.vmc-largo .topbar-in{max-width:1360px;}
 .prt-cons-linha b{font-weight:600;}
 .prt-cons-op{display:inline-flex;align-items:center;gap:6px;min-height:var(--hit-min);cursor:pointer;}
 .prt-cons-op input{width:20px;height:20px;}
+.prt-cons-em{display:inline-flex;align-items:center;gap:6px;}
 .prt-cons-data{min-height:var(--hit-min);padding:9px 12px;border:1.5px solid var(--c-line);border-radius:var(--r-field);background:var(--c-surface);color:var(--c-ink);font:var(--t-body);box-sizing:border-box;}
 .prt-cons-data:focus{outline:2px solid var(--c-action);outline-offset:1px;border-color:var(--c-action);}
 .prt-cons-hist{margin:var(--s-2) 0 0;padding-left:20px;font:var(--t-body-sm);color:var(--c-ink);}
@@ -850,6 +851,7 @@ body.vmc-largo .topbar-in{max-width:1360px;}
 .prt-cons .age-msg{margin:var(--s-2) 0 0;}
 .prt-envio-cons{display:flex;flex-wrap:wrap;align-items:center;gap:6px var(--s-2);font:var(--t-body);color:var(--c-ink);border:1px solid var(--c-line);border-left:4px solid var(--c-pos);border-radius:var(--r-field);background:var(--c-surface);padding:var(--s-2) var(--s-3);margin:0 0 var(--s-3);}
 .prt-envio-cons .ico{flex-shrink:0;color:var(--c-pos-ink);}
+.prt-envio-cons > span{flex:1 1 0;min-width:0;}
 .prt-envio-sem{border-left-color:var(--c-warn);}
 .prt-envio-sem p{margin:0;flex:1 1 260px;}
 .prt-envio-escolha{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0 0 var(--s-1);}
@@ -29111,7 +29113,7 @@ function prtSessaoHtml_(d, s) {
     '<div role="tabpanel" aria-labelledby="prtAba-' + PRT.aba + '">' + (PRT.aba === 'evo' ? prtEvoHtml_(s) : (PRT.aba === 'notas' ? prtNotasHtml_(s) : (PRT.aba === 'prep' ? prtPrepHtml_(d, s) : (PRT.aba === 'envio' ? prtEnvioHtml_(s) : prtEscalasHtml_(s))))) + '</div>';
 }
 function prtAba_(k) {
-  PRT.aba = (k === 'evo' || k === 'notas' || k === 'prep' || k === 'envio') ? k : 'escalas'; PRT.envio.msg = null; PRT.envio.remover = ''; // 21.4 PRT.msg = null; PRT.sair = false; PRT.notasMsg = null; PRT.notasSair = false; PRT.notasModelos = null; // o texto em edição fica guardado (PRT.rascunhos, PRT.notas)
+  PRT.aba = (k === 'evo' || k === 'notas' || k === 'prep' || k === 'envio') ? k : 'escalas'; PRT.envio.msg = null; PRT.envio.remover = ''; /* 21.4 */ PRT.msg = null; PRT.sair = false; PRT.notasMsg = null; PRT.notasSair = false; PRT.notasModelos = null; // o texto em edição fica guardado (PRT.rascunhos, PRT.notas)
   prtRender_();
   var b = document.getElementById('prtAba-' + PRT.aba);
   if (b) b.focus();
@@ -29127,6 +29129,7 @@ function prtAba_(k) {
 var PRT_ENVIO_EXT = { mp3: 'audio', m4a: 'audio', wav: 'audio', ogg: 'audio', webm: 'audio', txt: 'txt', doc: 'word', docx: 'word', pdf: 'pdf' };
 var PRT_ENVIO_AUDIO_MAX = 120 * 1024 * 1024, PRT_ENVIO_TEXTO_MAX = 10 * 1024 * 1024;
 var PRT_ENVIO_TIPO = { audio: 'Áudio', txt: 'Texto (TXT)', word: 'Word', pdf: 'PDF' };
+var PRT_ENVIO_SELO = { aguardando_transcricao: ['Aguardando transcrição', ' prt-envio-selo-espera'], texto: ['Texto da sessão', ''], anexo: ['Anexo', ''] };
 function prtConsZerar_() { PRT.cons = { editando: false, resposta: '', data: '', historico: false, msg: null, idEnvio: '', fotoEnvio: '' }; }
 function prtEnvioZerar_() { PRT.envio = { msg: null, pend: null, remover: '', verTexto: '', textos: {} }; }
 function prtConsDados_() { return (HIS.dados && HIS.dados.consentimento) || { atual: null, historico: [] }; }
@@ -29140,7 +29143,7 @@ function prtConsHtml_() {
     h += '<div class="prt-cons-linha" role="group" aria-labelledby="prtConsRot"><b id="prtConsRot">Consentimento de gravação:</b>' +
       '<label class="prt-cons-op"><input type="radio" name="prtConsResp" id="prtConsSim" value="sim" onchange="prtConsCampo_()"> Sim</label>' +
       '<label class="prt-cons-op"><input type="radio" name="prtConsResp" id="prtConsNao" value="nao" onchange="prtConsCampo_()"> Não</label>' +
-      '<label class="prt-cons-op" for="prtConsData">em</label><input type="date" class="prt-cons-data" id="prtConsData" onchange="prtConsCampo_()">' +
+      '<span class="prt-cons-em"><label for="prtConsData">em</label><input type="date" class="prt-cons-data" id="prtConsData" onchange="prtConsCampo_()"></span>' +
       '<button type="button" class="prof-lem-btn prt-btn-pri" id="prtConsSalvar" onclick="prtConsSalvar_()">Salvar</button>' +
       (a ? '<button type="button" class="prof-lem-btn" id="prtConsCancelar" onclick="prtConsCancelar_()">Cancelar</button>' : '') + '</div>';
   } else {
@@ -29192,7 +29195,7 @@ function prtEnvioTam_(n) {
 }
 function prtEnvioHtml_(s) {
   var c = prtConsSim_(), lista = ((HIS.dados && HIS.dados.envios) || {})[s.id] || [], h = '';
-  h += c ? '<p class="prt-envio-cons" id="prtEnvioCons"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Consentimento de gravação: Sim, em ' + esc(lemDataBR_(c.data)) + '.</p>'
+  h += c ? '<p class="prt-envio-cons" id="prtEnvioCons"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Consentimento de gravação: Sim, em ' + esc(lemDataBR_(c.data)) + '.</span></p>'
     : '<div class="prt-envio-cons prt-envio-sem" id="prtEnvioCons"><p>Sem consentimento de gravação: o envio de áudio fica desligado. TXT, Word e PDF podem ser enviados.</p>' +
       '<button type="button" class="fin-link" id="prtEnvioIrCons" onclick="prtEnvioIrCons_()">Ir ao consentimento</button></div>';
   h += '<div class="prt-envio-escolha"><input type="file" class="hidden" id="prtEnvioArq" accept=".' + Object.keys(PRT_ENVIO_EXT).join(',.') + '" onchange="prtEnvioEscolhido_(this)">' +
@@ -29204,7 +29207,7 @@ function prtEnvioHtml_(s) {
   return h + '<ul class="prt-envio-lista" id="prtEnvioLista">' + lista.slice().sort(function (a, b) { return a.enviado_em < b.enviado_em ? 1 : -1; }).map(prtEnvioItemHtml_).join('') + '</ul>';
 }
 function prtEnvioItemHtml_(e) {
-  var selo = e.tipo === 'audio' ? ['Aguardando transcrição', ' prt-envio-selo-espera'] : (e.tipo === 'txt' ? ['Texto da sessão', ''] : ['Anexo', '']);
+  var selo = PRT_ENVIO_SELO[e.estado] || ['Anexo', '']; // o estado vem do servidor (a transcrição, num pacote seguinte, muda o do áudio)
   var det = [PRT_ENVIO_TIPO[e.tipo] || '', prtEnvioTam_(e.tamanho), 'enviado em ' + prtQuandoBR_(e.enviado_em)].filter(String).join(' · ');
   var acoes = (e.tipo === 'txt' ? '<button type="button" class="prof-lem-btn" data-id="' + esc(e.id) + '" aria-expanded="' + (PRT.envio.verTexto === e.id) + '" onclick="prtEnvioTexto_(this.dataset.id)">' + (PRT.envio.verTexto === e.id ? 'Ocultar texto' : 'Ver texto') + '</button>' : '') +
     (e.tipo === 'word' || e.tipo === 'pdf' ? '<button type="button" class="prof-lem-btn" data-id="' + esc(e.id) + '" onclick="prtEnvioAbrir_(this.dataset.id)">Abrir</button>' : '') +
