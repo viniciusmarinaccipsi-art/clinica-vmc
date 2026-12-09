@@ -1,6 +1,6 @@
 # CLAUDE.md — Sistema Clínico Digital VMC (repositório `clinica-vmc`)
 
-Alinhado à skill `clinica-vmc` v. 06/12/2026 (a Agenda foi corrigida pelo plano de 24/11/2026, do 14.11 ao 14.45, de 25/11 a 06/12/2026, em duas conversas — Frente A e Frente B; Fase 18 concluída em 05/10/2026 com o Pacote 18.8.1; `index-dev.html` index oficial desde 07/10/2026; frente aberta: catálogo de escalas, pacotes 17.x, desde 19/11/2026; a Fase 19 — Área do profissional, pacotes 19.x, foi de 22/11 a 23/11/2026). Regenerar junto com a skill. **Desde a Frente 1 (08/12/2026), as regras de cada módulo moram em `docs/arquitetura.md`, seções "Regras vigentes — <módulo>"; a skill ainda as traz no próprio texto e acompanha na próxima regeneração.** Este arquivo guarda conhecimento **estável**; o estado do sistema (versão em produção, roadmap, débitos, IDs, decisões) vive em `..\status_projeto_vmc.md` (fonte no Drive; cópia versionada em `status_projeto_vmc.md` na raiz deste repositório) — **ler primeiro**, e em conflito o status vence.
+Alinhado à skill `clinica-vmc` v. 08/12/2026 (a Agenda foi corrigida pelo plano de 24/11/2026, do 14.11 ao 14.45, de 25/11 a 06/12/2026, em duas conversas — Frente A e Frente B; Fase 18 concluída em 05/10/2026 com o Pacote 18.8.1; `index-dev.html` index oficial desde 07/10/2026; frente aberta: catálogo de escalas, pacotes 17.x, desde 19/11/2026; a Fase 19 — Área do profissional, pacotes 19.x, foi de 22/11 a 23/11/2026). Regenerar junto com a skill. **Desde a Frente 1 (08/12/2026), as regras de cada módulo moram em `docs/arquitetura.md`, seções "Regras vigentes — <módulo>"; desde a regeneração de 08/12/2026 a skill só aponta para elas.** Este arquivo guarda conhecimento **estável**; o estado do sistema (versão em produção, roadmap, débitos, IDs, decisões) vive em `..\status_projeto_vmc.md` (fonte no Drive; cópia versionada em `status_projeto_vmc.md` na raiz deste repositório) — **ler primeiro**, e em conflito o status vence.
 
 ## O que é este projeto
 
@@ -146,7 +146,7 @@ Método completo, travadas e mensagem de abertura: `..\VMC-offline\METODO_INSERC
 ## Referências
 
 - `docs/arquitetura.md` — padrões técnicos, modelo de dados, backend, esteira de teste e as seções "Regras vigentes — <módulo>".
-- `docs/licoes-aprendidas.md` — lições 1–357; lição nova nasce na seção 8 do status e entra aqui na regeneração seguinte da skill.
+- `docs/licoes-aprendidas.md` — lições 1–369; lição nova nasce na seção 8 do status e entra aqui na regeneração seguinte da skill.
 - `docs/prompts/MODELO_PROMPT.md` — modelo dos prompts de pacote; `..\prompts_18\` — prompts da Fase 18.
 - `..\VMC-offline\METODO_INSERCAO_ESCALAS.md` e `..\scripts_escalas\` — método e moldes das escalas.
 - `..\PENDENCIAS_FRENTE_A.md` e `..\prompts_14\ROTEIRO_EXECUCAO_25_11.html` — pendências e "Fila para fechar" da Agenda.

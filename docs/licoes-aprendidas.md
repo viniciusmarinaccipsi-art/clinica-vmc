@@ -1,6 +1,6 @@
 # Lições Aprendidas — Referência
 
-357 lições acumuladas no desenvolvimento (numeração original preservada —
+369 lições acumuladas no desenvolvimento (numeração original preservada —
 as conversas citam "lição #N"). Consultar antes de decisões não-triviais.
 Lições novas nascem na seção 8 do status_projeto_vmc.md e entram aqui na
 regeneração seguinte da skill clinica-vmc.
@@ -863,3 +863,29 @@ Numeração: 180–192 seguem os números que o status já indicava; 193–357 s
 **356. API de mentira não prova consistência:** "a Sheets API vê na hora o que o SpreadsheetApp gravou?" só se respondeu no servidor de verdade (70 de 70). (14.45)
 
 **357. Com conversa lateral aberta, avisar por mensagem o que já foi publicado** — a lateral ia refazer o mapa incorporado. (14.45)
+
+## Prontuário (Fase 21), Frente 1 e Frente 2 (lições 358–369, de 06 a 08/12/2026)
+
+**358.** a varredura do paciente (`..\PACOTE_14_31_varredura_paciente.js`) em 390 px não é determinística: a mesma `main`, rodada duas vezes seguidas, deu 13 telas com achado e 67 achados, e uma rodada anterior deu 11 e 50 — a diferença mora em duas telas (primeira etapa do registro vazia e aplicação da PHQ-9), conforme o momento da foto. Achado a mais depois de um pacote só se atribui a ele depois de rodar a `main` mais de uma vez no mesmo intervalo e comparar tela a tela. (21.0, 06/12/2026)
+
+**359.** recorte por período de uma sessão ("no dia" + "na semana anterior") se prova com sessões semanais: o sétimo dia antes é o dia da sessão anterior, e a escala aplicada nela reaparecia na seguinte. Quem achou foi o `conferente-de-pacote`, não o roteiro; a janela passou a começar no dia seguinte à sessão realizada anterior, com a frase dele ("porém será discutido nessa oportunidade") como base, e a escolha foi dita a ele antes do "Publicar". (21.0, 06/12/2026)
+
+**360.** registro clínico com prazo legal de guarda não se apaga junto com o paciente sem a palavra dele: o 21.1 apagava as evoluções na exclusão (seguindo a frase "sai o prontuário" do 19.6) e quem levantou a Resolução CFP 001/2009 foi o `revisor-de-sigilo`; perguntado com as duas opções, ele escolheu guardar. Dado novo que fica na exclusão também entra em `fica_algo`, para a sigla não ser reaproveitada e ninguém herdar o registro. (21.1, 07/12/2026)
+
+**361.** antes de dizer que um dado "não foi capturado", procurar em todo o material da frente: eu disse que as chaves do SOAP não existiam porque olhei só o arquivo de 25/11; estavam no `session-notes__models.json` de 06/12, e ele estranhou ("acho que tem coisa estranha nisso"). A chave inventada teria quebrado a troca de modelo (o "P — Plano" usa a mesma chave da "Tarefa de casa e combinados"). E: esperar portão do GitHub consultando a API pública a cada 15 s esgota o limite de 60 pedidos por hora; conferir pela página de Actions ou com intervalo de minutos. (21.2, 07/12/2026)
+
+**362.** a lista que uma gravação devolve tem a mesma forma da lista que a leitura devolve: o 21.2.1 lia os modelos com os apagados marcados, mas a gravação devolvia só os vivos e a tela trocava a lista inteira — as notas de um modelo apagado passavam a aparecer como TCC. Quem achou foi o `conferente-de-pacote`; nem a suíte nem o roteiro olhavam o caminho "apagar e depois salvar outro". E: a trava do `clasp` lê o `CLASP_EM_USO.md` antes do comando rodar — criar o arquivo e usar o `clasp` no mesmo comando é barrado; criar num comando e publicar no seguinte. (21.2.1, 07/12/2026)
+
+**363.** estado de "voltar para onde eu estava" mora dentro do fluxo que o usa (`PROF_FLUXO.edicaoEscala.volta`) e morre com ele — numa variável solta, ele sobrava quando a escala não abria e levava a uma sessão antiga no próximo fluxo; e a volta leva o texto não salvo da tela (o `prtZerar_` do reabrir paciente o apagaria). Quem achou foi o `conferente-de-pacote`. E: a prova no publicado com o servidor real (`/prova-publicado`) passou a ser feita em todo pacote do Prontuário (`PACOTE_<N>_real.js`, conta Z143). (21.3, 07/12/2026)
+
+**364.** item de tela que ficou numa lista antiga se mede antes de virar conserto: dos quatro "sobrepostos" da lista (sino da Agenda, barra da escala, olho da senha, "Editar paciente" no celular), nenhum era defeito na medida de hoje — o sino e a barra são de propósito, o olho fica no campo e a rolagem lateral já tinha saído. O pacote ficou só com o item real (8.100). E: script de troca que procura `\n}\n` em arquivo com fim de linha do Windows deixa a marca no meio — normalizar o fim de linha antes de procurar. (21.3.1, 07/12/2026)
+
+**365.** regra estável de um módulo não é regra do núcleo: a esteira e a skill `fechar-pacote` diziam "CLAUDE.md só se uma regra estável mudou", e cada pacote da Agenda acrescentou a sua ao item "Agenda (14.3)" até ele ter 36,7 KB — 41% de um arquivo de 90 KB que toda sessão e todo subagente carregam. Regra de módulo vai para a arquitetura ("Regras vigentes — <módulo>"), o núcleo guarda só o ponteiro e o que vale para todo pacote, e o tamanho se mede em bytes, não em linhas (o arquivo tinha só 149 linhas). Ao mover, as frases de regra geral escondidas no item do módulo (22 delas) precisam ser achadas e ficar no núcleo. (Frente 1, 08/12/2026)
+
+**366.** a definição de um subagente é lida quando a sessão abre: depois de mudar `.claude\agents\`, o agente chamado na mesma sessão ainda é o antigo (o revisor sem shell rodou `git` e não respondeu "SEM DIFF"). Teste de agente vale só numa sessão aberta depois da mudança. E o PowerShell 5.1 com `$OutputEncoding` UTF-8 põe BOM no que manda pelo pipe: hook que lê JSON da entrada tira o BOM antes do `JSON.parse` (oito casos da bancada da trava caíram nisso antes da correção). (Frente 2, 08/12/2026)
+
+**367.** limite de tamanho se mede com o arquivo real do usuário, não com qualidade suposta: o plano supôs áudio de 64 kbps ("120 min não cabem a 64 kbps") e os sete áudios dele são de 128 kbps (960.000 bytes por minuto); a medição com os arquivos reais mudou a conclusão (nenhum cabe num pedido só) e a escolha do limite (120 MB, não 64). (21.4, 08/12/2026)
+
+**368.** comentário de linha (`//`) acrescentado no meio de uma linha comenta tudo o que vem depois: no 21.4 a troca de aba deixou de limpar as mensagens das Notas e da Evolução, e nenhuma suíte nem roteiro viu — achou o revisor de sigilo, lendo o diff. Marcador no meio de uma linha vai como `/* … */`. (21.4, 08/12/2026)
+
+**369.** mensagem de erro do Apps Script leva a URL que falhou ("Address unavailable: https://…"); se a URL é uma credencial (o envio retomável do Drive), o log não pode receber a mensagem crua — tira-se o endereço antes do `console.error` (`_envioLogSeguro_`), e a suíte simula a falha com a URL dentro da mensagem. (21.4, 08/12/2026)
