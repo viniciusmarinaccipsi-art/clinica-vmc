@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '21.4.1';
+var VERSAO_PACOTE = '21.4.2';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -8926,7 +8926,7 @@ function _ageAvisarProfissional_(ctx, profId, frase) {
 function profLerAgenda(s, de, ate, siglaPaciente) {
   var alvo = _ageProf_(s);
   if (!alvo.ok) return alvo;
-  if (siglaPaciente) return _ageHistorico_(alvo.controle, siglaPaciente); // 19.8: "Historico de sessoes" do paciente aberto
+  if (siglaPaciente) return _loteCom_(alvo.controle, _loteProntuario_(), function () { return _ageHistorico_(alvo.controle, siglaPaciente); }); // 19.8: "Historico de sessoes" do paciente aberto; 21.4.2 (8.106): as abas do Prontuario num pedido so
   return _loteCom_(alvo.controle, _loteAgenda_().concat([ABA_LEMBRETES_AGENDA, ABA_MENSAGENS, ABA_ENVIOS_EMAIL]), function () { // 14.45
     var ctx = _ageCtx_(alvo.controle, false);
     ctx.profId = alvo.profissionalId;
@@ -8935,6 +8935,11 @@ function profLerAgenda(s, de, ate, siglaPaciente) {
     return r;
   });
 }
+
+/** 21.4.2 (debito 8.106): as abas que _ageHistorico_ le por _ageAba_ + _ageLer_ (o lote as entrega por _loteTomar_). Fora: `Pacientes`
+ *  (lerAbaComoObjetos, valores com datas) e `Excluidos` (lida por getSheetByName, que o lote nao alcanca). Medido em 09/12/2026 na
+ *  conta descartavel (2 x 30 amostras alternadas, respostas iguais): mediana de 2,17-2,52 s aba por aba para 0,72-0,81 s com o lote. */
+function _loteProntuario_() { return [ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_MODELOS_NOTAS, ABA_CONSENTIMENTO, ABA_ENVIOS_SESSAO]; }
 
 /**
  * 19.8: todas as sessoes de UM paciente do profissional, da mais recente para a mais antiga — so a aba de sessoes e a de pacientes.
