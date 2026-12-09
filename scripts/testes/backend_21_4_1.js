@@ -71,7 +71,7 @@ global.UrlFetchApp = { fetch: (url, o) => {
     const d = D.docs[decodeURIComponent(m[1])];
     if (!d) return resp(404, {});
     if (D.falhar.exportar) return resp(500, {});
-    const texto = D.exportarVazio ? '\r\n  \r\n' : '﻿' + Buffer.from(D.arquivos[d.origem].bytes.map(x => (x < 0 ? x + 256 : x))).toString('utf8');
+    const texto = D.exportarVazio ? '\r\n  \r\n' : '\uFEFF' + Buffer.from(D.arquivos[d.origem].bytes.map(x => (x < 0 ? x + 256 : x))).toString('utf8');
     return resp(200, null, {}, texto);
   }
   m = /\/drive\/v3\/files\/([^/?]+)\?supportsAllDrives=true$/.exec(url);
@@ -83,7 +83,10 @@ global.UrlFetchApp = { fetch: (url, o) => {
   }
   return resp(404, {});
 } };
-const pastaDe = id => ({ getId: () => id, createFile: (nome, texto, tipo) => {
+const pastaDe = id => ({ getId: () => id,
+  getFilesByName: n => { const a = Object.keys(D.docs).filter(k => D.docs[k].pai === id && D.docs[k].nome === n); let i = 0;
+    return { hasNext: () => i < a.length, next: () => { const k = a[i++]; return { getId: () => k, getDateCreated: () => new Real(D.docs[k].criado || agoraMs), setTrashed: () => { delete D.docs[k]; D.lixeira.push(k); } }; } }; },
+  createFile: (nome, texto, tipo) => {
   if (D.falhar.criarTxt) throw new Error('Drive indisponível');
   if (D.antesDeLigar) { const f = D.antesDeLigar; D.antesDeLigar = null; f(); }
   const nid = 'txt' + (++D.seq);
@@ -206,6 +209,14 @@ tenta('F', () => {
   a = novoW('e.docx'); antes = conta();
   D.falhar.criarTxt = true; r = extrair(P2, a.id); D.falhar.criarTxt = false;
   ok('F7 não deu para criar o .txt: sem_texto, linha sem texto', r.codigo === 'sem_texto' && linhaDe(P2, sQ, a.id).com_texto === false);
+  a = novoW('g.docx');
+  const paiG = Object.values(D.arquivos).filter(x => /g\.docx$/.test(x.nome))[0].pai;
+  D.docs.sobraVelha = { origem: 'x', pai: paiG, nome: 'temporario_extracao', criado: agoraMs - 20 * 60 * 1000 };
+  D.docs.emAndamento = { origem: 'x', pai: paiG, nome: 'temporario_extracao', criado: agoraMs - 2 * 60 * 1000 };
+  D.docs.outroNome = { origem: 'x', pai: paiG, nome: 'outro arquivo', criado: agoraMs - 60 * 60 * 1000 };
+  r = extrair(P2, a.id);
+  ok('F9 sobra de execução cortada: a cópia temporária com mais de 10 min sai de vez; a recente e o arquivo de outro nome ficam', r.ok === true && !D.docs.sobraVelha && !!D.docs.emAndamento && !!D.docs.outroNome, Object.keys(D.docs));
+  delete D.docs.emAndamento; delete D.docs.outroNome;
   a = novoW('f.docx'); antes = conta();
   const lixo = D.lixeira.length;
   D.antesDeLigar = () => { av("(function (sig, id) { var e = _envioDoPaciente_(ctrl, sig, id); _ageGravar_(e.aba, COLUNAS_ENVIOS_SESSAO, e.linha.__linha, { removido_em: 'agora' }); _memoZerar_(); })")(P2, a.id); };

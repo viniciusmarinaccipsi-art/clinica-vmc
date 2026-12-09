@@ -9353,34 +9353,52 @@ function _envioPdfPaginas_(blob) {
   try { return (String(blob.getDataAsString('ISO-8859-1')).match(/\/Type\s*\/Page(?![A-Za-z])/g) || []).length; } catch (e) { return 0; }
 }
 
+/** 21.4.1: um pedido a API do Drive com o token do script (resposta crua; nunca lanca por codigo HTTP). */
+function _envioDriveApi_(metodo, url, corpo) {
+  var o = { method: metodo, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + _tokenDoScript_() } };
+  if (corpo) { o.contentType = 'application/json; charset=UTF-8'; o.payload = JSON.stringify(corpo); }
+  return UrlFetchApp.fetch(url, o);
+}
+var ENVIO_TEMP_NOME = 'temporario_extracao';
+var ENVIO_TEMP_SOBRA_MS = 10 * 60 * 1000; // copia temporaria com mais de 10 min e sobra de uma execucao cortada (a conversao leva ate ~1 min)
+
+/** 21.4.1: apaga de vez as copias temporarias que sobraram na pasta (execucao cortada pelo Google no meio da conversao). */
+function _envioLimparTemporarios_(pasta) {
+  try {
+    var it = pasta.getFilesByName(ENVIO_TEMP_NOME), agora = Date.now();
+    while (it.hasNext()) {
+      var f = it.next();
+      if (agora - f.getDateCreated().getTime() < ENVIO_TEMP_SOBRA_MS) continue; // pode ser a de um pedido em andamento
+      var d = _envioDriveApi_('delete', 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(f.getId()) + '?supportsAllDrives=true').getResponseCode();
+      if (d !== 204 && d !== 200 && d !== 404) f.setTrashed(true);
+    }
+  } catch (e) { console.error('_envioLimparTemporarios_: ' + _envioLogSeguro_(e)); }
+}
+
 /**
  * 21.4.1: o texto de um Word ou PDF guardado no Drive (ou null). O Drive converte o arquivo numa copia Google Docs temporaria,
- * na mesma pasta, que se le como texto e se apaga de vez na mesma hora, com ou sem erro. Nada do texto vai para o log.
+ * na mesma pasta, que se le como texto e se apaga de vez na mesma hora, com ou sem erro (a que sobrar de uma execucao cortada sai
+ * no pedido seguinte, por _envioLimparTemporarios_). Nada do texto vai para o log.
  * Medido em 09/12/2026 (VMC-offline\medida_21_4_1\MEDIDA.md): Word inteiro (200 paginas); PDF com texto ou escaneado so ate a pagina 80.
  */
 function _envioExtrairTexto_(arquivoId, pastaId) {
   var base = 'https://www.googleapis.com/drive/v3/files/', tmp = '';
-  var api = function (metodo, url, corpo) {
-    var o = { method: metodo, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + _tokenDoScript_() } };
-    if (corpo) { o.contentType = 'application/json; charset=UTF-8'; o.payload = JSON.stringify(corpo); }
-    return UrlFetchApp.fetch(url, o);
-  };
   try {
-    var c = api('post', base + encodeURIComponent(arquivoId) + '/copy?supportsAllDrives=true&ocrLanguage=pt&fields=id',
-      { name: 'temporario_extracao', mimeType: 'application/vnd.google-apps.document', parents: [pastaId] });
+    var c = _envioDriveApi_('post', base + encodeURIComponent(arquivoId) + '/copy?supportsAllDrives=true&ocrLanguage=pt&fields=id',
+      { name: ENVIO_TEMP_NOME, mimeType: 'application/vnd.google-apps.document', parents: [pastaId] });
     if (c.getResponseCode() !== 200) throw new Error('copia: ' + c.getResponseCode());
     tmp = String(JSON.parse(c.getContentText() || '{}').id || '');
     if (!tmp) throw new Error('copia: sem id');
-    var e = api('get', base + encodeURIComponent(tmp) + '/export?mimeType=text%2Fplain');
+    var e = _envioDriveApi_('get', base + encodeURIComponent(tmp) + '/export?mimeType=text%2Fplain');
     if (e.getResponseCode() !== 200) throw new Error('exportar: ' + e.getResponseCode());
-    return String(e.getContentText('UTF-8')).replace(/^﻿/, '');
+    return String(e.getContentText('UTF-8')).replace(/^\uFEFF/, '');
   } catch (erro) {
     console.error('_envioExtrairTexto_: ' + _envioLogSeguro_(erro));
     return null;
   } finally {
     if (tmp) {
       var apagou = false;
-      try { var d = api('delete', base + encodeURIComponent(tmp) + '?supportsAllDrives=true').getResponseCode(); apagou = d === 204 || d === 200 || d === 404; } catch (e2) { apagou = false; }
+      try { var d = _envioDriveApi_('delete', base + encodeURIComponent(tmp) + '?supportsAllDrives=true').getResponseCode(); apagou = d === 204 || d === 200 || d === 404; } catch (e2) { apagou = false; }
       if (!apagou) { try { DriveApp.getFileById(tmp).setTrashed(true); } catch (e3) { console.error('_envioExtrairTexto_: temporario nao apagado'); } }
     }
   }
@@ -9405,6 +9423,7 @@ function profExtrairEnvio(s, siglaPaciente, id) {
     pasta = original.getParents().next();
     if (e.linha.tipo === 'pdf') paginas = _envioPdfPaginas_(original.getBlob());
   } catch (erroArq) { console.error('profExtrairEnvio: ' + _envioLogSeguro_(erroArq)); return falhou(); }
+  _envioLimparTemporarios_(pasta);
   var texto = _envioExtrairTexto_(e.linha.arquivo_id, pasta.getId());
   if (!texto || !String(texto).trim()) return falhou();
   var txt;
