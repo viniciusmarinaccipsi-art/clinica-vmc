@@ -75,7 +75,7 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '21.3.1';
+var VERSAO_PACOTE = '21.4';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -525,6 +525,21 @@ function _despachar_(acao, payload, s) {
       case 'profApagarModeloNotas': // 21.2.1
         resposta = profApagarModeloNotas(s, payload.id);
         break;
+      case 'profSalvarConsentimento': // 21.4
+        resposta = profSalvarConsentimento(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profEnvioIniciar': // 21.4
+        resposta = profEnvioIniciar(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profEnvioParte': // 21.4 (fora da trava: so a linha final entra nela, dentro da funcao)
+        resposta = profEnvioParte(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profLerEnvio': // 21.4
+        resposta = profLerEnvio(s, payload.siglaPaciente, payload.id);
+        break;
+      case 'profRemoverEnvio': // 21.4
+        resposta = profRemoverEnvio(s, payload.siglaPaciente, payload.id);
+        break;
 
       case 'profDecidirPedido':
         resposta = profDecidirPedido(s, payload.id, payload.aprovar, payload.periodo, payload.quando);
@@ -813,6 +828,7 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
 var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio',
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
+  'profSalvarConsentimento', 'profRemoverEnvio', // 21.4
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -983,6 +999,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio', 'profDecidirPedido', // 14.3; profApagarSessao no 14.24
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
+  'profSalvarConsentimento', 'profRemoverEnvio', // 21.4
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -5204,8 +5221,10 @@ function _excluirPlano_(controle, paciente) {
     sessoes_saem: sessoes.length - ficam, lembretes: ler(ABA_LEMBRETES).length,
     ficam: { sessoes: ficam, pagamentos: ler(ABA_FIN_PAGAMENTOS).length, recibos: ler(ABA_FIN_RECIBOS).length,
       evolucoes: Object.keys(ler(ABA_EVOLUCOES).reduce(function (m, e) { if (e.sessao_id) m[e.sessao_id] = 1; return m; }, {})).length, // 21.1: sessoes com evolucao (ficam guardadas)
-      notas: Object.keys(ler(ABA_NOTAS_SESSAO).reduce(function (m, e) { if (e.sessao_id) m[e.sessao_id] = 1; return m; }, {})).length } }; // 21.2: sessoes com notas (ficam, como as evolucoes)
-  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos + p.ficam.evolucoes + p.ficam.notas > 0; // com algo guardado, a sigla nao volta a ser usada (ninguem herda as evolucoes)
+      notas: Object.keys(ler(ABA_NOTAS_SESSAO).reduce(function (m, e) { if (e.sessao_id) m[e.sessao_id] = 1; return m; }, {})).length, // 21.2: sessoes com notas (ficam, como as evolucoes)
+      envios: Object.keys(ler(ABA_ENVIOS_SESSAO).reduce(function (m, e) { if (e.sessao_id) m[e.sessao_id] = 1; return m; }, {})).length, // 21.4: sessoes com arquivo enviado (ficam no Drive)
+      consentimento: ler(ABA_CONSENTIMENTO).length ? 1 : 0 } }; // 21.4: o registro do consentimento de gravacao fica
+  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos + p.ficam.evolucoes + p.ficam.notas + p.ficam.envios + p.ficam.consentimento > 0; // com algo guardado, a sigla nao volta a ser usada (ninguem herda as evolucoes)
   return { plano: p, guardar: guardar, semValor: sessoes.filter(function (x) { return guardar[x.id] && !_finCent_(x.valor); }) };
 }
 
@@ -7242,6 +7261,20 @@ var NOTAS_BLOCO_MAX = 10000, NOTAS_TOTAL_MAX = 45000, NOTAS_BLOCOS_MAX = 30;
 var ABA_MODELOS_NOTAS = 'Modelos_Notas';
 var COLUNAS_MODELOS_NOTAS = ['id', 'nome', 'blocos', 'criado_em', 'atualizado_em', 'apagado_em'];
 var MODELOS_NOTAS_MAX = 20, MODELO_BLOCOS_MAX = 15;
+// 21.4: consentimento de gravacao, por paciente (decisao dele, 08/12/2026: "Marco uma unica vez e já fica registrado para todas
+// sessões"). Uma linha por resposta salva, nada se regrava: a atual e a ultima linha do paciente; Sim -> Nao e a retirada.
+var ABA_CONSENTIMENTO = 'Consentimento_Gravacao';
+var COLUNAS_CONSENTIMENTO = ['id', 'sigla', 'resposta', 'data', 'salvo_em', 'salvo_por'];
+// 21.4: Envio da sessao — arquivo (audio, txt, Word, PDF) guardado no Drive do profissional, pasta Envios_Sessao/<sigla>, ligado
+// a sessao por uma linha aqui; o paciente nunca le. Remover so marca `removido_em`: o arquivo fica no Drive (guarda, CFP 001/2009).
+var ABA_ENVIOS_SESSAO = 'Envios_Sessao';
+var COLUNAS_ENVIOS_SESSAO = ['id', 'sigla', 'sessao_id', 'tipo', 'nome', 'mime', 'tamanho', 'arquivo_id', 'estado', 'consentimento_de', 'enviado_em', 'removido_em'];
+var ENVIO_PASTA = 'Envios_Sessao';
+var ENVIO_AUDIO_MAX = 120 * 1024 * 1024;  // decisao dele (08/12/2026), medido com os audios reais: 128 kbps, ~115 MB em 2 h
+var ENVIO_TEXTO_MAX = 10 * 1024 * 1024;   // txt, Word e PDF (o padrao do mercado: HumanTrack, 10 MB)
+var ENVIO_PARTE = 8 * 1024 * 1024;        // cada pedido leva ate 8 MiB (o teto medido de um pedido ao doPost e ~50 MiB em base64)
+var ENVIO_TIPOS = { mp3: ['audio', 'audio/mpeg'], m4a: ['audio', 'audio/mp4'], wav: ['audio', 'audio/wav'], ogg: ['audio', 'audio/ogg'], webm: ['audio', 'audio/webm'],
+  txt: ['txt', 'text/plain'], doc: ['word', 'application/msword'], docx: ['word', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], pdf: ['pdf', 'application/pdf'] };
 var _AGE_LOG_ = [];          // eventos desta execucao, gravados de uma vez no fim (`_ageLogGravar_`)
 var _AGE_DONO_ = new Map();  // aba -> a Controle dela (quem registra precisa saber em que Controle esta)
 var _AGE_LOG_N_ = 0;
@@ -8914,7 +8947,8 @@ function _ageHistorico_(controle, siglaPaciente) {
       valor: x.reposicao_de ? '' : (String(x.valor === undefined || x.valor === null ? '' : x.valor).trim() || pac.valor || ''),
       estado: x.estado || 'agendada', confirmada: !!x.confirmada_em, reposicao: !!x.reposicao_de, reagendada: !!x.reagendada_para }; // 14.24: a etiqueta "Reagendada" do histórico
   }).sort(function (a, b) { var ka = a.data + ' ' + a.hora, kb = b.data + ' ' + b.hora; return ka < kb ? 1 : (ka > kb ? -1 : 0); });
-  return { ok: true, historico: lista, hoje: agora.data, hora: agora.hora, evolucoes: _evoAtivas_(controle, sig), notas: _notasAtivas_(controle, sig), modelos_notas: _modelosNotas_(controle, true) }; // 21.1, 21.2 e 21.2.1 (os apagados vêm marcados, para mostrar as notas antigas)
+  return { ok: true, historico: lista, hoje: agora.data, hora: agora.hora, evolucoes: _evoAtivas_(controle, sig), notas: _notasAtivas_(controle, sig), modelos_notas: _modelosNotas_(controle, true),
+    envios: _enviosSessao_(controle, sig), consentimento: _consentimento_(controle, sig) }; // 21.1, 21.2 e 21.2.1 (os apagados vêm marcados, para mostrar as notas antigas)
 }
 
 /** 21.1: as evolucoes ativas de um paciente, por sessao: { id da sessao: {id, salvo_em, tipo, registro, ...} }. */
@@ -9090,6 +9124,224 @@ function profSalvarNotas(s, siglaPaciente, dados) {
   if ((atual ? atual.id : '') !== String(d.base || '').trim()) return { ok: false, codigo: 'conflito', erro: 'Estas notas foram salvas em outra tela enquanto você escrevia.', atual: atual };
   _ageGravar_(aba, COLUNAS_NOTAS_SESSAO, 0, { id: id, sigla: sig, sessao_id: sessao.id, substitui: atual ? atual.id : '', modelo: modelo, blocos: json, salvo_em: _lemAgora_().carimbo, salvo_por: 'profissional' });
   return { ok: true, notas: _notasAtivas_(alvo.controle, sig)[sessao.id] || null };
+}
+
+/* ============================================================
+   Pacote 21.4 — Envio da sessao e consentimento de gravacao
+   ============================================================ */
+
+/** 21.4: o consentimento do paciente: { atual: {id, resposta, data, salvo_em} | null, historico: [{resposta, data, salvo_em, retirada}] (mais recente primeiro) }. */
+function _consentimento_(controle, sig) {
+  var linhas = _ageLer_(_ageAba_(controle, ABA_CONSENTIMENTO, COLUNAS_CONSENTIMENTO, false)).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && (x.resposta === 'sim' || x.resposta === 'nao');
+  }); // na ordem das linhas: a ultima e a atual
+  var hist = linhas.map(function (x, i) {
+    return { resposta: x.resposta, data: x.data, salvo_em: x.salvo_em, retirada: x.resposta === 'nao' && i > 0 && linhas[i - 1].resposta === 'sim' };
+  }).reverse();
+  var u = linhas[linhas.length - 1];
+  return { atual: u ? { id: u.id, resposta: u.resposta, data: u.data, salvo_em: u.salvo_em } : null, historico: hist };
+}
+function _consentimentoSim_(controle, sig) {
+  var c = _consentimento_(controle, sig).atual;
+  return c && c.resposta === 'sim' ? c : null;
+}
+/** 21.4: data AAAA-MM-DD que existe no calendario. */
+function _envioDataOk_(v) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || '').trim());
+  if (!m) return false;
+  var d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3];
+}
+
+/**
+ * 21.4: salva a resposta do consentimento de gravacao. dados: { resposta: 'sim' | 'nao', data: AAAA-MM-DD (ate hoje), base (id da
+ * resposta que a tela mostrava; '' = nenhuma), id_envio }. Cada troca e uma linha nova; a mesma resposta com a mesma data nao grava.
+ */
+function profSalvarConsentimento(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_ageIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
+  var resposta = d.resposta === 'sim' || d.resposta === 'nao' ? d.resposta : '';
+  if (!resposta) return { ok: false, erro: 'Marque Sim ou Não.' };
+  var data = String(d.data || '').trim();
+  if (!_envioDataOk_(data)) return { ok: false, erro: 'Informe a data da resposta.' };
+  if (data > _lemAgora_().data) return { ok: false, erro: 'A data da resposta não pode estar no futuro.' };
+  var aba = _ageAba_(alvo.controle, ABA_CONSENTIMENTO, COLUNAS_CONSENTIMENTO, true);
+  var id = 'cg-' + String(d.id_envio).trim(), atual = _consentimento_(alvo.controle, sig).atual;
+  if (_ageLer_(aba).some(function (x) { return x.id === id; })) return { ok: true, duplicado: true, consentimento: _consentimento_(alvo.controle, sig) };
+  if ((atual ? atual.id : '') !== String(d.base || '').trim()) return { ok: false, codigo: 'conflito', erro: 'O consentimento foi alterado em outra tela.', consentimento: _consentimento_(alvo.controle, sig) };
+  if (atual && atual.resposta === resposta && atual.data === data) return { ok: true, sem_mudanca: true, consentimento: _consentimento_(alvo.controle, sig) };
+  _ageGravar_(aba, COLUNAS_CONSENTIMENTO, 0, { id: id, sigla: sig, resposta: resposta, data: data, salvo_em: _lemAgora_().carimbo, salvo_por: 'profissional' });
+  return { ok: true, consentimento: _consentimento_(alvo.controle, sig) };
+}
+
+/** 21.4: os envios de um paciente, por sessao: { id da sessao: [{id, tipo, nome, tamanho, estado, consentimento_de, enviado_em}] } (sem os removidos). */
+function _enviosSessao_(controle, sig) {
+  var mapa = {};
+  _ageLer_(_ageAba_(controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false)).forEach(function (x) {
+    if (_siglaChave_(x.sigla) !== sig || x.removido_em || !x.sessao_id) return;
+    (mapa[x.sessao_id] = mapa[x.sessao_id] || []).push({ id: x.id, tipo: x.tipo, nome: x.nome, tamanho: parseInt(x.tamanho, 10) || 0, estado: x.estado,
+      consentimento_de: x.consentimento_de || '', enviado_em: x.enviado_em });
+  });
+  return mapa;
+}
+/** 21.4: a sessao Realizada do paciente (ou null). */
+function _envioSessaoRealizada_(controle, sig, sessaoId) {
+  var x = _ageLer_(_ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false)).filter(function (y) {
+    return y.id === String(sessaoId || '').trim() && _siglaChave_(y.sigla) === sig && !_ageSemRegistro_(y);
+  })[0];
+  return x && x.estado === 'realizada' ? x : null;
+}
+/** 21.4: tipo pelo final do nome do arquivo: ['audio' | 'txt' | 'word' | 'pdf', mime] ou null. O que o navegador diz do arquivo nao vale. */
+function _envioTipo_(nome) {
+  var m = /\.([A-Za-z0-9]{2,5})$/.exec(String(nome || '').trim());
+  return m && ENVIO_TIPOS[m[1].toLowerCase()] ? ENVIO_TIPOS[m[1].toLowerCase()] : null;
+}
+function _envioChave_(profId, envio) { return 'env:' + profId + ':' + envio; }
+function _envioEstadoLer_(profId, envio) {
+  var v = _cacheLer_(_envioChave_(profId, envio));
+  try { return v ? JSON.parse(v) : null; } catch (e) { return null; }
+}
+function _envioEstadoGuardar_(profId, envio, st) { _cacheGuardar_(_envioChave_(profId, envio), JSON.stringify(st), 21600); }
+/** 21.4: pasta Envios_Sessao/<sigla> dentro da pasta do profissional (nasce no primeiro envio). */
+function _envioPasta_(profId, sig) {
+  var prof = buscarProfissional(profId);
+  if (!prof || !prof.pasta_drive_id) return null;
+  var sub = function (pai, nome) { var it = pai.getFoldersByName(nome); return it.hasNext() ? it.next() : pai.createFolder(nome); };
+  return sub(sub(DriveApp.getFolderById(prof.pasta_drive_id), ENVIO_PASTA), sig);
+}
+
+/**
+ * 21.4: comeca um envio. dados: { sessao_id, nome, tamanho (bytes), id_envio }. O arquivo vai em partes (profEnvioParte) direto
+ * para o Drive pelo envio retomavel; o endereco do envio fica so no servidor (cache, 6 h). Audio so com consentimento "Sim".
+ */
+function profEnvioIniciar(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla), envio = String(d.id_envio || '').trim();
+  if (!_ageIdValido_(envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var sessao = _envioSessaoRealizada_(alvo.controle, sig, d.sessao_id);
+  if (!sessao) return { ok: false, erro: 'O envio só pode ser feito em sessão com status Realizada.' };
+  var tipo = _envioTipo_(d.nome);
+  if (!tipo) return { ok: false, erro: 'Formato não aceito. Use MP3, M4A, WAV, OGG ou WebM para áudio, ou TXT, Word ou PDF para texto.' };
+  var total = parseInt(d.tamanho, 10);
+  if (!(total > 0)) return { ok: false, erro: 'O arquivo está vazio. Escolha outro.' };
+  if (tipo[0] === 'audio' && total > ENVIO_AUDIO_MAX) return { ok: false, erro: 'O áudio passa de 120 MB. Escolha um arquivo menor.' };
+  if (tipo[0] !== 'audio' && total > ENVIO_TEXTO_MAX) return { ok: false, erro: 'O arquivo passa de 10 MB. Escolha um arquivo menor.' };
+  var cons = _consentimentoSim_(alvo.controle, sig);
+  if (tipo[0] === 'audio' && !cons) return { ok: false, codigo: 'sem_consentimento', erro: 'O envio de áudio precisa do consentimento de gravação do paciente.' };
+  var aba = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false);
+  if (_ageLer_(aba).some(function (x) { return x.id === 'en-' + envio; })) return { ok: true, duplicado: true, envios: _enviosSessao_(alvo.controle, sig)[sessao.id] || [] };
+  var st = _envioEstadoLer_(alvo.profissionalId, envio);
+  if (st) return { ok: true, envio: envio, parte: ENVIO_PARTE, recebido: st.rec };
+  var nome = sig + '_' + sessao.data + '_' + String(d.nome).trim().replace(/[^A-Za-z0-9._-]/g, '_').slice(-80);
+  try {
+    var pasta = _envioPasta_(alvo.profissionalId, sig);
+    if (!pasta) return { ok: false, erro: 'Pasta do profissional não encontrada.' };
+    var r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + _tokenDoScript_(), 'X-Upload-Content-Type': tipo[1], 'X-Upload-Content-Length': String(total) },
+      payload: JSON.stringify({ name: nome, mimeType: tipo[1], parents: [pasta.getId()] }) });
+    var cab = r.getHeaders() || {}, url = cab.Location || cab.location || '';
+    if (r.getResponseCode() !== 200 || !url) throw new Error('inicio do envio: ' + r.getResponseCode());
+    _envioEstadoGuardar_(alvo.profissionalId, envio, { u: url, total: total, rec: 0, sessao: sessao.id, sig: sig, nome: nome, tipo: tipo[0], mime: tipo[1], cons: cons ? cons.data : '', arq: '' });
+  } catch (erroInicio) {
+    console.error('profEnvioIniciar: ' + String(erroInicio && erroInicio.message || erroInicio).slice(0, 200));
+    return { ok: false, erro: 'Não foi possível começar o envio agora. Tente de novo.' };
+  }
+  return { ok: true, envio: envio, parte: ENVIO_PARTE, recebido: 0 };
+}
+
+/**
+ * 21.4: uma parte do arquivo. dados: { envio, inicio (byte), dados (base64) }. A parte que o Drive ja recebeu nao e reenviada;
+ * a resposta diz sempre de onde continuar (`recebido`). Na ultima, a linha da aba Envios_Sessao e gravada (na trava).
+ */
+function profEnvioParte(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla), envio = String(d.envio || '').trim();
+  if (!_ageIdValido_(envio)) return { ok: false, erro: 'Parametros incompletos' };
+  var feito = _ageLer_(_ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false)).filter(function (x) { return x.id === 'en-' + envio; })[0];
+  if (feito) return { ok: true, concluido: true, envios: _enviosSessao_(alvo.controle, sig)[feito.sessao_id] || [] };
+  var st = _envioEstadoLer_(alvo.profissionalId, envio);
+  if (!st || st.sig !== sig) return { ok: false, codigo: 'expirou', erro: 'Este envio expirou. Escolha o arquivo de novo.' };
+  if (!st.arq) {
+    var inicio = parseInt(d.inicio, 10);
+    if (inicio !== st.rec) return { ok: true, recebido: st.rec };
+    var b64 = String(d.dados || '');
+    if (!b64 || !/^[A-Za-z0-9+/=]+$/.test(b64)) return { ok: false, erro: 'Não foi possível ler o arquivo.' };
+    var bytes = Utilities.base64Decode(b64), fim = inicio + bytes.length;
+    if (!bytes.length || bytes.length > ENVIO_PARTE || fim > st.total || (fim < st.total && bytes.length % 262144 !== 0)) return { ok: false, erro: 'Não foi possível ler o arquivo.' };
+    try {
+      var r = UrlFetchApp.fetch(st.u, { method: 'put', contentType: st.mime, payload: bytes, muteHttpExceptions: true,
+        headers: { 'Content-Range': 'bytes ' + inicio + '-' + (fim - 1) + '/' + st.total } });
+      var codigo = r.getResponseCode();
+      if (codigo === 308) {
+        var faixa = (r.getHeaders() || {}), rg = /bytes=0-(\d+)/.exec(String(faixa.Range || faixa.range || ''));
+        st.rec = rg ? parseInt(rg[1], 10) + 1 : inicio;
+        _envioEstadoGuardar_(alvo.profissionalId, envio, st);
+        return { ok: true, recebido: st.rec };
+      }
+      if (codigo === 404 || codigo === 410) { CacheService.getScriptCache().remove(_envioChave_(alvo.profissionalId, envio)); return { ok: false, codigo: 'expirou', erro: 'Este envio expirou. Escolha o arquivo de novo.' }; }
+      if (codigo !== 200 && codigo !== 201) throw new Error('parte do envio: ' + codigo);
+      st.arq = String(JSON.parse(r.getContentText() || '{}').id || '');
+      if (!st.arq) throw new Error('parte do envio: sem id');
+      st.rec = st.total;
+      _envioEstadoGuardar_(alvo.profissionalId, envio, st);
+    } catch (erroParte) {
+      console.error('profEnvioParte: ' + String(erroParte && erroParte.message || erroParte).slice(0, 200));
+      return { ok: false, codigo: 'falhou', erro: 'A conexão falhou no meio do envio.', recebido: st.rec };
+    }
+  }
+  try { // o arquivo esta no Drive: a linha que o liga a sessao
+    _comTrava_(function () {
+      var aba = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, true);
+      _ageEsquecer_(aba);
+      if (_ageLer_(aba).some(function (x) { return x.id === 'en-' + envio; })) return;
+      _ageGravar_(aba, COLUNAS_ENVIOS_SESSAO, 0, { id: 'en-' + envio, sigla: sig, sessao_id: st.sessao, tipo: st.tipo, nome: st.nome, mime: st.mime, tamanho: String(st.total),
+        arquivo_id: st.arq, estado: st.tipo === 'audio' ? 'aguardando_transcricao' : (st.tipo === 'txt' ? 'texto' : 'anexo'),
+        consentimento_de: st.tipo === 'audio' ? st.cons : '', enviado_em: _lemAgora_().carimbo, removido_em: '' });
+    });
+  } catch (erroTrava) {
+    if (!erroTrava || erroTrava.message !== ERRO_TRAVA) throw erroTrava;
+    return { ok: false, codigo: 'falhou', erro: MSG_OCUPADO, recebido: st.rec };
+  }
+  return { ok: true, concluido: true, envios: _enviosSessao_(alvo.controle, sig)[st.sessao] || [] };
+}
+
+/** 21.4: um envio do paciente que ainda vale (ou null). */
+function _envioDoPaciente_(controle, sig, id) {
+  var aba = _ageAba_(controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false);
+  var x = _ageLer_(aba).filter(function (y) { return y.id === String(id || '').trim() && _siglaChave_(y.sigla) === sig && !y.removido_em; })[0];
+  return x ? { aba: aba, linha: x } : null;
+}
+
+/** 21.4: o conteudo de um envio de texto: txt = o texto; Word e PDF = o arquivo (base64) para abrir. O audio fica no Drive. */
+function profLerEnvio(s, siglaPaciente, id) {
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var e = _envioDoPaciente_(alvo.controle, _siglaChave_(alvo.sigla), id);
+  if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
+  if (e.linha.tipo === 'audio') return { ok: false, erro: 'O áudio fica guardado no seu Google Drive.' };
+  try {
+    var blob = DriveApp.getFileById(e.linha.arquivo_id).getBlob();
+    if (e.linha.tipo === 'txt') return { ok: true, texto: blob.getDataAsString('UTF-8') };
+    return { ok: true, arquivo: { nome: e.linha.nome, tipo: e.linha.mime, base64: Utilities.base64Encode(blob.getBytes()) } };
+  } catch (erroLeitura) { return { ok: false, erro: 'Não foi possível abrir o arquivo agora.' }; }
+}
+
+/** 21.4: tira um envio da sessao. So marca `removido_em`; o arquivo continua no Drive do profissional. */
+function profRemoverEnvio(s, siglaPaciente, id) {
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla), e = _envioDoPaciente_(alvo.controle, sig, id);
+  if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
+  _ageGravar_(e.aba, COLUNAS_ENVIOS_SESSAO, e.linha.__linha, { removido_em: _lemAgora_().carimbo });
+  return { ok: true, envios: _enviosSessao_(alvo.controle, sig)[e.linha.sessao_id] || [] };
 }
 
 /**
@@ -11134,8 +11386,10 @@ function _calToken_(profId) {
     if (_gcalGuardada_(profId)) return _gcalToken_(profId);
     if (!_calDoDono_(profId)) return '';
   }
-  return ScriptApp.getOAuthToken();
+  return _tokenDoScript_();
 }
+/** 21.4: o token do proprio script (Drive e Calendar do dono) — pedido so aqui; nunca vai a log nem a resposta. */
+function _tokenDoScript_() { return ScriptApp.getOAuthToken(); }
 
 /** O espelho esta ligado e ha por onde falar com o Google? */
 function _calConectada_(profId, cfg) {

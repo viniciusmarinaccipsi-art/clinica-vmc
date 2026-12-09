@@ -331,7 +331,7 @@ console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 VERSAO_PACOTE do 14.34 ou de um pacote publicado depois (o número de hoje é conferido em backend_16_11.js)', /^(14\.\d+|2\d\.)/.test(S('VERSAO_PACOTE')));
-  ok('T2 duas ações novas: 110 (106 até o 14.35; as 3 dos e-mails do profissional são do 14.36) no doPost', (src.match(/\n      case '/g) || []).length === 112, (src.match(/\n      case '/g) || []).length);
+  ok('T2 duas ações novas: 110 (106 até o 14.35; as 3 dos e-mails do profissional são do 14.36) no doPost', (src.match(/\n      case '/g) || []).length === 117, (src.match(/\n      case '/g) || []).length);
   ok('T3 as duas são públicas e rodam dentro da trava', ['cancelarSessaoPorLink', 'reagendarSessaoPorLink'].every(a => S('ACOES_PUBLICAS').indexOf(a) !== -1 && S('ACOES_COM_TRAVA').indexOf(a) !== -1));
   ok('T4 as colunas novas entram no fim de Mensagens', S('COLUNAS_MENSAGENS').slice(8, 10).join(',') === 'reagendar,cancelar'); // 14.36.1: depois delas veio `avisar_dias`
   ok('T5 a ação vai assinada no token: os três começam diferente', S('_ageTokenLink_')('conf', 'A', 'B') !== S('_ageTokenLink_')('canc', 'A', 'B') && S('_ageTokenLink_')('canc', 'A', 'B') !== S('_ageTokenLink_')('reag', 'A', 'B') &&

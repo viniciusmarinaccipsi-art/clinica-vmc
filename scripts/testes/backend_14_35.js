@@ -405,7 +405,7 @@ console.log('T. Estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8');
   ok('T1 VERSAO_PACOTE do 14.35 ou de um pacote publicado depois (o número de hoje é conferido em backend_16_11.js)', /^(14\.\d+|2\d\.)/.test(S('VERSAO_PACOTE')));
-  ok('T2 nenhuma ação nova: 110 (106 até o 14.35; as 3 dos e-mails do profissional são do 14.36) no doPost', (src.match(/\n      case '/g) || []).length === 112, (src.match(/\n      case '/g) || []).length);
+  ok('T2 nenhuma ação nova: 110 (106 até o 14.35; as 3 dos e-mails do profissional são do 14.36) no doPost', (src.match(/\n      case '/g) || []).length === 117, (src.match(/\n      case '/g) || []).length);
   ok('T3 a frase da primeira vez é a que o usuário escreveu', S('MSG_CONVITE_PRIMEIRA_VEZ') === FRASE1);
   ok('T4 nada é lido de volta do convite: nenhuma ação nova e nenhuma leitura do Gmail no código', !/gmail\/v1\/users\/me\/messages(?!\/send)/.test(src) && S('GCAL_ESCOPO_EMAIL') === 'https://www.googleapis.com/auth/gmail.send');
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l) && !/e-mail pela conta conectada: o Google respondeu 40[03]/.test(l));
