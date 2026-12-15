@@ -1108,11 +1108,12 @@ era paciente de outro consultório — sigilo); e-mail de **profissional** e de
 `clasp --user run run-function <funcao>` executa qualquer função pública do
 `Código.js` no servidor real, direto do Code — prova de pacote, backup sob
 demanda (`rodarBackupAgora`), monitor (`rodarMonitorAgora`). Credencial nomeada
-`run` (projeto GCP `cogniativo-clasp`; configurações na seção 1 do status;
-`client_secret.json` fora do Drive e do repositório), separada da credencial
+`run` (projeto GCP `cogniativo-clinica-vmc` desde 15/12/2026, no lugar do
+`cogniativo-clasp`; configurações na seção 1 do status; `client_secret_clasp_run.json`
+na pasta `Meu Drive\.credenciais-google\cogniativo-clinica-vmc\`, fora do repositório), separada da credencial
 padrão de `push`/`deploy`. Roda o HEAD; a implantação fixa do app web não muda.
 Limites: função com `_` final é interna (a API recusa); o projeto próprio só
-enxerga as APIs ativadas nele (Apps Script, Drive e Sheets ativadas em 03/10).
+enxerga as APIs ativadas nele (hoje: Apps Script, Drive, Sheets, Calendar, Gmail e Gemini API).
 `versaoDoServidor` é a função de verificação. O editor do Apps Script deixou de
 ser necessário para executar função. O aceite do 18.1.6 grava com apóstrofo
 (texto literal; o Sheets retipava `'2026-10'` para data — achado da prova real,
@@ -2349,8 +2350,8 @@ Conserto achado na prova do 14.8 com o Google de verdade. Substitui, na seção 
   Script manda esse endereço para `script.google.com/accounts?authuser=1&continueUrl=…` e a página não abre ("Não foi possível
   abrir o arquivo"). A permissão era dada, o `doGet` nunca rodava.
 - **A volta agora:** `_gcalVolta_()` = `conectar.html`, ao lado do `index-dev.html` (derivada de `SITE_URL`). É o `redirect_uri`
-  da ida (`_gcalUrl_`) e da troca do código (`_gcalRetorno_`), e o único endereço cadastrado no cliente OAuth do Google Cloud
-  ("COGNIATIVO - Conectar agenda", projeto `cogniativo-clasp`). **Renomear ou mover a página quebra a conexão.**
+  da ida (`_gcalUrl_`) e da troca do código (`_gcalRetorno_`), e está cadastrado no cliente OAuth do Google Cloud
+  ("COGNIATIVO - Conectar agenda", projeto `cogniativo-clinica-vmc` desde 15/12/2026, que tem também o `/exec` da implantação). **Renomear ou mover a página quebra a conexão.**
 - **`conectar.html`:** página estática, CSP própria (`connect-src` só o Apps Script), `referrer` desligado. Lê `state`, `code` e
   `error` do endereço, limpa o endereço (`history.replaceState`), faz um POST `{ acao: 'concluirConexaoAgenda', state, code,
   error }` e mostra só o resultado em `#cxMsg` (`data-resultado`: `esperando` → `conectada` | `negada` | `erro`). Sem `state`,
