@@ -437,7 +437,7 @@ tenta('D', () => {
     entries: [{ participant: 'conferenceRecords/crEnt1/participants/p1', startTime: '2026-12-13T13:02:05Z', text: 'Estou mais tranquila hoje.' }]
   }];
   const r2 = prof('profBuscarMeetSessao', { siglaPaciente: P1, dados: { sessao_id: idEntries, id_envio: uuid() } });
-  ok('D2 fallback para transcripts/entries com nome do participante funciona sem smartNotes', r2.ok && r2.importado && /Ana/.test(Object.values(D.arquivos).slice(-1)[0].texto));
+  ok('D2 fallback para transcripts/entries com nome do participante funciona sem smartNotes', r2.ok && r2.importado && Object.values(D.arquivos).some(a => /Paciente: Estou mais tranquila hoje\./.test(a.texto)));
 
   // Calendar attachments fallback (Presencial Fazer anotacoes)
   const idPres = uuid();

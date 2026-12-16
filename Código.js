@@ -86,7 +86,7 @@
 // higiene automatica (7 dias) dos audios brutos de colegas (preservando os do dono) (16/12/2026)
 // Pacote 21.5 — Anotacoes Complementares (texto rico + flag Privada, versionada em Controle;
 // arquivos do paciente em Arquivos_Paciente/<sigla> ate 25 MB em 5 categorias) (16/12/2026)
-var VERSAO_PACOTE = '21.5';
+var VERSAO_PACOTE = '21.5.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -9309,7 +9309,22 @@ function profSalvarNotas(s, siglaPaciente, dados) {
     var h = _notasHtml_(b.h).trim();
     if (h.length > NOTAS_BLOCO_MAX) return { ok: false, erro: 'Um dos blocos passou de ' + NOTAS_BLOCO_MAX + ' caracteres.' };
     if (h.replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/g, '')) algum = true;
-    blocos.push({ k: k, t: t, h: h, p: b.p === true });
+    var obj = { k: k, t: t, h: h, p: b.p === true };
+    var orig = String(b.o || '').trim();
+    if (orig === 'ia' || orig === 'manual' || orig === 'editado') obj.o = orig;
+    if (Array.isArray(b.tg)) {
+      var tags = [], seen = {};
+      for (var ti = 0; ti < b.tg.length && tags.length < 8; ti++) {
+        var tg = String(b.tg[ti] === undefined || b.tg[ti] === null ? '' : b.tg[ti]).replace(/[<>]/g, '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+        if (!tg) continue;
+        var low = tg.toLowerCase();
+        if (seen[low]) continue;
+        seen[low] = true;
+        tags.push(tg);
+      }
+      if (tags.length) obj.tg = tags;
+    }
+    blocos.push(obj);
   }
   if (!algum) return { ok: false, erro: 'Escreva alguma nota antes de salvar.' };
   var json = JSON.stringify(blocos);
@@ -9547,7 +9562,7 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
   if (e.linha.tipo === 'audio' && modo !== 'texto') return { ok: false, erro: 'O áudio fica guardado no seu Google Drive.' };
   if (modo === 'texto' && e.linha.tipo !== 'txt' && !e.linha.texto_id) return { ok: false, codigo: 'sem_texto', erro: 'O texto deste arquivo ainda não está disponível.' };
   try {
-    if (modo === 'texto' && e.linha.tipo !== 'txt') {
+    if (modo === 'texto' && e.linha.texto_id) {
       var textoLido = DriveApp.getFileById(e.linha.texto_id).getBlob().getDataAsString('UTF-8');
       var respTxt = { ok: true, texto: textoLido };
       if (e.linha.diarizacao_id) {
@@ -9557,7 +9572,16 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
       return respTxt;
     }
     var blob = DriveApp.getFileById(e.linha.arquivo_id).getBlob();
-    if (e.linha.tipo === 'txt') return { ok: true, texto: blob.getDataAsString('UTF-8') };
+    if (e.linha.tipo === 'txt') {
+      var brutoTxt = blob.getDataAsString('UTF-8');
+      if (modo === 'texto' && _meetEhImportacao_(e.linha)) {
+        var rep = _meetParseMarkdown_(brutoTxt, _profNomeCompleto_(alvo.profissionalId));
+        var respRep = { ok: true, texto: rep.texto, reparo_meet: true };
+        if (rep.diarizacao && rep.diarizacao.turnos && rep.diarizacao.turnos.length) respRep.diarizacao = rep.diarizacao;
+        return respRep;
+      }
+      return { ok: true, texto: brutoTxt };
+    }
     return { ok: true, arquivo: { nome: e.linha.nome, tipo: e.linha.mime, base64: Utilities.base64Encode(blob.getBytes()) } };
   } catch (erroLeitura) { return { ok: false, erro: 'Não foi possível abrir o arquivo agora.' }; }
 }
@@ -9690,6 +9714,98 @@ function _meetExportarDocMarkdown_(docId, profId) {
   }
 }
 
+function _profNomeCompleto_(profissionalId) {
+  var p = buscarProfissional(profissionalId);
+  return String((p && (p.nome_completo || p.nome)) || '').trim();
+}
+
+function _meetEhImportacao_(linha) {
+  return !!(linha && linha.tipo === 'txt' && /^Transcri[cç][aã]o do Meet/i.test(String(linha.nome || '')));
+}
+
+function _meetNormNome_(v) {
+  return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function _meetEhFalanteProf_(nomeFala, nomeProf) {
+  var sp = _meetNormNome_(nomeFala), pr = _meetNormNome_(nomeProf);
+  if (!sp || !pr) return false;
+  if (sp === pr) return true;
+  var sToks = sp.split(' '), pToks = pr.split(' ');
+  if (sToks[0] !== pToks[0]) return false;
+  return sToks.length === 1 || pToks.indexOf(sToks[1]) !== -1;
+}
+
+function _meetPadTs_(ts) {
+  var m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(ts || '').trim());
+  if (!m) return '00:00:00';
+  return m[3] ? ('0' + m[1]).slice(-2) + ':' + m[2] + ':' + m[3] : '00:' + ('0' + m[1]).slice(-2) + ':' + m[2];
+}
+
+function _meetParseMarkdown_(md, nomeProfissional) {
+  var bruto = String(md === undefined || md === null ? '' : md).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  var todas = bruto.split('\n');
+  var rxEnc = /^#{1,6}\s*\**\s*A transcri[cç][aã]o foi encerrada/i;
+  var rxTitTr = /^#{1,6}\s*\**[^\n]*?(?:\\?-\s*)?Transcri[cç][aã]o(?:\s+da\s+sess[aã]o)?\**\s*$/i;
+  var rxTsBloco = /^\s*#{1,6}\s*\**(\d{1,2}:\d{2}:\d{2})\**(?:\s*\{#\d{1,2}:\d{2}:\d{2}\})?\s*$/;
+  var rxTsTurno = /^\[(\d{1,2}:\d{2}:\d{2})\]\s*\*{0,2}([^*\n:]{1,80}?)\*{0,2}:\*{0,2}\s+(.+)$/;
+  var primeiroBloco = -1;
+  for (var i = 0; i < todas.length; i++) {
+    if (rxTsBloco.test(todas[i]) || rxTsTurno.test(todas[i].trim())) { primeiroBloco = i; break; }
+  }
+  var iniSecao = -1;
+  for (var j = 0; j < todas.length; j++) {
+    if (primeiroBloco !== -1 && j > primeiroBloco) break;
+    var ln = todas[j].trim();
+    if (!rxEnc.test(ln) && rxTitTr.test(ln)) iniSecao = j + 1;
+  }
+  if (iniSecao === -1) iniSecao = primeiroBloco !== -1 ? primeiroBloco : 0;
+
+  var rxRuido = /avalie a nova guia|Quer ver mais\?|^Dica:\s*voc[eê] pode acessar|Revise as anota[cç][oõ]es do Gemini|Como est[aá] a qualidade|google\.qualtrics\.com|support\.google\.com/i;
+  var limpas = [], curTs = '00:00:00', turnos = [], lastTurno = null;
+  var rxFala = /^\s*\*{0,2}([^*\n:]{1,80}?)\*{0,2}:\*{0,2}\s+(.+)$/;
+
+  for (var k = iniSecao; k < todas.length; k++) {
+    var l = todas[k].replace(/\{#\d{1,2}:\d{2}:\d{2}\}/g, '').replace(/\(\[\d{1,2}:\d{2}:\d{2}\]\(#\d{1,2}:\d{2}:\d{2}\)\)/g, '').trim();
+    if (!l || /^\s*---+\s*$/.test(l) || rxEnc.test(l) || rxRuido.test(l)) continue;
+    var mTs = rxTsBloco.exec(l);
+    if (mTs) { curTs = _meetPadTs_(mTs[1]); continue; }
+    var mInline = rxTsTurno.exec(l);
+    if (mInline) {
+      var tsIn = _meetPadTs_(mInline[1]);
+      var nomIn = mInline[2].replace(/\*/g, '').replace(/\\([-*_#])/g, '$1').trim();
+      var txtIn = mInline[3].replace(/\\([-*_#])/g, '$1').replace(/\*\*/g, '').trim();
+      if (nomIn && txtIn) {
+        curTs = tsIn;
+        lastTurno = { ts: tsIn, falante: _meetEhFalanteProf_(nomIn, nomeProfissional) ? 'Profissional' : 'Paciente', texto: txtIn };
+        turnos.push(lastTurno);
+        continue;
+      }
+    }
+    var mF = rxFala.exec(l);
+    if (mF && !/^https?$/i.test(mF[1].trim()) && !/^\d+$/.test(mF[1].trim())) {
+      var nom = mF[1].replace(/\*/g, '').replace(/\\([-*_#])/g, '$1').trim();
+      var txt = mF[2].replace(/\\([-*_#])/g, '$1').replace(/\*\*/g, '').trim();
+      if (nom && txt) {
+        lastTurno = { ts: curTs, falante: _meetEhFalanteProf_(nom, nomeProfissional) ? 'Profissional' : 'Paciente', texto: txt };
+        turnos.push(lastTurno);
+        continue;
+      }
+    }
+    var pl = l.replace(/^#{1,6}\s*/, '').replace(/\*\*/g, '').replace(/\\([-*_#])/g, '$1').trim();
+    if (pl) {
+      limpas.push(pl);
+      if (lastTurno && !/^#{1,6}\s/.test(l)) lastTurno.texto = (lastTurno.texto + ' ' + pl).replace(/\s+/g, ' ').trim();
+    }
+  }
+
+  if (turnos.length) {
+    var diar = _iaNormalizarDiarizacao_({ turnos: turnos, origem: 'meet', estatisticas: {} });
+    return { texto: _iaSerializarTranscricaoTxt_(diar), diarizacao: diar };
+  }
+  return { texto: limpas.join('\n').slice(0, IA_TEXTO_MAX), diarizacao: null };
+}
+
 function _meetEntriesParaMarkdown_(entries, nomesPorPart) {
   if (!Array.isArray(entries) || !entries.length) return '';
   var linhas = ['# Transcrição da sessão', ''];
@@ -9793,7 +9909,8 @@ function profBuscarMeetSessao(s, siglaPaciente, dados) {
     return { ok: false, codigo: 'sem_transcricao',
       erro: 'Ainda não há transcrição do Meet disponível para esta sessão. Após encerrar a chamada, o Google pode levar alguns minutos para gerar o documento.' };
   }
-  var texto = achou.texto;
+  var parsed = _meetParseMarkdown_(achou.texto, _profNomeCompleto_(alvo.profissionalId));
+  var texto = parsed.texto || achou.texto;
   if (texto.length > IA_TEXTO_MAX) texto = texto.slice(0, IA_TEXTO_MAX);
   var nomeVisivel = 'Transcrição do Meet (' + _ageDataBR_(sessao.data) + ').txt';
   var nomeDrive = sig + '_' + sessao.data + '_transcricao_meet_' + envio.slice(-8) + '.txt';
@@ -9808,13 +9925,14 @@ function profBuscarMeetSessao(s, siglaPaciente, dados) {
   }
   var bytesLen = Utilities.newBlob(texto, 'text/plain', nomeDrive).getBytes().length;
   var gravou = false;
+  var linhaGravada = { id: idLinha, sigla: sig, sessao_id: sessao.id, tipo: 'txt', nome: nomeVisivel, mime: 'text/plain',
+    tamanho: String(bytesLen), arquivo_id: arq.getId(), estado: 'texto', consentimento_de: '', enviado_em: _lemAgora_().carimbo, removido_em: '' };
   try {
     _comTrava_(function () {
       var aba = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, true);
       _ageEsquecer_(aba);
       if (_ageLer_(aba).some(function (x) { return x.id === idLinha; })) return;
-      _ageGravar_(aba, COLUNAS_ENVIOS_SESSAO, 0, { id: idLinha, sigla: sig, sessao_id: sessao.id, tipo: 'txt', nome: nomeVisivel, mime: 'text/plain',
-        tamanho: String(bytesLen), arquivo_id: arq.getId(), estado: 'texto', consentimento_de: '', enviado_em: _lemAgora_().carimbo, removido_em: '' });
+      _ageGravar_(aba, COLUNAS_ENVIOS_SESSAO, 0, linhaGravada);
       gravou = true;
     });
   } catch (erroTrava) {
@@ -9823,6 +9941,9 @@ function profBuscarMeetSessao(s, siglaPaciente, dados) {
     return { ok: false, erro: MSG_OCUPADO };
   }
   if (!gravou) { try { arq.setTrashed(true); } catch (e2) { /* duplicado concorrente */ } }
+  else if (parsed.diarizacao && parsed.diarizacao.turnos && parsed.diarizacao.turnos.length) {
+    _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, linhaGravada, parsed.diarizacao);
+  }
   return { ok: true, importado: true, mensagem: 'Transcrição do Meet importada como texto da sessão.', envios: _enviosSessao_(alvo.controle, sig)[sessao.id] || [] };
 }
 
@@ -9868,10 +9989,14 @@ function _iaLerTextoSessao_(controle, sig, sessaoId, envioId) {
     var ea = String(a.enviado_em || ''), eb = String(b.enviado_em || '');
     return ea < eb ? 1 : (ea > eb ? -1 : ((b.__linha || 0) - (a.__linha || 0)));
   });
-  var esc = lista[0], arqId = esc.tipo === 'txt' ? esc.arquivo_id : esc.texto_id;
+  var esc = lista[0], arqId = esc.texto_id || esc.arquivo_id;
   if (!arqId) return { ok: false, codigo: 'sem_texto' };
   try {
     var txt = String(DriveApp.getFileById(arqId).getBlob().getDataAsString('UTF-8') || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+    if (!esc.texto_id && _meetEhImportacao_(esc)) {
+      var rep = _meetParseMarkdown_(txt, '');
+      if (rep && rep.texto) txt = rep.texto;
+    }
     if (!txt) return { ok: false, codigo: 'sem_texto' };
     if (txt.length > IA_TEXTO_MAX) txt = txt.slice(0, IA_TEXTO_MAX);
     return { ok: true, envio_id: esc.id, texto: txt, fonte: _iaDetectarFonte_(txt) };
@@ -10231,29 +10356,32 @@ function _iaNormalizarDiarizacao_(bruto) {
     turnos.push({ ts: ts, falante: fal, texto: txt });
   });
   var est = d.estatisticas && typeof d.estatisticas === 'object' ? d.estatisticas : {};
+  var ehMeet = d.origem === 'meet';
   var prof = Math.max(0, Math.min(100, Math.round(Number(est.profissional_pct) || 0)));
   var pac = Math.max(0, Math.min(100, Math.round(Number(est.paciente_pct) || 0)));
-  var sil = Math.max(0, Math.min(100, Math.round(Number(est.silencio_pct) || 0)));
+  var sil = ehMeet ? 0 : Math.max(0, Math.min(100, Math.round(Number(est.silencio_pct) || 0)));
   var soma = prof + pac + sil;
-  if ((soma <= 0 || d.recalcular_estatisticas === true) && turnos.length) {
+  if ((soma <= 0 || d.recalcular_estatisticas === true || ehMeet) && turnos.length) {
     var cProf = 0, cPac = 0;
     turnos.forEach(function (x) { if (x.falante === 'Profissional') cProf += x.texto.length; else cPac += x.texto.length; });
     var totLen = cProf + cPac || 1;
-    var baseFala = soma > 0 ? Math.max(20, 100 - Math.min(80, sil)) : 100;
-    sil = soma > 0 ? (100 - baseFala) : 0;
+    var baseFala = (!ehMeet && soma > 0) ? Math.max(20, 100 - Math.min(80, sil)) : 100;
+    sil = (!ehMeet && soma > 0) ? (100 - baseFala) : 0;
     prof = Math.round(cProf * baseFala / totLen);
     pac = baseFala - prof;
   } else if (soma > 0 && soma !== 100) {
     prof = Math.round(prof * 100 / soma);
     pac = Math.round(pac * 100 / soma);
-    sil = Math.max(0, 100 - prof - pac);
+    sil = ehMeet ? 0 : Math.max(0, 100 - prof - pac);
   }
-  return { estatisticas: { profissional_pct: prof, paciente_pct: pac, silencio_pct: sil }, turnos: turnos };
+  var out = { estatisticas: { profissional_pct: prof, paciente_pct: pac, silencio_pct: sil }, turnos: turnos };
+  if (ehMeet) out.origem = 'meet';
+  return out;
 }
 
 function _iaSerializarTranscricaoTxt_(diar) {
   var d = _iaNormalizarDiarizacao_(diar);
-  var cab = 'Transcrição da sessão · Paciente ' + d.estatisticas.paciente_pct + '% · Profissional ' + d.estatisticas.profissional_pct + '% · Silêncio ' + d.estatisticas.silencio_pct + '%';
+  var cab = 'Transcrição da sessão · Paciente ' + d.estatisticas.paciente_pct + '% · Profissional ' + d.estatisticas.profissional_pct + '% · Silêncio ' + (d.origem === 'meet' ? '—' : d.estatisticas.silencio_pct + '%');
   var linhas = d.turnos.map(function (t) { return '[' + t.ts + '] ' + t.falante + ': ' + t.texto; });
   return [cab, ''].concat(linhas).join('\n').slice(0, IA_TEXTO_MAX);
 }
@@ -10746,7 +10874,7 @@ function profSalvarTranscricaoEnvio(s, siglaPaciente, dados) {
   var sig = _siglaChave_(alvo.sigla);
   if (!_ageIdValido_(d.envio_id) || !_ageIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
   var e = _envioDoPaciente_(alvo.controle, sig, d.envio_id);
-  if (!e || !e.linha.texto_id) return { ok: false, erro: 'Transcrição não encontrada.' };
+  if (!e || (!e.linha.texto_id && !_meetEhImportacao_(e.linha))) return { ok: false, erro: 'Transcrição não encontrada.' };
   var pers = _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, e.linha, d.diarizacao || {});
   if (!pers.ok) return pers;
   return { ok: true, envio_id: e.linha.id, diarizacao: pers.diarizacao, texto: pers.texto,
@@ -11174,7 +11302,7 @@ function profGerarNotasIA(s, siglaPaciente, dados) {
     '3. Para os demais blocos, escreva itens em lista Markdown ("- **Tópico curto:** descrição detalhada..."), distinguindo relato da pessoa atendida, intervenções do profissional e respostas observadas.',
     '4. Use apenas **negrito** e listas com "- ". Não use tags HTML nem cabeçalhos #.',
     '5. Citações literais curtas entre aspas duplas devem ser copiadas palavra por palavra; PROIBIDO usar reticências ("..." ou "…") dentro de aspas.',
-    '6. Quando sourceType for "MEET_EXPORT_FULL", use a primeira seção (resumo automático) apenas como contexto e extraia citações literais EXCLUSIVAMENTE do bloco final de transcrição com timestamps HH:MM:SS.',
+    '6. Quando sourceType for "MEET_EXPORT_FULL" (transcrição com marcas HH:MM:SS), extraia citações literais exclusivamente das falas com horário.',
     '7. Se não houver material na sessão para um bloco específico, registre objetivamente em uma frase que não foi trazido material sobre esse ponto nesta sessão, sem inventar fatos.',
     '8. Retorne exatamente um item em "blocos" para cada item de "modelBlocks", mantendo exatamente a chave "k".'
   ].join('\n');
@@ -11302,7 +11430,7 @@ function profGerarEvolucaoIA(s, siglaPaciente, dados) {
     '4. "evolucao": 1 a 2 parágrafos integrando relato clínico, intervenções realizadas e resposta observada na sessão.',
     '5. "procedimentos": lista de 2 a 6 itens objetivos descrevendo os procedimentos técnico-científicos adotados.',
     '6. "encaminhamentos": lista de 1 a 5 itens objetivos com combinados, tarefas entre sessões e encaminhamentos.',
-    '7. Não use marcação Markdown (** ou #). Quando sourceType for "MEET_EXPORT_FULL", não use o resumo automático como citação literal.'
+    '7. Não use marcação Markdown (** ou #). Quando sourceType for "MEET_EXPORT_FULL", extraia citações literais exclusivamente das falas com horário.'
   ].join('\n');
 
   var esquema = {
