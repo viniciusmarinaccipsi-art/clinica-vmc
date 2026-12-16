@@ -184,7 +184,7 @@ tenta('D', () => {
 
 console.log('T. Estrutura e versão');
 tenta('T', () => {
-  ok('T1 VERSAO_PACOTE = 21.4.3 (o 21.3.1 tirou a ação sem uso do 14.6; o 21.4 trouxe as do envio da sessão; o 21.4.1, a extração do texto; o 21.4.2, o lote do Prontuário)', S('VERSAO_PACOTE') === '21.4.3', S('VERSAO_PACOTE'));
+  ok('T1 VERSAO_PACOTE = 21.4.4 (o 21.3.1 tirou a ação sem uso do 14.6; o 21.4 trouxe as do envio da sessão; o 21.4.1, a extração do texto; o 21.4.2, o lote do Prontuário; o 21.4.3, IA nas notas e evolução; o 21.4.4, barra Rich-Text 1B)', S('VERSAO_PACOTE') === '21.4.4', S('VERSAO_PACOTE'));
   const novas = ['profSalvarModeloNotas', 'profApagarModeloNotas'];
   ok('T2 duas ações novas, com crachá, na trava e fora das leituras; 112 no doPost (a do 14.6 saiu no 21.3.1)', novas.every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1 && S('ACOES_DA_AGENDA').indexOf(a) !== -1 && S('ACOES_PUBLICAS').indexOf(a) === -1 && S('ACOES_SO_LEITURA').indexOf(a) === -1) && (fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length === 120);
   ok('T3 colunas da aba nova', S('COLUNAS_MODELOS_NOTAS').join() === 'id,nome,blocos,criado_em,atualizado_em,apagado_em');

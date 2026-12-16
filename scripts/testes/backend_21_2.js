@@ -183,7 +183,7 @@ console.log('D. Limpeza do texto');
 tenta('D', () => {
   const L = S('_notasHtml_');
   ok('D1 a formatação permitida fica', L('<p><b>a</b></p><ul><li>b</li></ul><mark>c</mark><br>') === '<p><b>a</b></p><ul><li>b</li></ul><mark>c</mark><br>');
-  ok('D2 strong vira b, div vira p, ol vira ul', L('<strong>a</strong><div>b</div><ol><li>c</li></ol>') === '<b>a</b><p>b</p><ul><li>c</li></ul>');
+  ok('D2 strong vira b, div vira p, ol fica ol (1B)', L('<strong>a</strong><div>b</div><ol><li>c</li></ol>') === '<b>a</b><p>b</p><ol><li>c</li></ol>');
   ok('D3 atributos saem (onclick, style, href)', L('<b onclick="x()" style="color:red">a</b><p class="z">b</p>') === '<b>a</b><p>b</p>');
   ok('D4 script, iframe e svg saem com o conteúdo', L('a<script>alert(1)</script>b<iframe src=x></iframe>c<svg onload=x><g/></svg>d') === 'abcd', L('a<script>alert(1)</script>b<iframe src=x></iframe>c<svg onload=x><g/></svg>d'));
   ok('D5 outras tags saem e o texto fica', L('<a href="javascript:x">link</a> <img src=x onerror=y> <span>z</span>') === 'link  z');

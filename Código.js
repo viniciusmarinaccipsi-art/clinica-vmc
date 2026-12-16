@@ -77,7 +77,8 @@
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
 // Pacote 21.4.3 (1C.1) — rascunhos de Notas da sessao (sempre detalhadas) e Evolucao Profissional com IA (gemini-3.5-flash-lite)
 // a partir do texto da sessao ou de notas nao privadas (16/12/2026)
-var VERSAO_PACOTE = '21.4.3';
+// Pacote 21.4.4 (1B) — barra Rich-Text sanitizada (11 controles em Notas, 8 em Evolucao CFP), privacidade e modo focado (16/12/2026)
+var VERSAO_PACOTE = '21.4.4';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -9014,18 +9015,63 @@ function _notasAtivas_(controle, sig) {
     return { id: x.id, salvo_em: x.salvo_em, modelo: x.modelo || 'TCC', blocos: Array.isArray(b) ? b : [] };
   });
 }
-/** 21.2: texto de um bloco das notas — so negrito, lista, paragrafo, quebra e o realce do risco; nenhum atributo; o resto sai. */
-function _notasHtml_(v) {
+var NOTAS_CORES = { indigo: 1, verde: 1, ameixa: 1, ambar: 1, vermelho: 1, cinza: 1 };
+var NOTAS_GRIFOS = { amarelo: 1, lavanda: 1, verde: 1, ameixa: 1, risco: 1 };
+
+function _notasUrlSegura_(u) {
+  var s = String(u || '').replace(/&amp;/g, '&').trim();
+  if (!s || s.length > 500 || /[\x00-\x1f\x7f"'<>`\\]/.test(s)) return '';
+  if (!/^(https?:\/\/[^\s]+|mailto:[^\s@]+@[^\s@]+)$/i.test(s)) return '';
+  return s.replace(/&/g, '&amp;');
+}
+
+/** 21.4.4 (1B): sanitiza HTML rico com pilha; modoNotas=true permite cores/grifos, modoNotas=false (Evolucao CFP) restringe a formatacao formal. */
+function _limparRicoHtml_(v, modoNotas) {
   var s = String(v === undefined || v === null ? '' : v);
   s = s.replace(/<(script|style|iframe|object|embed|svg|math|template|textarea|title)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
-  var mapa = { b: 'b', strong: 'b', ul: 'ul', ol: 'ul', li: 'li', p: 'p', div: 'p', br: 'br', mark: 'mark' };
-  s = s.replace(/<\s*(\/?)\s*([a-zA-Z0-9]+)\b[^<>]*>/g, function (m, fecha, tag) {
-    var n = mapa[tag.toLowerCase()];
-    if (!n) return '';
-    if (n === 'br') return fecha ? '' : '<br>';
-    return '<' + fecha + n + '>';
+  var mapaBase = { b: 'b', strong: 'b', i: 'i', em: 'i', u: 'u', s: 's', strike: 's', del: 's', ul: 'ul', ol: 'ol', li: 'li', p: 'p', div: 'p', blockquote: 'blockquote', br: 'br' };
+  var pilhaSpan = [], pilhaA = [];
+  s = s.replace(/<\s*(\/?)\s*([a-zA-Z0-9]+)\b([^<>]*)>/g, function (m, fecha, tag, attrs) {
+    var tl = tag.toLowerCase();
+    var n = mapaBase[tl];
+    if (n) {
+      if (n === 'br') return fecha ? '' : '<br>';
+      return '<' + fecha + n + '>';
+    }
+    if (tl === 'a') {
+      if (fecha) return pilhaA.pop() ? '</a>' : '';
+      var mh = String(attrs || '').match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+      var url = _notasUrlSegura_(mh ? (mh[1] || mh[2] || mh[3] || '') : '');
+      pilhaA.push(!!url);
+      return url ? '<a href="' + url + '">' : '';
+    }
+    if (modoNotas && tl === 'mark') {
+      if (fecha) return '</mark>';
+      var mg = String(attrs || '').match(/\bdata-grifo\s*=\s*(?:"([a-z]+)"|'([a-z]+)'|([a-z]+))/i);
+      var gr = mg ? String(mg[1] || mg[2] || mg[3] || '').toLowerCase() : '';
+      return NOTAS_GRIFOS[gr] ? '<mark data-grifo="' + gr + '">' : '<mark>';
+    }
+    if (modoNotas && tl === 'span') {
+      if (fecha) return pilhaSpan.pop() ? '</span>' : '';
+      var mc = String(attrs || '').match(/\bdata-cor\s*=\s*(?:"([a-z]+)"|'([a-z]+)'|([a-z]+))/i);
+      var cor = mc ? String(mc[1] || mc[2] || mc[3] || '').toLowerCase() : '';
+      var ok = !!NOTAS_CORES[cor];
+      pilhaSpan.push(ok);
+      return ok ? '<span data-cor="' + cor + '">' : '';
+    }
+    return '';
   });
-  return s.replace(/<(?!\/?(b|ul|li|p|br|mark)>)/g, '&lt;');
+  return s.replace(/<(?!(\/?(b|i|u|s|ul|ol|li|p|blockquote|br|mark)>|mark data-grifo="[a-z]+">|span data-cor="[a-z]+">|\/span>|a href="[^"]+">|\/a>))/g, '&lt;');
+}
+
+/** 21.2 / 21.4.4: texto de um bloco das notas — 11 ferramentas sanitizadas; atributos estranhos saem. */
+function _notasHtml_(v) {
+  return _limparRicoHtml_(v, true);
+}
+
+/** 21.4.4: texto de uma secao da Evolucao CFP — apenas 8 controles formais (sem cor, grifo ou marcador). */
+function _evoHtml_(v) {
+  return _limparRicoHtml_(v, false);
 }
 
 /**
@@ -9047,9 +9093,11 @@ function profSalvarEvolucao(s, siglaPaciente, dados) {
   var c = d.campos && typeof d.campos === 'object' ? d.campos : {}, campos = {}, algum = false;
   for (var i = 0; i < EVO_CAMPOS.length; i++) {
     var v = String(c[EVO_CAMPOS[i]] === undefined || c[EVO_CAMPOS[i]] === null ? '' : c[EVO_CAMPOS[i]]).replace(/\r\n?/g, '\n').trim();
+    if (EVO_CAMPOS[i] === 'tipo') v = v.replace(/[<>]/g, '').trim();
+    else if (v.indexOf('<') !== -1) v = _evoHtml_(v).trim();
     if (v.length > EVO_MAX) return { ok: false, erro: 'Um dos campos passou de ' + EVO_MAX + ' caracteres.' };
     campos[EVO_CAMPOS[i]] = v;
-    if (v && EVO_CAMPOS[i] !== 'tipo') algum = true;
+    if (v && EVO_CAMPOS[i] !== 'tipo' && v.replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/g, '')) algum = true;
   }
   if (!algum) return { ok: false, erro: 'Escreva a evolução antes de salvar.' };
   var aba = _ageAba_(alvo.controle, ABA_EVOLUCOES, COLUNAS_EVOLUCOES, true);
@@ -9569,7 +9617,7 @@ function _iaTextoParaNotasHtml_(md) {
 
 function _iaHtmlParaTextoPlano_(html) {
   var s = String(html || '');
-  s = s.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|li|div|ul|ol)>/gi, '\n').replace(/<li[^>]*>/gi, '- ');
+  s = s.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|li|div|ul|ol|blockquote)>/gi, '\n').replace(/<li[^>]*>/gi, '- ');
   s = s.replace(/<[^>]*>/g, '');
   s = s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   return s.replace(/\n{3,}/g, '\n\n').trim();
