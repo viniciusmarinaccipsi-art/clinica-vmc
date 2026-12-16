@@ -199,7 +199,7 @@ tenta('C', () => {
 });
 
 console.log('T. Versão do pacote');
-ok('T1 VERSAO_PACOTE >= 21.4.6', ['21.4.6', '21.4.7'].indexOf(h.versao) !== -1, h.versao);
+ok('T1 VERSAO_PACOTE >= 21.4.6', /^21\.(4\.[6-9]|[5-9]|\d{2})/.test(h.versao), h.versao);
 
 console.log('\nRESULTADO: ' + (falhas === 0 ? 'OK — ' + passo + '/' + passo + ' provas' : falhas + ' FALHA(S) em ' + passo + ' provas'));
 process.exit(falhas === 0 ? 0 : 1);

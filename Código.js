@@ -84,7 +84,9 @@
 // Pacote 21.4.7 (1C.3) — captura universal de audio Opus 24 kbps + IndexedDB, transcricao diarizada
 // gemini-3.5-flash-lite via Files API (8 MiB Range, Agora e Batch -50%), visualizador diarizado e
 // higiene automatica (7 dias) dos audios brutos de colegas (preservando os do dono) (16/12/2026)
-var VERSAO_PACOTE = '21.4.7';
+// Pacote 21.5 — Anotacoes Complementares (texto rico + flag Privada, versionada em Controle;
+// arquivos do paciente em Arquivos_Paciente/<sigla> ate 25 MB em 5 categorias) (16/12/2026)
+var VERSAO_PACOTE = '21.5';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -571,6 +573,24 @@ function _despachar_(acao, payload, s) {
       case 'profSalvarTranscricaoEnvio': // 21.4.7 (1C.3: fora da trava; salva revisao/diarizacao em .txt e .json no Drive)
         resposta = profSalvarTranscricaoEnvio(s, payload.siglaPaciente, payload.dados);
         break;
+      case 'profSalvarAnotacaoComp': // 21.5: Anotacoes Complementares (texto rico versionado + flag Privada)
+        resposta = profSalvarAnotacaoComp(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profExcluirAnotacaoComp': // 21.5: marcacao logica de exclusao (apagado_em)
+        resposta = profExcluirAnotacaoComp(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profArqCompIniciar': // 21.5: envio retomavel de arquivo do paciente (ate 25 MB, fora da trava)
+        resposta = profArqCompIniciar(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profArqCompParte': // 21.5: fatia do upload retomavel (trava so ao gravar a linha final em Arquivos_Comp)
+        resposta = profArqCompParte(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profLerArqComp': // 21.5: abrir/baixar arquivo complementar do paciente
+        resposta = profLerArqComp(s, payload.siglaPaciente, payload.id);
+        break;
+      case 'profRemoverArqComp': // 21.5: remover da lista (mantem o arquivo no Drive)
+        resposta = profRemoverArqComp(s, payload.siglaPaciente, payload.id);
+        break;
 
       case 'profDecidirPedido':
         resposta = profDecidirPedido(s, payload.id, payload.aprovar, payload.periodo, payload.quando);
@@ -858,6 +878,7 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
   'profLerHorariosLivres', // 14.5
   'profLerHistoricoSessao', // 14.27
   'profLerMensagens', // 14.30
+  'profLerArqComp', // 21.5
   'profGerarNotasIA', 'profGerarEvolucaoIA']; // 21.4.3 (1C.1)
 
 // 14.12: gravacoes da Agenda — nenhuma delas muda a aba Profissionais, entao o cadastro do profissional e lido uma vez por chamada
@@ -865,6 +886,7 @@ var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessa
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
   'profRemoverEnvio', // 21.4 (`profSalvarConsentimento` fica de fora desde 21.4.5: grava na trava por dentro e sincroniza Meet fora)
+  'profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp', // 21.5
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -1037,6 +1059,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
   'profRemoverEnvio', // 21.4 (`profSalvarConsentimento` fica de fora desde 21.4.5: grava na trava por dentro e sincroniza Meet fora)
+  'profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp', // 21.5 (`profArqCompIniciar`/`profArqCompParte` ficam de fora, gravam no fim por _comTrava_)
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -5266,8 +5289,10 @@ function _excluirPlano_(controle, paciente) {
       evolucoes: Object.keys(ler(ABA_EVOLUCOES).reduce(function (m, e) { if (e.sessao_id) m[e.sessao_id] = 1; return m; }, {})).length, // 21.1: sessoes com evolucao (ficam guardadas)
       notas: Object.keys(ler(ABA_NOTAS_SESSAO).reduce(function (m, e) { if (e.sessao_id) m[e.sessao_id] = 1; return m; }, {})).length, // 21.2: sessoes com notas (ficam, como as evolucoes)
       envios: Object.keys(ler(ABA_ENVIOS_SESSAO).reduce(function (m, e) { if (e.sessao_id) m[e.sessao_id] = 1; return m; }, {})).length, // 21.4: sessoes com arquivo enviado (ficam no Drive)
-      consentimento: ler(ABA_CONSENTIMENTO).length ? 1 : 0 } }; // 21.4: o registro do consentimento de gravacao fica
-  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos + p.ficam.evolucoes + p.ficam.notas + p.ficam.envios + p.ficam.consentimento > 0; // com algo guardado, a sigla nao volta a ser usada (ninguem herda as evolucoes)
+      consentimento: ler(ABA_CONSENTIMENTO).length ? 1 : 0, // 21.4: o registro do consentimento de gravacao fica
+      anotacoes_comp: _anotCompAtivas_(controle, sig).length, // 21.5: anotacoes complementares ativas ficam preservadas
+      arquivos_comp: _arqCompLista_(controle, sig).length } }; // 21.5: arquivos complementares do paciente ficam no Drive
+  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos + p.ficam.evolucoes + p.ficam.notas + p.ficam.envios + p.ficam.consentimento + p.ficam.anotacoes_comp + p.ficam.arquivos_comp > 0; // com algo guardado, a sigla nao volta a ser usada (ninguem herda as evolucoes)
   return { plano: p, guardar: guardar, semValor: sessoes.filter(function (x) { return guardar[x.id] && !_finCent_(x.valor); }) };
 }
 
@@ -7350,6 +7375,27 @@ var ENVIO_TEXTO_MAX = 10 * 1024 * 1024;   // txt, Word e PDF (o padrao do mercad
 var ENVIO_PARTE = 8 * 1024 * 1024;        // cada pedido leva ate 8 MiB (o teto medido de um pedido ao doPost e ~50 MiB em base64)
 var ENVIO_TIPOS = { mp3: ['audio', 'audio/mpeg'], m4a: ['audio', 'audio/mp4'], wav: ['audio', 'audio/wav'], ogg: ['audio', 'audio/ogg'], webm: ['audio', 'audio/webm'],
   txt: ['txt', 'text/plain'], doc: ['word', 'application/msword'], docx: ['word', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], pdf: ['pdf', 'application/pdf'] };
+// 21.5: Anotacoes Complementares (livres por paciente, fora de sessao; texto rico + Privada) e Arquivos do paciente
+var ABA_ANOTACOES_COMP = 'Anotacoes_Comp';
+var COLUNAS_ANOTACOES_COMP = ['id', 'sigla', 'substitui', 'data_ref', 'titulo', 'texto', 'privada', 'criado_em', 'salvo_em', 'salvo_por', 'apagado_em'];
+var ANOT_TITULO_MAX = 200;
+var ANOT_MAX = 10000;
+var ABA_ARQUIVOS_COMP = 'Arquivos_Comp';
+var COLUNAS_ARQUIVOS_COMP = ['id', 'sigla', 'categoria', 'data_ref', 'descricao', 'tipo', 'nome', 'mime', 'tamanho', 'arquivo_id', 'enviado_em', 'removido_em'];
+var ARQ_COMP_PASTA = 'Arquivos_Paciente';
+var ARQ_COMP_MAX = 25 * 1024 * 1024;
+var ARQ_COMP_DESCRICAO_MAX = 200;
+var ARQ_COMP_CATEGORIAS = ['receita', 'teste', 'escala', 'informativo', 'outro'];
+var ARQ_COMP_TIPOS = {
+  pdf: ['pdf', 'application/pdf'],
+  doc: ['word', 'application/msword'],
+  docx: ['word', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  txt: ['txt', 'text/plain'],
+  jpg: ['imagem', 'image/jpeg'],
+  jpeg: ['imagem', 'image/jpeg'],
+  png: ['imagem', 'image/png'],
+  webp: ['imagem', 'image/webp']
+};
 var _AGE_LOG_ = [];          // eventos desta execucao, gravados de uma vez no fim (`_ageLogGravar_`)
 var _AGE_DONO_ = new Map();  // aba -> a Controle dela (quem registra precisa saber em que Controle esta)
 var _AGE_LOG_N_ = 0;
@@ -9026,7 +9072,7 @@ function profLerAgenda(s, de, ate, siglaPaciente) {
 /** 21.4.2 (debito 8.106): as abas que _ageHistorico_ le por _ageAba_ + _ageLer_ (o lote as entrega por _loteTomar_). Fora: `Pacientes`
  *  (lerAbaComoObjetos, valores com datas) e `Excluidos` (lida por getSheetByName, que o lote nao alcanca). Medido em 09/12/2026 na
  *  conta descartavel (2 x 30 amostras alternadas, respostas iguais): mediana de 2,17-2,52 s aba por aba para 0,72-0,81 s com o lote. */
-function _loteProntuario_() { return [ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_MODELOS_NOTAS, ABA_CONSENTIMENTO, ABA_ENVIOS_SESSAO, ABA_FILA_IA]; }
+function _loteProntuario_() { return [ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_MODELOS_NOTAS, ABA_CONSENTIMENTO, ABA_ENVIOS_SESSAO, ABA_FILA_IA, ABA_ANOTACOES_COMP, ABA_ARQUIVOS_COMP]; }
 
 /**
  * 19.8: todas as sessoes de UM paciente do profissional, da mais recente para a mais antiga — so a aba de sessoes e a de pacientes.
@@ -9051,7 +9097,8 @@ function _ageHistorico_(controle, siglaPaciente) {
   }).sort(function (a, b) { var ka = a.data + ' ' + a.hora, kb = b.data + ' ' + b.hora; return ka < kb ? 1 : (ka > kb ? -1 : 0); });
   return { ok: true, historico: lista, hoje: agora.data, hora: agora.hora, evolucoes: _evoAtivas_(controle, sig), notas: _notasAtivas_(controle, sig), modelos_notas: _modelosNotas_(controle, true),
     envios: _enviosSessao_(controle, sig), consentimento: _consentimento_(controle, sig),
-    consentimento_salas_pendentes: pendNao, fila_ia: _iaFilaDoPaciente_(controle, sig) }; // 21.1..21.4.5
+    consentimento_salas_pendentes: pendNao, fila_ia: _iaFilaDoPaciente_(controle, sig),
+    anotacoes_comp: _anotCompAtivas_(controle, sig), arquivos_comp: _arqCompLista_(controle, sig) }; // 21.1..21.5
 }
 
 /** 21.1: as evolucoes ativas de um paciente, por sessao: { id da sessao: {id, salvo_em, tipo, registro, ...} }. */
@@ -10752,6 +10799,281 @@ function _envioLimparAudiosColegas_(quando) {
     }
   });
   return r;
+}
+
+/* ============================================================
+   Pacote 21.5 — Anotacoes Complementares e Arquivos do paciente
+   ============================================================ */
+
+/** 21.5: anotacoes complementares ativas de um paciente (nao substituidas e nao apagadas), da data mais recente para a mais antiga. */
+function _anotCompAtivas_(controle, sig) {
+  var linhas = _ageLer_(_ageAba_(controle, ABA_ANOTACOES_COMP, COLUNAS_ANOTACOES_COMP, false)).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig;
+  });
+  var substituidas = {};
+  linhas.forEach(function (x) { if (x.substitui) substituidas[x.substitui] = true; });
+  return linhas.filter(function (x) { return !substituidas[x.id] && !x.apagado_em; }).map(function (x) {
+    return {
+      id: x.id,
+      data_ref: x.data_ref || '',
+      titulo: x.titulo || '',
+      texto: x.texto || '',
+      privada: x.privada === 'Sim',
+      criado_em: x.criado_em || x.salvo_em || '',
+      salvo_em: x.salvo_em || '',
+      editada: !!x.substitui
+    };
+  }).sort(function (a, b) {
+    if (a.data_ref !== b.data_ref) return a.data_ref < b.data_ref ? 1 : -1;
+    if (a.salvo_em !== b.salvo_em) return a.salvo_em < b.salvo_em ? 1 : -1;
+    return a.id < b.id ? 1 : (a.id > b.id ? -1 : 0);
+  });
+}
+
+/** 21.5: salva ou edita (criando nova versao com `substitui`) uma anotacao complementar do paciente. */
+function profSalvarAnotacaoComp(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_ageIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
+  var dataRef = String(d.data_ref || '').trim();
+  if (!_envioDataOk_(dataRef)) return { ok: false, erro: 'Informe uma data válida.' };
+  var agora = _lemAgora_();
+  if (dataRef > agora.data) return { ok: false, erro: 'A data da anotação não pode estar no futuro.' };
+  var titulo = String(d.titulo === undefined || d.titulo === null ? '' : d.titulo).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+  if (titulo.length > ANOT_TITULO_MAX) return { ok: false, erro: 'O título pode ter até ' + ANOT_TITULO_MAX + ' caracteres.' };
+  var texto = _notasHtml_(d.texto).trim();
+  if (texto.length > ANOT_MAX) return { ok: false, erro: 'A anotação passou de ' + ANOT_MAX + ' caracteres.' };
+  if (!texto.replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/g, '')) return { ok: false, erro: 'Escreva a anotação antes de salvar.' };
+  var privada = d.privada === true ? 'Sim' : 'Nao';
+
+  var aba = _ageAba_(alvo.controle, ABA_ANOTACOES_COMP, COLUNAS_ANOTACOES_COMP, true);
+  var linhas = _ageLer_(aba).filter(function (x) { return _siglaChave_(x.sigla) === sig; });
+  var id = 'ac-' + String(d.id_envio).trim();
+  if (linhas.some(function (x) { return x.id === id; })) {
+    return { ok: true, duplicado: true, id: id, anotacoes_comp: _anotCompAtivas_(alvo.controle, sig) };
+  }
+  var base = String(d.base || '').trim(), criadoEm = agora.carimbo;
+  if (base) {
+    var linhaBase = linhas.filter(function (x) { return x.id === base; })[0];
+    if (!linhaBase) return { ok: false, erro: 'Anotação não encontrada.' };
+    var substituida = linhas.some(function (x) { return x.substitui === base; });
+    if (substituida || linhaBase.apagado_em) {
+      var ponta = base, prox;
+      while ((prox = linhas.filter(function (x) { return x.substitui === ponta; })[0])) ponta = prox.id;
+      var linhaPonta = linhas.filter(function (x) { return x.id === ponta; })[0];
+      var atualId = (linhaPonta && !linhaPonta.apagado_em) ? linhaPonta.id : '';
+      return { ok: false, codigo: 'conflito', atual_id: atualId, erro: 'Esta anotação foi alterada ou excluída em outra tela enquanto você escrevia.',
+        anotacoes_comp: _anotCompAtivas_(alvo.controle, sig) };
+    }
+    criadoEm = linhaBase.criado_em || linhaBase.salvo_em || agora.carimbo;
+  }
+  _ageGravar_(aba, COLUNAS_ANOTACOES_COMP, 0, {
+    id: id, sigla: sig, substitui: base, data_ref: dataRef, titulo: titulo, texto: texto,
+    privada: privada, criado_em: criadoEm, salvo_em: agora.carimbo, salvo_por: 'profissional', apagado_em: ''
+  });
+  return { ok: true, id: id, anotacoes_comp: _anotCompAtivas_(alvo.controle, sig) };
+}
+
+/** 21.5: exclusao logica (`apagado_em`) de uma anotacao complementar (preserva o registro na Controle). */
+function profExcluirAnotacaoComp(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla), id = String(d.id || '').trim();
+  if (!id) return { ok: false, erro: 'Parametros incompletos' };
+  var aba = _ageAba_(alvo.controle, ABA_ANOTACOES_COMP, COLUNAS_ANOTACOES_COMP, false);
+  if (!aba) return { ok: false, erro: 'Anotação não encontrada.' };
+  var linhas = _ageLer_(aba).filter(function (x) { return _siglaChave_(x.sigla) === sig; });
+  var x = linhas.filter(function (y) { return y.id === id; })[0];
+  if (!x) return { ok: false, erro: 'Anotação não encontrada.' };
+  if (x.apagado_em) return { ok: true, anotacoes_comp: _anotCompAtivas_(alvo.controle, sig) };
+  if (linhas.some(function (y) { return y.substitui === id; })) {
+    return { ok: false, codigo: 'conflito', erro: 'Esta anotação foi alterada em outra tela antes da exclusão.',
+      anotacoes_comp: _anotCompAtivas_(alvo.controle, sig) };
+  }
+  _ageGravar_(aba, COLUNAS_ANOTACOES_COMP, x.__linha, { apagado_em: _lemAgora_().carimbo });
+  return { ok: true, anotacoes_comp: _anotCompAtivas_(alvo.controle, sig) };
+}
+
+/** 21.5: tipo pelo final do nome do arquivo complementar: ['pdf'|'word'|'txt'|'imagem', mime] ou null. */
+function _arqCompTipo_(nome) {
+  var m = /\.([A-Za-z0-9]{2,5})$/.exec(String(nome || '').trim());
+  return m && ARQ_COMP_TIPOS[m[1].toLowerCase()] ? ARQ_COMP_TIPOS[m[1].toLowerCase()] : null;
+}
+function _arqCompChave_(profId, envio) { return 'arqc:' + profId + ':' + envio; }
+function _arqCompEstadoLer_(profId, envio) {
+  var v = _cacheLer_(_arqCompChave_(profId, envio));
+  try { return v ? JSON.parse(v) : null; } catch (e) { return null; }
+}
+function _arqCompEstadoGuardar_(profId, envio, st) { _cacheGuardar_(_arqCompChave_(profId, envio), JSON.stringify(st), 21600); }
+/** 21.5: pasta Arquivos_Paciente/<sigla> dentro da pasta do profissional (nasce no primeiro arquivo). */
+function _arqCompPasta_(profId, sig) {
+  var prof = buscarProfissional(profId);
+  if (!prof || !prof.pasta_drive_id) return null;
+  var sub = function (pai, nome) { var it = pai.getFoldersByName(nome); return it.hasNext() ? it.next() : pai.createFolder(nome); };
+  return sub(sub(DriveApp.getFolderById(prof.pasta_drive_id), ARQ_COMP_PASTA), sig);
+}
+
+/** 21.5: lista ativa dos arquivos complementares de um paciente (sem `arquivo_id` do Drive). */
+function _arqCompLista_(controle, sig) {
+  return _ageLer_(_ageAba_(controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false)).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && !x.removido_em;
+  }).map(function (x) {
+    return {
+      id: x.id,
+      categoria: x.categoria || 'outro',
+      data_ref: x.data_ref || '',
+      descricao: x.descricao || '',
+      tipo: x.tipo || 'pdf',
+      nome: x.nome || '',
+      mime: x.mime || 'application/octet-stream',
+      tamanho: parseInt(x.tamanho, 10) || 0,
+      enviado_em: x.enviado_em || ''
+    };
+  }).sort(function (a, b) {
+    if (a.data_ref !== b.data_ref) return a.data_ref < b.data_ref ? 1 : -1;
+    if (a.enviado_em !== b.enviado_em) return a.enviado_em < b.enviado_em ? 1 : -1;
+    return a.id < b.id ? 1 : (a.id > b.id ? -1 : 0);
+  });
+}
+
+/** 21.5: inicia envio retomavel (ate 25 MB) de arquivo complementar do paciente. Nao exige consentimento de gravacao. */
+function profArqCompIniciar(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla), envio = String(d.id_envio || '').trim();
+  if (!_ageIdValido_(envio)) return { ok: false, erro: 'Parametros incompletos' };
+  var cat = String(d.categoria || '').trim().toLowerCase();
+  if (ARQ_COMP_CATEGORIAS.indexOf(cat) === -1) return { ok: false, erro: 'Escolha o tipo do arquivo.' };
+  var dataRef = String(d.data_ref || '').trim();
+  if (!_envioDataOk_(dataRef)) return { ok: false, erro: 'Informe a data do documento.' };
+  if (dataRef > _lemAgora_().data) return { ok: false, erro: 'A data do documento não pode estar no futuro.' };
+  var desc = String(d.descricao === undefined || d.descricao === null ? '' : d.descricao).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+  if (desc.length > ARQ_COMP_DESCRICAO_MAX) return { ok: false, erro: 'A descrição pode ter até ' + ARQ_COMP_DESCRICAO_MAX + ' caracteres.' };
+  var tipo = _arqCompTipo_(d.nome);
+  if (!tipo) return { ok: false, erro: 'Formato não aceito. Use PDF, Word (DOC ou DOCX), TXT, JPG, PNG ou WebP.' };
+  var total = parseInt(d.tamanho, 10);
+  if (!(total > 0)) return { ok: false, erro: 'O arquivo está vazio. Escolha outro.' };
+  if (total > ARQ_COMP_MAX) return { ok: false, erro: 'O arquivo passa de 25 MB. Escolha um arquivo menor.' };
+
+  var aba = _ageAba_(alvo.controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false);
+  if (_ageLer_(aba).some(function (x) { return x.id === 'aq-' + envio; })) {
+    return { ok: true, duplicado: true, arquivos_comp: _arqCompLista_(alvo.controle, sig) };
+  }
+  var st = _arqCompEstadoLer_(alvo.profissionalId, envio);
+  if (st && st.sig === sig) return { ok: true, envio: envio, parte: ENVIO_PARTE, recebido: st.rec };
+  var orig = String(d.nome).trim().replace(/[\u0000-\u001f]/g, '').slice(-120);
+  var nome = sig + '_' + dataRef + '_' + orig.replace(/[^A-Za-z0-9._-]/g, '_').slice(-80);
+  try {
+    var pasta = _arqCompPasta_(alvo.profissionalId, sig);
+    if (!pasta) return { ok: false, erro: 'Pasta do profissional não encontrada.' };
+    var r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + _tokenDoScript_(), 'X-Upload-Content-Type': tipo[1], 'X-Upload-Content-Length': String(total) },
+      payload: JSON.stringify({ name: nome, mimeType: tipo[1], parents: [pasta.getId()] })
+    });
+    var cab = r.getHeaders() || {}, url = cab.Location || cab.location || '';
+    if (r.getResponseCode() !== 200 || !url) throw new Error('inicio do envio: ' + r.getResponseCode());
+    _arqCompEstadoGuardar_(alvo.profissionalId, envio, {
+      u: url, total: total, rec: 0, sig: sig, cat: cat, data: dataRef, desc: desc, nome: orig, tipo: tipo[0], mime: tipo[1], arq: ''
+    });
+  } catch (erroInicio) {
+    console.error('profArqCompIniciar: ' + _envioLogSeguro_(erroInicio));
+    return { ok: false, erro: 'Não foi possível começar o envio agora. Tente de novo.' };
+  }
+  return { ok: true, envio: envio, parte: ENVIO_PARTE, recebido: 0 };
+}
+
+/** 21.5: envia uma parte de arquivo complementar pelo upload retomavel e grava a linha final em Arquivos_Comp dentro de _comTrava_. */
+function profArqCompParte(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla), envio = String(d.envio || '').trim();
+  if (!_ageIdValido_(envio)) return { ok: false, erro: 'Parametros incompletos' };
+  var feito = _ageLer_(_ageAba_(alvo.controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false)).filter(function (x) { return x.id === 'aq-' + envio; })[0];
+  if (feito) return { ok: true, concluido: true, arquivos_comp: _arqCompLista_(alvo.controle, sig) };
+  var st = _arqCompEstadoLer_(alvo.profissionalId, envio);
+  if (!st || st.sig !== sig) return { ok: false, codigo: 'expirou', erro: 'Este envio expirou. Escolha o arquivo de novo.' };
+  if (!st.arq) {
+    var inicio = parseInt(d.inicio, 10);
+    if (inicio !== st.rec) return { ok: true, recebido: st.rec };
+    var b64 = String(d.dados || '');
+    if (!b64 || !/^[A-Za-z0-9+/=]+$/.test(b64)) return { ok: false, erro: 'Não foi possível ler o arquivo.' };
+    var bytes = Utilities.base64Decode(b64), fim = inicio + bytes.length;
+    if (!bytes.length || bytes.length > ENVIO_PARTE || fim > st.total || (fim < st.total && bytes.length % 262144 !== 0)) return { ok: false, erro: 'Não foi possível ler o arquivo.' };
+    try {
+      var r = UrlFetchApp.fetch(st.u, {
+        method: 'put', contentType: st.mime, payload: bytes, muteHttpExceptions: true,
+        headers: { 'Content-Range': 'bytes ' + inicio + '-' + (fim - 1) + '/' + st.total }
+      });
+      var codigo = r.getResponseCode();
+      if (codigo === 308) {
+        var faixa = (r.getHeaders() || {}), rg = /bytes=0-(\d+)/.exec(String(faixa.Range || faixa.range || ''));
+        st.rec = rg ? parseInt(rg[1], 10) + 1 : inicio;
+        _arqCompEstadoGuardar_(alvo.profissionalId, envio, st);
+        return { ok: true, recebido: st.rec };
+      }
+      if (codigo === 404 || codigo === 410) {
+        CacheService.getScriptCache().remove(_arqCompChave_(alvo.profissionalId, envio));
+        return { ok: false, codigo: 'expirou', erro: 'Este envio expirou. Escolha o arquivo de novo.' };
+      }
+      if (codigo !== 200 && codigo !== 201) throw new Error('parte do envio: ' + codigo);
+      st.arq = String(JSON.parse(r.getContentText() || '{}').id || '');
+      if (!st.arq) throw new Error('parte do envio: sem id');
+      st.rec = st.total;
+      _arqCompEstadoGuardar_(alvo.profissionalId, envio, st);
+    } catch (erroParte) {
+      console.error('profArqCompParte: ' + _envioLogSeguro_(erroParte));
+      return { ok: false, codigo: 'falhou', erro: 'A conexão falhou no meio do envio.', recebido: st.rec };
+    }
+  }
+  try {
+    _comTrava_(function () {
+      var aba = _ageAba_(alvo.controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, true);
+      _ageEsquecer_(aba);
+      if (_ageLer_(aba).some(function (x) { return x.id === 'aq-' + envio; })) return;
+      _ageGravar_(aba, COLUNAS_ARQUIVOS_COMP, 0, {
+        id: 'aq-' + envio, sigla: sig, categoria: st.cat, data_ref: st.data, descricao: st.desc, tipo: st.tipo,
+        nome: st.nome, mime: st.mime, tamanho: String(st.total), arquivo_id: st.arq, enviado_em: _lemAgora_().carimbo, removido_em: ''
+      });
+    });
+  } catch (erroTrava) {
+    if (!erroTrava || erroTrava.message !== ERRO_TRAVA) throw erroTrava;
+    return { ok: false, codigo: 'falhou', erro: MSG_OCUPADO, recebido: st.rec };
+  }
+  return { ok: true, concluido: true, arquivos_comp: _arqCompLista_(alvo.controle, sig) };
+}
+
+/** 21.5: devolve o arquivo complementar (nome, mime, base64) para abrir no navegador do profissional dono. */
+function profLerArqComp(s, siglaPaciente, id) {
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  var aba = _ageAba_(alvo.controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false);
+  var e = _ageLer_(aba).filter(function (y) { return y.id === String(id || '').trim() && _siglaChave_(y.sigla) === sig && !y.removido_em; })[0];
+  if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
+  try {
+    var blob = DriveApp.getFileById(e.arquivo_id).getBlob();
+    return { ok: true, arquivo: { nome: e.nome, tipo: e.mime, base64: Utilities.base64Encode(blob.getBytes()) } };
+  } catch (erroLeitura) {
+    return { ok: false, erro: 'Não foi possível abrir o arquivo agora.' };
+  }
+}
+
+/** 21.5: remove o arquivo complementar apenas da lista (marca `removido_em`, mantendo o arquivo no Drive). */
+function profRemoverArqComp(s, siglaPaciente, id) {
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  var aba = _ageAba_(alvo.controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false);
+  var e = _ageLer_(aba).filter(function (y) { return y.id === String(id || '').trim() && _siglaChave_(y.sigla) === sig && !y.removido_em; })[0];
+  if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
+  _ageGravar_(aba, COLUNAS_ARQUIVOS_COMP, e.__linha, { removido_em: _lemAgora_().carimbo });
+  return { ok: true, arquivos_comp: _arqCompLista_(alvo.controle, sig) };
 }
 
 function _iaRecolherBatches_(quando) {
