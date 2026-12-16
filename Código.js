@@ -75,7 +75,9 @@
 // site (conectar.html), que entrega `state` + `code` a acao publica concluirConexaoAgenda (23/11/2026).
 // Pacote 19.2.2 — Lembretes: a sigla da escala e o texto do "Outro" passam a aparecer no e-mail e no WhatsApp
 // (decisao do usuario de 22/11/2026; assunto, titulo e previa do e-mail nao mudam)
-var VERSAO_PACOTE = '21.4.2';
+// Pacote 21.4.3 (1C.1) — rascunhos de Notas da sessao (sempre detalhadas) e Evolucao Profissional com IA (gemini-3.5-flash-lite)
+// a partir do texto da sessao ou de notas nao privadas (16/12/2026)
+var VERSAO_PACOTE = '21.4.3';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -543,6 +545,12 @@ function _despachar_(acao, payload, s) {
       case 'profRemoverEnvio': // 21.4
         resposta = profRemoverEnvio(s, payload.siglaPaciente, payload.id);
         break;
+      case 'profGerarNotasIA': // 21.4.3 (1C.1: fora da trava; devolve rascunho detalhado para revisao)
+        resposta = profGerarNotasIA(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profGerarEvolucaoIA': // 21.4.3 (1C.1: fora da trava; devolve rascunho CFP sem blocos privados)
+        resposta = profGerarEvolucaoIA(s, payload.siglaPaciente, payload.dados);
+        break;
 
       case 'profDecidirPedido':
         resposta = profDecidirPedido(s, payload.id, payload.aprovar, payload.periodo, payload.quando);
@@ -825,7 +833,8 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
   'profLerFinanceiro', 'lerMeuFinanceiro', 'lerArquivoFinanceiro', // Fase 20
   'profLerHorariosLivres', // 14.5
   'profLerHistoricoSessao', // 14.27
-  'profLerMensagens']; // 14.30
+  'profLerMensagens', // 14.30
+  'profGerarNotasIA', 'profGerarEvolucaoIA']; // 21.4.3 (1C.1)
 
 // 14.12: gravacoes da Agenda — nenhuma delas muda a aba Profissionais, entao o cadastro do profissional e lido uma vez por chamada
 var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio',
@@ -7258,7 +7267,21 @@ var EVO_MAX = 10000; // caracteres por campo (a celula do Sheets aceita 50 mil)
 var ABA_NOTAS_SESSAO = 'Notas_Sessao';
 var COLUNAS_NOTAS_SESSAO = ['id', 'sigla', 'sessao_id', 'substitui', 'modelo', 'blocos', 'salvo_em', 'salvo_por'];
 var NOTAS_MODELOS = ['PADRAO', 'SOAP', 'TCC', 'ANALISE_COMPORTAMENTO', 'ACT', 'DBT', 'ESQUEMAS'];
+var NOTAS_MODELOS_NOMES = { PADRAO: 'Padrão', SOAP: 'SOAP', TCC: 'TCC', ANALISE_COMPORTAMENTO: 'Análise do Comportamento', ACT: 'ACT', DBT: 'DBT', ESQUEMAS: 'Terapia de Esquemas' };
+var NOTAS_MODELOS_BLOCOS = {
+  PADRAO: [['summary', 'Síntese da sessão'], ['patientReport', 'Relato do paciente'], ['sessionWork', 'Intervenções e respostas'], ['nextSteps', 'Próximos passos'], ['nextSessionThemes', 'Temas para a próxima sessão']],
+  SOAP: [['summary', 'Síntese da sessão'], ['subjective', 'S — Subjetivo'], ['objective', 'O — Objetivo'], ['assessment', 'A — Avaliação'], ['nextSteps', 'P — Plano'], ['nextSessionThemes', 'Temas para a próxima sessão']],
+  TCC: [['summary', 'Síntese da sessão'], ['agendaAndHomeworkReview', 'Pauta e revisão da tarefa'], ['situationsAndThoughts', 'Situações, pensamentos, emoções e comportamentos'], ['interventions', 'Intervenções e técnicas'], ['nextSteps', 'Tarefa de casa e combinados'], ['nextSessionThemes', 'Temas para a próxima sessão']],
+  ANALISE_COMPORTAMENTO: [['summary', 'Síntese da sessão'], ['reportedSituations', 'Situações relatadas'], ['contingencyAnalysis', 'Análise de contingências'], ['interventionsAndSessionBehavior', 'Intervenções e comportamentos na sessão'], ['nextSteps', 'Tarefas, registros e combinados'], ['nextSessionThemes', 'Temas para a próxima sessão']],
+  ACT: [['summary', 'Síntese da sessão'], ['reportedExperiences', 'Experiências relatadas'], ['valuesAndObstacles', 'Valores, direções e obstáculos'], ['processesAndInterventions', 'Processos trabalhados e intervenções'], ['nextSteps', 'Ações com compromisso e combinados'], ['nextSessionThemes', 'Temas para a próxima sessão']],
+  DBT: [['summary', 'Síntese da sessão'], ['diaryCardReview', 'Revisão do cartão-diário'], ['targetsAndChainAnalysis', 'Alvos e análise em cadeia'], ['solutionsAndSkills', 'Soluções, habilidades e estratégias'], ['nextSteps', 'Tarefas e compromissos'], ['nextSessionThemes', 'Temas para a próxima sessão']],
+  ESQUEMAS: [['summary', 'Síntese da sessão'], ['triggeringSituations', 'Situações e gatilhos relatados'], ['schemasAndModes', 'Esquemas, modos e conexões com a história'], ['interventions', 'Intervenções realizadas'], ['nextSteps', 'Tarefas entre sessões e combinados'], ['nextSessionThemes', 'Temas para a próxima sessão']]
+};
 var NOTAS_BLOCO_MAX = 10000, NOTAS_TOTAL_MAX = 45000, NOTAS_BLOCOS_MAX = 30;
+var IA_MODELO_PADRAO = 'gemini-3.5-flash-lite';
+var IA_VERSAO_PROMPT = '1c1-v1';
+var IA_CACHE_SEG = 1800;
+var IA_TEXTO_MAX = 180000;
 // 21.2.1: "Montar o meu modelo" (palavra dele: "vou deixar também a possibilidade do profissional poder montar o próprio modelo de sessão").
 // Um modelo por linha, na Controle, texto literal; `blocos` = JSON [{k, t}]; apagar so marca `apagado_em` (as notas que usaram o modelo continuam legiveis).
 var ABA_MODELOS_NOTAS = 'Modelos_Notas';
@@ -9461,6 +9484,378 @@ function profRemoverEnvio(s, siglaPaciente, id) {
   if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
   _ageGravar_(e.aba, COLUNAS_ENVIOS_SESSAO, e.linha.__linha, { removido_em: _lemAgora_().carimbo });
   return { ok: true, envios: _enviosSessao_(alvo.controle, sig)[e.linha.sessao_id] || [] };
+}
+
+/* ============================================================
+   Pacote 21.4.3 (1C.1) — Rascunhos de Notas (Detalhado) e Evolucao CFP com IA
+   Roda sempre FORA de _comTrava_ (UrlFetchApp ao Gemini); so devolve o rascunho
+   para revisao na tela (salvar continua exclusivo dos botoes Salvar notas / Salvar).
+   ============================================================ */
+
+function _iaSha256_(texto) {
+  var dig = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(texto === undefined || texto === null ? '' : texto), Utilities.Charset.UTF_8);
+  return dig.map(function (b) { return ('0' + (b < 0 ? b + 256 : b).toString(16)).slice(-2); }).join('');
+}
+
+function _iaCacheLer_(chave) {
+  var bruto = _cacheLer_(chave);
+  if (!bruto) return null;
+  try { return JSON.parse(bruto); } catch (e) { return null; }
+}
+
+function _iaCacheGuardar_(chave, obj) {
+  try {
+    var txt = JSON.stringify(obj);
+    if (txt.length < 90000) _cacheGuardar_(chave, txt, IA_CACHE_SEG);
+  } catch (e) { /* cache cheio nao derruba geracao */ }
+}
+
+function _iaDetectarFonte_(texto) {
+  var s = String(texto || '');
+  return /\b\d{1,2}:\d{2}:\d{2}\b/.test(s) && /transcri[cç][aã]o/i.test(s) ? 'MEET_EXPORT_FULL' : 'SESSION_TEXT';
+}
+
+function _iaLerTextoSessao_(controle, sig, sessaoId, envioId) {
+  var lista = _ageLer_(_ageAba_(controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false)).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && !x.removido_em && x.sessao_id === sessaoId && (x.tipo === 'txt' || !!x.texto_id);
+  });
+  if (envioId) {
+    var esp = String(envioId).trim();
+    lista = lista.filter(function (x) { return x.id === esp; });
+  }
+  if (!lista.length) return { ok: false, codigo: 'sem_texto' };
+  lista.sort(function (a, b) {
+    var ea = String(a.enviado_em || ''), eb = String(b.enviado_em || '');
+    return ea < eb ? 1 : (ea > eb ? -1 : ((b.__linha || 0) - (a.__linha || 0)));
+  });
+  var esc = lista[0], arqId = esc.tipo === 'txt' ? esc.arquivo_id : esc.texto_id;
+  if (!arqId) return { ok: false, codigo: 'sem_texto' };
+  try {
+    var txt = String(DriveApp.getFileById(arqId).getBlob().getDataAsString('UTF-8') || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+    if (!txt) return { ok: false, codigo: 'sem_texto' };
+    if (txt.length > IA_TEXTO_MAX) txt = txt.slice(0, IA_TEXTO_MAX);
+    return { ok: true, envio_id: esc.id, texto: txt, fonte: _iaDetectarFonte_(txt) };
+  } catch (erroLeitura) {
+    console.error('_iaLerTextoSessao_: ' + _envioLogSeguro_(erroLeitura));
+    return { ok: false, codigo: 'erro_leitura', erro: 'Não foi possível ler o texto da sessão no Drive agora.' };
+  }
+}
+
+function _iaTextoParaNotasHtml_(md) {
+  var bruto = String(md === undefined || md === null ? '' : md).replace(/\r\n?/g, '\n').trim();
+  if (!bruto) return '';
+  var inline = function (t) {
+    return _escHtml_(t).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  };
+  var linhas = bruto.split('\n'), saida = [], emLista = false;
+  for (var i = 0; i < linhas.length; i++) {
+    var ln = linhas[i].trim();
+    if (!ln) {
+      if (emLista) { saida.push('</ul>'); emLista = false; }
+      continue;
+    }
+    var mItem = /^[-*•]\s+(.*)$/.exec(ln);
+    if (mItem) {
+      if (!emLista) { saida.push('<ul>'); emLista = true; }
+      saida.push('<li>' + inline(mItem[1].trim()) + '</li>');
+    } else {
+      if (emLista) { saida.push('</ul>'); emLista = false; }
+      saida.push('<p>' + inline(ln) + '</p>');
+    }
+  }
+  if (emLista) saida.push('</ul>');
+  return _notasHtml_(saida.join('')).slice(0, NOTAS_BLOCO_MAX);
+}
+
+function _iaHtmlParaTextoPlano_(html) {
+  var s = String(html || '');
+  s = s.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|li|div|ul|ol)>/gi, '\n').replace(/<li[^>]*>/gi, '- ');
+  s = s.replace(/<[^>]*>/g, '');
+  s = s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  return s.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function _iaLimparTextoPlano_(v) {
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/\r\n?/g, '\n')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .trim()
+    .slice(0, EVO_MAX);
+}
+
+function _iaChamarGemini_(instrucao, payloadUsuario, esquema) {
+  if (_TRAVA_ATIVA_) throw new Error('Chamada ao Gemini nao pode rodar dentro de _comTrava_');
+  var chave = String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+  if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
+  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(IA_MODELO_PADRAO) + ':generateContent';
+  var corpo = {
+    systemInstruction: { parts: [{ text: String(instrucao || '') }] },
+    contents: [{ role: 'user', parts: [{ text: JSON.stringify(payloadUsuario || {}) }] }],
+    generationConfig: {
+      thinkingConfig: { thinkingLevel: 'MINIMAL' },
+      responseMimeType: 'application/json',
+      responseJsonSchema: esquema
+    }
+  };
+  var res;
+  try {
+    res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json; charset=UTF-8',
+      muteHttpExceptions: true,
+      headers: { 'x-goog-api-key': chave },
+      payload: JSON.stringify(corpo)
+    });
+  } catch (erroRede) {
+    console.error('_iaChamarGemini_: ' + _envioLogSeguro_(erroRede));
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível conectar ao serviço de IA agora. Tente de novo.' };
+  }
+  var codigo = res.getResponseCode();
+  if (codigo !== 200) {
+    console.error('_iaChamarGemini_: HTTP ' + codigo);
+    return {
+      ok: false,
+      codigo: codigo === 429 ? 'ocupado_ia' : 'falha_ia',
+      erro: codigo === 429
+        ? 'O serviço de IA está ocupado no momento. Aguarde alguns segundos e tente de novo.'
+        : 'Não foi possível gerar o rascunho com IA agora. Tente de novo.'
+    };
+  }
+  try {
+    var env = JSON.parse(res.getContentText() || '{}');
+    var parte = env && env.candidates && env.candidates[0] && env.candidates[0].content && env.candidates[0].content.parts && env.candidates[0].content.parts[0];
+    var dados = JSON.parse(String(parte && parte.text || ''));
+    if (!dados || typeof dados !== 'object') throw new Error('vazio');
+    return { ok: true, dados: dados };
+  } catch (erroParse) {
+    console.error('_iaChamarGemini_: resposta invalida');
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível interpretar a resposta da IA agora. Tente de novo.' };
+  }
+}
+
+/**
+ * 21.4.3 (1C.1): gera rascunho detalhado (sempre DETALHADO) das Notas da sessao a partir do texto da sessao.
+ * Nao grava na planilha: devolve os blocos formatados para o profissional revisar e salvar.
+ * Nunca substitui blocos ja preenchidos nem marcados como Privada.
+ */
+function profGerarNotasIA(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_ageIdValido_(d.id_envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var sessao = _envioSessaoRealizada_(alvo.controle, sig, d.sessao_id);
+  if (!sessao) return { ok: false, erro: 'As notas só podem ser geradas em sessão com status Realizada.' };
+
+  var modelo = String(d.modelo || 'TCC').trim();
+  var proprio = _modelosNotas_(alvo.controle, true).filter(function (m) { return m.id === modelo; })[0] || null;
+  if (NOTAS_MODELOS.indexOf(modelo) === -1 && !proprio) return { ok: false, erro: 'Modelo de notas desconhecido.' };
+  var modeloNome = proprio ? proprio.nome : (NOTAS_MODELOS_NOMES[modelo] || modelo);
+
+  var chaveEnvio = 'ia:env:' + alvo.profissionalId + ':notas:' + String(d.id_envio).trim();
+  var cacheEnvio = _iaCacheLer_(chaveEnvio);
+  if (cacheEnvio) return { ok: true, reaproveitado: true, modelo: cacheEnvio.modelo, detalhe: 'DETALHADO', blocos: cacheEnvio.blocos };
+
+  var blocosAlvo = [], chaves = {};
+  if (Array.isArray(d.blocos)) {
+    if (!d.blocos.length || d.blocos.length > NOTAS_BLOCOS_MAX) return { ok: false, erro: 'Todos os blocos desta sessão já têm texto ou estão marcados como privados.' };
+    for (var i = 0; i < d.blocos.length; i++) {
+      var b = d.blocos[i] && typeof d.blocos[i] === 'object' ? d.blocos[i] : {};
+      var k = String(b.k || '').trim();
+      var t = String(b.t === undefined || b.t === null ? '' : b.t).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(k) || chaves[k] || !t) return { ok: false, erro: 'Parametros incompletos' };
+      chaves[k] = true;
+      blocosAlvo.push({ k: k, t: t });
+    }
+  } else {
+    var baseBlocos = proprio ? (proprio.blocos || []).map(function (x) { return [x.k, x.t]; }) : (NOTAS_MODELOS_BLOCOS[modelo] || NOTAS_MODELOS_BLOCOS.TCC);
+    var salvo = _notasAtivas_(alvo.controle, sig)[sessao.id];
+    var ocupados = {};
+    if (salvo && Array.isArray(salvo.blocos)) {
+      salvo.blocos.forEach(function (x) {
+        if (x && (x.p === true || String(x.h || '').replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/g, ''))) ocupados[x.k] = true;
+      });
+    }
+    baseBlocos.forEach(function (par) { if (!ocupados[par[0]]) blocosAlvo.push({ k: par[0], t: par[1] }); });
+    if (!blocosAlvo.length) return { ok: false, erro: 'Todos os blocos desta sessão já têm texto ou estão marcados como privados.' };
+  }
+
+  var fonte = _iaLerTextoSessao_(alvo.controle, sig, sessao.id, d.envio_id);
+  if (!fonte.ok) {
+    return fonte.codigo === 'sem_texto'
+      ? { ok: false, codigo: 'sem_texto', erro: 'Envie o texto da sessão (TXT, Word ou PDF) na aba Envio da sessão antes de gerar as notas.' }
+      : { ok: false, erro: fonte.erro };
+  }
+
+  var inputHash = _iaSha256_([IA_VERSAO_PROMPT, 'notas', 'DETALHADO', sessao.id, modelo, JSON.stringify(blocosAlvo), _iaSha256_(fonte.texto)].join('|'));
+  var chaveHash = 'ia:hash:' + alvo.profissionalId + ':' + inputHash;
+  if (d.forcar !== true) {
+    var cacheHash = _iaCacheLer_(chaveHash);
+    if (cacheHash) {
+      _iaCacheGuardar_(chaveEnvio, cacheHash);
+      return { ok: true, reaproveitado: true, modelo: cacheHash.modelo, detalhe: 'DETALHADO', blocos: cacheHash.blocos };
+    }
+  }
+
+  var instrucao = [
+    'Você é um assistente de documentação clínica do sistema COGNIATIVO.',
+    'Gere notas da sessão em português do Brasil, sempre no nível DETALHADO (cobertura clínica completa e minuciosa), fiel ao modelo "' + modeloNome + '".',
+    'Regras estritas:',
+    '1. Escreva em 3ª pessoa, tom técnico-descritivo e sem diagnósticos não presentes no texto.',
+    '2. Para o bloco de chave "summary" (quando presente), escreva 2 parágrafos densos iniciados por **Tema em negrito:** seguido do texto.',
+    '3. Para os demais blocos, escreva itens em lista Markdown ("- **Tópico curto:** descrição detalhada..."), distinguindo relato da pessoa atendida, intervenções do profissional e respostas observadas.',
+    '4. Use apenas **negrito** e listas com "- ". Não use tags HTML nem cabeçalhos #.',
+    '5. Citações literais curtas entre aspas duplas devem ser copiadas palavra por palavra; PROIBIDO usar reticências ("..." ou "…") dentro de aspas.',
+    '6. Quando sourceType for "MEET_EXPORT_FULL", use a primeira seção (resumo automático) apenas como contexto e extraia citações literais EXCLUSIVAMENTE do bloco final de transcrição com timestamps HH:MM:SS.',
+    '7. Se não houver material na sessão para um bloco específico, registre objetivamente em uma frase que não foi trazido material sobre esse ponto nesta sessão, sem inventar fatos.',
+    '8. Retorne exatamente um item em "blocos" para cada item de "modelBlocks", mantendo exatamente a chave "k".'
+  ].join('\n');
+
+  var esquema = {
+    type: 'object',
+    required: ['blocos'],
+    properties: {
+      blocos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['k', 'texto'],
+          properties: {
+            k: { type: 'string' },
+            texto: { type: 'string' }
+          }
+        }
+      }
+    }
+  };
+
+  var resp = _iaChamarGemini_(instrucao, {
+    detailLevel: 'DETAILED',
+    modelId: modelo,
+    modelName: modeloNome,
+    sourceType: fonte.fonte,
+    sessionDate: _ageDataBR_(sessao.data),
+    sessionTime: _lemHora_(sessao.hora_inicio),
+    modality: sessao.modalidade === 'online' ? 'on-line' : 'presencial',
+    modelBlocks: blocosAlvo,
+    sessionText: fonte.texto
+  }, esquema);
+  if (!resp.ok) return resp;
+
+  var porChave = {};
+  (Array.isArray(resp.dados.blocos) ? resp.dados.blocos : []).forEach(function (it) {
+    if (it && it.k && !porChave[String(it.k).trim()]) porChave[String(it.k).trim()] = String(it.texto || '');
+  });
+  var resultado = blocosAlvo.map(function (b) {
+    return { k: b.k, t: b.t, h: _iaTextoParaNotasHtml_(porChave[b.k] || '') };
+  });
+  var pacote = { modelo: modelo, blocos: resultado };
+  _iaCacheGuardar_(chaveEnvio, pacote);
+  _iaCacheGuardar_(chaveHash, pacote);
+  return { ok: true, modelo: modelo, detalhe: 'DETALHADO', blocos: resultado };
+}
+
+/**
+ * 21.4.3 (1C.1): gera rascunho da Evolucao Profissional (CFP 001/2009) a partir das notas nao privadas
+ * e/ou do texto da sessao. Blocos marcados como Privada NUNCA entram no payload da IA.
+ */
+function profGerarEvolucaoIA(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_ageIdValido_(d.id_envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var sessao = _envioSessaoRealizada_(alvo.controle, sig, d.sessao_id);
+  if (!sessao) return { ok: false, erro: 'A evolução só pode ser gerada em sessão com status Realizada.' };
+
+  var chaveEnvio = 'ia:env:' + alvo.profissionalId + ':evo:' + String(d.id_envio).trim();
+  var cacheEnvio = _iaCacheLer_(chaveEnvio);
+  if (cacheEnvio) return { ok: true, reaproveitado: true, campos: cacheEnvio.campos, requer_revisao: true };
+
+  var notasSalvas = _notasAtivas_(alvo.controle, sig)[sessao.id];
+  var notasPublicas = [];
+  if (notasSalvas && Array.isArray(notasSalvas.blocos)) {
+    notasSalvas.blocos.forEach(function (b) {
+      if (!b || b.p === true) return; // sigilo: bloco marcado como Privada nunca entra na Evolucao
+      var plano = _iaHtmlParaTextoPlano_(b.h);
+      if (plano) notasPublicas.push({ titulo: String(b.t || ''), texto: plano });
+    });
+  }
+  var fonte = _iaLerTextoSessao_(alvo.controle, sig, sessao.id, d.envio_id);
+  if (!notasPublicas.length && !fonte.ok) {
+    return fonte.codigo === 'erro_leitura'
+      ? { ok: false, erro: fonte.erro }
+      : { ok: false, codigo: 'sem_fonte', erro: 'Envie o texto da sessão na aba Envio da sessão ou salve notas não privadas antes de gerar a evolução.' };
+  }
+
+  var tipoSessao = String(d.tipo || 'Acompanhamento').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Acompanhamento';
+  var dataBR = _ageDataBR_(sessao.data), hora = _lemHora_(sessao.hora_inicio), mod = sessao.modalidade === 'online' ? 'on-line' : 'presencial';
+  var inputHash = _iaSha256_([IA_VERSAO_PROMPT, 'evo', sessao.id, sessao.data, hora, mod, tipoSessao, JSON.stringify(notasPublicas), fonte.ok ? _iaSha256_(fonte.texto) : ''].join('|'));
+  var chaveHash = 'ia:hash:' + alvo.profissionalId + ':' + inputHash;
+  if (d.forcar !== true) {
+    var cacheHash = _iaCacheLer_(chaveHash);
+    if (cacheHash) {
+      _iaCacheGuardar_(chaveEnvio, cacheHash);
+      return { ok: true, reaproveitado: true, campos: cacheHash.campos, requer_revisao: true };
+    }
+  }
+
+  var instrucao = [
+    'Você é um assistente de redação de prontuário psicológico (Resolução CFP 001/2009) do sistema COGNIATIVO.',
+    'Gere uma evolução formal, objetiva e juridicamente adequada em português do Brasil para os cinco campos estruturados do prontuário.',
+    'Regras estritas:',
+    '1. Use obrigatoriamente a 3ª pessoa impessoal ("A pessoa atendida" e "O profissional"). Não invente nomes próprios, diagnósticos, medicamentos nem escores ausentes dos insumos.',
+    '2. "registro": 1 frase objetiva registrando atendimento do tipo "' + tipoSessao + '", realizado em ' + dataBR + ' às ' + hora + ', na modalidade ' + mod + '.',
+    '3. "demanda": 1 parágrafo conciso com a demanda e os objetivos trabalhados na sessão (deixe string vazia "" apenas se não houver elementos claros).',
+    '4. "evolucao": 1 a 2 parágrafos integrando relato clínico, intervenções realizadas e resposta observada na sessão.',
+    '5. "procedimentos": lista de 2 a 6 itens objetivos descrevendo os procedimentos técnico-científicos adotados.',
+    '6. "encaminhamentos": lista de 1 a 5 itens objetivos com combinados, tarefas entre sessões e encaminhamentos.',
+    '7. Não use marcação Markdown (** ou #). Quando sourceType for "MEET_EXPORT_FULL", não use o resumo automático como citação literal.'
+  ].join('\n');
+
+  var esquema = {
+    type: 'object',
+    required: ['registro', 'demanda', 'evolucao', 'procedimentos', 'encaminhamentos'],
+    properties: {
+      registro: { type: 'string' },
+      demanda: { type: 'string' },
+      evolucao: { type: 'string' },
+      procedimentos: { type: 'array', items: { type: 'string' } },
+      encaminhamentos: { type: 'array', items: { type: 'string' } }
+    }
+  };
+
+  var resp = _iaChamarGemini_(instrucao, {
+    sessionDate: dataBR,
+    sessionTime: hora,
+    modality: mod,
+    sessionType: tipoSessao,
+    sourceType: fonte.ok ? fonte.fonte : 'PUBLIC_NOTES_ONLY',
+    publicNotes: notasPublicas,
+    sessionText: fonte.ok ? fonte.texto : ''
+  }, esquema);
+  if (!resp.ok) return resp;
+
+  var formatarLista = function (arr) {
+    if (!Array.isArray(arr)) return _iaLimparTextoPlano_(arr);
+    return _iaLimparTextoPlano_(arr.map(function (x) {
+      var t = String(x || '').replace(/^[-*•]\s*/, '').trim();
+      return t ? '- ' + t : '';
+    }).filter(Boolean).join('\n'));
+  };
+  var campos = {
+    tipo: tipoSessao,
+    registro: _iaLimparTextoPlano_(resp.dados.registro) || ('Atendimento realizado em ' + dataBR + ' às ' + hora + ', na modalidade ' + mod + '.'),
+    demanda: _iaLimparTextoPlano_(resp.dados.demanda),
+    evolucao: _iaLimparTextoPlano_(resp.dados.evolucao),
+    procedimentos: formatarLista(resp.dados.procedimentos),
+    encaminhamentos: formatarLista(resp.dados.encaminhamentos)
+  };
+  var pacote = { campos: campos };
+  _iaCacheGuardar_(chaveEnvio, pacote);
+  _iaCacheGuardar_(chaveHash, pacote);
+  return { ok: true, campos: campos, requer_revisao: true };
 }
 
 /**
