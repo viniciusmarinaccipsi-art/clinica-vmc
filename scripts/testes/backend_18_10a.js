@@ -157,7 +157,39 @@ const planilhaDe = sigla => WORKBOOKS[extrairIdDaUrl(celula(abaPac, linhaDe(abaP
 const ind = (sigla, col) => celula(abaPac, linhaDe(abaPac, 'sigla', sigla), col);
 const semMemo = f => { _memoZerar_(); return f(); };
 const registro = extra => Object.assign({ data_registro: '2026-10-02', hora_registro: '10:30', humor_nivel: 4, humor_observacoes: 'ok', neg_preenchido: 'sim', pos_preenchido: '' }, extra || {});
-const escala = extra => Object.assign({ data_aplicacao: '2026-10-02', instrumento: 'PHQ-9', versao_instrumento: '1', item_01: 1, escore_total: 9, faixa: 'Leve', alerta_risco_flag: '', alerta_risco_item: '', alerta_risco_valor: '' }, extra || {});
+const escala = extra => {
+  const ex = extra || {};
+  const inst = ex.instrumento || 'PHQ-9';
+  const t = typeof ESCALAS_CALCULO !== 'undefined' && ESCALAS_CALCULO[inst];
+  const itens = {};
+  if (t) {
+    const min = t.min || 0;
+    const baseAlvo = ex.escore_total !== undefined ? Number(ex.escore_total) : (ex.faixa === 'Mínima' ? Math.max(min * t.n, 2) : 9);
+    const critItem = (t.crit && t.crit.length) ? t.crit[0][0] : 0;
+    const critLim = (t.crit && t.crit.length) ? t.crit[0][1] : 1;
+    const querAlerta = String(ex.alerta_risco_flag || '').toUpperCase() === 'SIM';
+    let soma = 0;
+    for (let i = 1; i <= t.n; i++) {
+      const col = 'item_' + String(i).padStart(2, '0');
+      const v0 = (t.rev && t.rev.indexOf(i) !== -1) ? t.max : min;
+      itens[col] = ex[col] !== undefined ? ex[col] : v0;
+      if (querAlerta && i === critItem && ex[col] === undefined) {
+        itens[col] = Math.min(t.max, Math.max(critLim, parseInt(ex.alerta_risco_valor || critLim, 10) || critLim));
+      }
+      soma += (t.rev && t.rev.indexOf(i) !== -1) ? (min + t.max - Number(itens[col])) : Number(itens[col]);
+    }
+    for (let i = 1; i <= t.n && soma < baseAlvo; i++) {
+      const col = 'item_' + String(i).padStart(2, '0');
+      if (ex[col] !== undefined || i === critItem || (t.rev && t.rev.indexOf(i) !== -1) || (t.naoPontua && t.naoPontua.indexOf(i) !== -1)) continue;
+      const falta = baseAlvo - soma;
+      const cabe = t.max - Number(itens[col]);
+      const add = Math.min(falta, cabe);
+      itens[col] = Number(itens[col]) + add;
+      soma += add;
+    }
+  }
+  return Object.assign({ data_aplicacao: '2026-10-02', instrumento: inst, versao_instrumento: '1', escore_total: 9, faixa: 'Depressão leve', alerta_risco_flag: '', alerta_risco_item: '', alerta_risco_valor: '' }, itens, ex);
+};
 
 console.log('C. controle_id');
 tenta('C', () => {
@@ -191,7 +223,7 @@ tenta('I', () => {
   ok('I5 o outro paciente não foi tocado', ind(P2, 'ind_total_auto') === 0 && ind(P2, 'ind_ultimo_auto') === '');
   r = semMemo(() => salvarEscala(P1, escala({ alerta_risco_flag: 'Sim', alerta_risco_item: 'PHQ9_item9', alerta_risco_valor: 2 })));
   const ue = JSON.parse(ind(P1, 'ind_ultima_escala')), al = JSON.parse(ind(P1, 'ind_alertas_json'));
-  ok('I6 salvarEscala: total 1, última escala e alerta crítico em JSON', r.ok && ind(P1, 'ind_total_escalas') === 1 && ue.nome === 'PHQ-9' && ue.faixa === 'Leve' && al.instrumento === 'PHQ-9' && al.item === 'PHQ9_item9' && al.valor === '2', { ue, al });
+  ok('I6 salvarEscala: total 1, última escala e alerta crítico em JSON', r.ok && ind(P1, 'ind_total_escalas') === 1 && ue.nome === 'PHQ-9' && ue.faixa === 'Depressão leve' && al.instrumento === 'PHQ-9' && al.item === 'PHQ9_item9' && al.valor === '2', { ue, al });
   semMemo(() => salvarEscala(P1, escala({ instrumento: 'GAD-7', faixa: 'Mínima' })));
   ok('I7 escala seguinte sem alerta: última muda, alerta mais recente continua o do PHQ-9', JSON.parse(ind(P1, 'ind_ultima_escala')).nome === 'GAD-7' && JSON.parse(ind(P1, 'ind_alertas_json')).instrumento === 'PHQ-9' && ind(P1, 'ind_total_escalas') === 2);
   r = semMemo(() => salvarAnamnese(P1, { nome_completo: 'Nome da Anamnese Um', profissao: 'x' }));

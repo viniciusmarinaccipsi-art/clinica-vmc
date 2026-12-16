@@ -185,7 +185,7 @@ tenta('G6', () => {
   ok('G6b profEditarAutomonitoramento: perigoso volta igual', r2.ok && celula(abaAu, 2, 'neg_pens_o_que') === '=1+1', [r2, celula(abaAu, 2, 'neg_pens_o_que')]);
 });
 tenta('G7', () => {
-  const r = salvarEscala(SIG, { data_aplicacao: '2026-10-03', instrumento: 'PHQ-9', item_01: 2, item_02: 0, escore_total: 14, observacoes: '@nome', item_funcional_texto: '=1+1' });
+  const r = salvarEscala(SIG, { data_aplicacao: '2026-10-03', instrumento: 'PHQ-9', item_01: 2, item_02: 0, item_03: 3, item_04: 3, item_05: 3, item_06: 3, item_07: 0, item_08: 0, item_09: 0, escore_total: 14, observacoes: '@nome', item_funcional_texto: '=1+1' });
   ok('G7 salvarEscala: texto perigoso volta igual', r.ok && celula(abaEs, 2, 'observacoes') === '@nome' && celula(abaEs, 2, 'item_funcional_texto') === '=1+1', [celula(abaEs, 2, 'observacoes')]);
   ok('G7b nota e escore continuam number', celula(abaEs, 2, 'item_01') === 2 && celula(abaEs, 2, 'item_02') === 0 && celula(abaEs, 2, 'escore_total') === 14);
 });
@@ -232,7 +232,7 @@ tenta('L', () => {
     ['tratamentos_anteriores', 'endereco_complemento', 'endereco_numero', 'medicacao_psico_detalhes', 'cpf', 'data_nascimento'].map(c => tipo(celula(abaAn, 2, c))));
   const p = profSalvarAnamnese(sProf, SIG, null, { nome_completo: 'Maria', data_nascimento: '1990-05-10', profissao: '3/4 da noite', familiar_transtorno_detalhes: '1-2' });
   ok('L5 anamnese pelo profissional: idem', p.ok && celula(abaAn, 2, 'profissao') === '3/4 da noite' && celula(abaAn, 2, 'familiar_transtorno_detalhes') === '1-2' && tipo(celula(abaAn, 2, 'data_nascimento')) === 'Date');
-  const s2 = salvarEscala(SIG, { data_aplicacao: '2026-10-04', instrumento: 'GAD-7', item_01: 3, escore_total: 9, observacoes: '1-2', item_funcional_texto: '10/10' });
+  const s2 = salvarEscala(SIG, { data_aplicacao: '2026-10-04', instrumento: 'GAD-7', item_01: 3, item_02: 3, item_03: 3, item_04: 0, item_05: 0, item_06: 0, item_07: 0, escore_total: 9, observacoes: '1-2', item_funcional_texto: '10/10' });
   const LE = abaEs.getLastRow();
   ok('L6 escala: observações e texto funcional iguais; nota e escore number; data_aplicacao Date', s2.ok && celula(abaEs, LE, 'observacoes') === '1-2' && celula(abaEs, LE, 'item_funcional_texto') === '10/10' && celula(abaEs, LE, 'item_01') === 3 && celula(abaEs, LE, 'escore_total') === 9 && tipo(celula(abaEs, LE, 'data_aplicacao')) === 'Date',
     [tipo(celula(abaEs, LE, 'observacoes')), tipo(celula(abaEs, LE, 'data_aplicacao'))]);

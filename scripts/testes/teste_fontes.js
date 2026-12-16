@@ -23,7 +23,7 @@ const noCodigo = Object.keys(codigo).sort(), noJson = Object.keys(json.escalas |
 ok('as mesmas escalas no código e no json (' + noCodigo.length + ')', igual(noCodigo, noJson), { soCodigo: noCodigo.filter(c => noJson.indexOf(c) < 0), soJson: noJson.filter(c => noCodigo.indexOf(c) < 0) });
 
 console.log('1. Estrutura escala a escala');
-const CAMPOS = ['itens', 'valor_min', 'valor_max', 'ancoras', 'reversos', 'nao_pontua', 'itens_com_letra', 'criticos', 'condicionais', 'subescalas', 'siglas_subescalas', 'subescala_media_casas', 'multiplicador_subescala', 'composto', 'estagios', 'item_funcional', 'faixas_subescalas', 'escore_max'];
+const CAMPOS = ['tipo_instrumento', 'direcao_escore', 'direcoes_subescalas', 'triagem_sintomas', 'itens', 'valor_min', 'valor_max', 'ancoras', 'reversos', 'nao_pontua', 'itens_com_letra', 'criticos', 'condicionais', 'subescalas', 'siglas_subescalas', 'subescala_media_casas', 'multiplicador_subescala', 'composto', 'estagios', 'item_funcional', 'faixas_subescalas', 'escore_max'];
 noCodigo.forEach(cod => {
   const c = codigo[cod], j = json.escalas[cod];
   if (!j) return;
@@ -33,6 +33,8 @@ noCodigo.forEach(cod => {
   ok(cod + ' · faixas iguais (' + fxC.length + ')', igual(fxC, fxJ), { codigo: fxC, json: fxJ });
   if (!fxC.length && !c.estrutura.faixas_subescalas) ok(cod + ' · sem faixa: registro "sem_corte" com o que a fonte diz', j.corte && j.corte.status === (c.estrutura.estagios ? 'regra_de_estagio' : 'sem_corte') && !!j.corte.fonte_diz, j.corte);
   // pesos por item: o json pode saber mais que o código (vem da carga); o código não pode contradizer o json
+  ok(cod + ' · tipo_instrumento válido', ['escala_padronizada', 'automonitoramento_estruturado', 'entrevista_anamnese'].indexOf(c.estrutura.tipo_instrumento) !== -1, c.estrutura.tipo_instrumento);
+  ok(cod + ' · direcao_escore válida', ['maior_pior', 'maior_melhor', 'neutro'].indexOf(c.estrutura.direcao_escore) !== -1, c.estrutura.direcao_escore);
   if (j.estrutura && j.estrutura.ancoras_por_item) {
     const fora = Object.keys(j.estrutura.ancoras_por_item).filter(i => j.estrutura.ancoras_por_item[i].some(v => v < c.estrutura.valor_min || v > c.estrutura.valor_max));
     ok(cod + ' · pesos por item dentro do intervalo do servidor', !fora.length, fora);

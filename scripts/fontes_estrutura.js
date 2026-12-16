@@ -53,11 +53,23 @@ function idDe(ref, usados) {
 function estruturaDe(cod, srv, cli, opcoesCarga) {
   const min = srv.min !== undefined ? srv.min : 0, max = srv.max;
   const e = {
+    tipo_instrumento: cli.tipoInstrumento || 'escala_padronizada',
+    direcao_escore: cli.direcaoEscore || null,
     itens: srv.n,
     valor_min: min,
     valor_max: max,
     ancoras: cli.opcoes && cli.opcoes.length && cli.opcoes[0].valor !== undefined ? cli.opcoes.map(o => o.valor) : intervalo(min, max)
   };
+  if (cli.subescalasMeta) {
+    const dirs = {};
+    Object.keys(cli.subescalasMeta).forEach(k => {
+      if (cli.subescalasMeta[k] && cli.subescalasMeta[k].direcaoEscore) dirs[k] = cli.subescalasMeta[k].direcaoEscore;
+    });
+    if (Object.keys(dirs).length) e.direcoes_subescalas = dirs;
+  }
+  if (cli.triagemSintomas) {
+    e.triagem_sintomas = { a_partir_de: cli.triagemSintomas.aPartirDe, minimo_por_subescala: cli.triagemSintomas.minimoPorSubescala };
+  }
   if (opcoesCarga && opcoesCarga.por_item && cli.instrumentoId && opcoesCarga.por_item[cli.instrumentoId]) {
     const porItem = {};
     opcoesCarga.por_item[cli.instrumentoId].forEach((ops, i) => { if (ops.join() !== e.ancoras.join()) porItem[i + 1] = ops; });

@@ -1,10 +1,12 @@
 {
  "_sobre": "Fontes das escalas do COGNIATIVO. Estrutura gerada do código (scripts/gerar_fontes_json.js); `fonte` anotada à mão: arquivo do PDF no cache local VMC-offline/fontes_escalas/<SIGLA>/ (fora do repositório), página, tabela e um trecho curto de como o número aparece. `exige_pagina` = toda faixa e bloco de estrutura precisa de fonte com página (Lote C em diante). Conferido por scripts/testes/teste_fontes.js (portão) e scripts/conferir_fontes_pdf.py (PC). Sem texto de item ou de âncora.",
- "gerado_em": "2026-11-22",
+ "gerado_em": "2026-12-16",
  "escalas": {
   "PHQ-9": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 9,
     "valor_min": 0,
     "valor_max": 3,
@@ -127,6 +129,8 @@
   "GAD-7": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 7,
     "valor_min": 0,
     "valor_max": 3,
@@ -233,6 +237,8 @@
   "PSS-10": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 10,
     "valor_min": 0,
     "valor_max": 4,
@@ -336,6 +342,8 @@
   "DASS-21": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 21,
     "valor_min": 0,
     "valor_max": 3,
@@ -529,6 +537,8 @@
   "SRQ-20": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 20,
     "valor_min": 0,
     "valor_max": 1,
@@ -609,6 +619,8 @@
   "BDI-II": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 21,
     "valor_min": 0,
     "valor_max": 3,
@@ -724,6 +736,8 @@
   "BAI": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 21,
     "valor_min": 0,
     "valor_max": 3,
@@ -833,6 +847,8 @@
   "BHS": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 20,
     "valor_min": 0,
     "valor_max": 1,
@@ -963,6 +979,8 @@
   "BSS": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 21,
     "valor_min": 0,
     "valor_max": 2,
@@ -1067,6 +1085,8 @@
   "URICA-A": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 24,
     "valor_min": 1,
     "valor_max": 5,
@@ -1212,6 +1232,8 @@
   "URICA-D": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 24,
     "valor_min": 1,
     "valor_max": 5,
@@ -1601,6 +1623,8 @@
   "URICA-T": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 24,
     "valor_min": 1,
     "valor_max": 5,
@@ -2014,6 +2038,8 @@
   "URICA-HA": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 24,
     "valor_min": 1,
     "valor_max": 5,
@@ -2158,6 +2184,8 @@
   "PCL-5": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 20,
     "valor_min": 0,
     "valor_max": 4,
@@ -2239,6 +2267,8 @@
   "PSWQ": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 16,
     "valor_min": 1,
     "valor_max": 5,
@@ -2339,6 +2369,8 @@
   "EAR": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 10,
     "valor_min": 1,
     "valor_max": 4,
@@ -2398,6 +2430,8 @@
   "AAQ-II": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 7,
     "valor_min": 1,
     "valor_max": 7,
@@ -2461,6 +2495,8 @@
   "SWLS": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 5,
     "valor_min": 1,
     "valor_max": 7,
@@ -2592,6 +2628,8 @@
   "MAAS": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 15,
     "valor_min": 1,
     "valor_max": 6,
@@ -2635,6 +2673,8 @@
   "WBSI": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 15,
     "valor_min": 1,
     "valor_max": 5,
@@ -2678,6 +2718,8 @@
   "PANAS": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "neutro",
     "itens": 19,
     "valor_min": 1,
     "valor_max": 5,
@@ -2688,6 +2730,10 @@
      4,
      5
     ],
+    "direcoes_subescalas": {
+     "afeto_positivo": "maior_melhor",
+     "afeto_negativo": "maior_pior"
+    },
     "subescalas": {
      "afeto_positivo": [
       1,
@@ -2758,6 +2804,8 @@
   "SPIN": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 17,
     "valor_min": 0,
     "valor_max": 4,
@@ -2825,6 +2873,8 @@
   "OCI-R": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 18,
     "valor_min": 0,
     "valor_max": 4,
@@ -2952,8 +3002,10 @@
    ]
   },
   "ASRS-18": {
-   "exige_pagina": false,
+   "exige_pagina": true,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 18,
     "valor_min": 0,
     "valor_max": 4,
@@ -2964,6 +3016,10 @@
      3,
      4
     ],
+    "triagem_sintomas": {
+     "a_partir_de": 3,
+     "minimo_por_subescala": 6
+    },
     "subescalas": {
      "desatencao": [
       1,
@@ -2996,26 +3052,26 @@
    },
    "fontes_estrutura": {
     "ancoras": {
-     "ref": null,
-     "arquivo": null,
-     "pagina": null,
-     "tabela": null,
-     "trecho": null,
-     "conferido_por": null
+     "ref": "mattos2006",
+     "arquivo": "ASRS-18_Mattos2006_RPC.pdf",
+     "pagina": 5,
+     "tabela": "Tabela 2",
+     "trecho": "0 1 2 3 4 parte a - total",
+     "conferido_por": "texto"
     },
     "subescalas": {
-     "ref": null,
-     "arquivo": null,
-     "pagina": null,
+     "ref": "mattos2006",
+     "arquivo": "ASRS-18_Mattos2006_RPC.pdf",
+     "pagina": 3,
      "tabela": null,
-     "trecho": null,
-     "conferido_por": null
+     "trecho": "desatencao - itens 1 a 9 da parte a",
+     "conferido_por": "texto"
     }
    },
    "faixas": [],
    "corte": {
     "status": "sem_corte",
-    "fonte_diz": "Sem ponto de corte brasileiro (Mattos et al., 2006). A versão original usa a contagem de sintomas frequentes, não a soma (Kessler et al., 2005). Triagem — não substitui a avaliação diagnóstica."
+    "fonte_diz": "Regra de triagem (Mattos et al., 2006; DSM-IV): 6 ou mais respostas \"frequentemente\" (3) ou \"muito frequentemente\" (4) em ao menos um domínio indicam avaliação clínica. Triagem — não substitui o diagnóstico clínico."
    },
    "referencias": [
     {
@@ -3029,8 +3085,15 @@
      "doi": "10.1017/s0033291704002892"
     },
     {
+     "id": "leite2011",
+     "citacao": "Leite, W. B. (2011)",
+     "arquivo": "ASRS-18_Leite2011_dissertacao_UFMG.pdf"
+    },
+    {
      "id": "mattos2006",
-     "citacao": "Mattos, P., Segenreich, D., Saboya, E., Louzã, M., Dias, G., & Romano, M. (2006)"
+     "citacao": "Mattos, P., Segenreich, D., Saboya, E., Louzã, M., Dias, G., & Romano, M. (2006)",
+     "doi": "10.1590/S0101-60832006000400004",
+     "arquivo": "ASRS-18_Mattos2006_RPC.pdf"
     },
     {
      "id": "polanczyk2010",
@@ -3042,6 +3105,8 @@
   "SCS": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 26,
     "valor_min": 1,
     "valor_max": 5,
@@ -3191,6 +3256,8 @@
   "AUDIT": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 10,
     "valor_min": 0,
     "valor_max": 4,
@@ -3201,10 +3268,30 @@
      3,
      4
     ],
+    "ancoras_por_item": {
+     "9": [
+      0,
+      2,
+      4
+     ],
+     "10": [
+      0,
+      2,
+      4
+     ]
+    },
     "escore_max": 40
    },
    "fontes_estrutura": {
     "ancoras": {
+     "ref": null,
+     "arquivo": null,
+     "pagina": null,
+     "tabela": null,
+     "trecho": null,
+     "conferido_por": null
+    },
+    "ancoras_por_item": {
      "ref": null,
      "arquivo": null,
      "pagina": null,
@@ -3293,6 +3380,8 @@
   "FTND": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 6,
     "valor_min": 0,
     "valor_max": 3,
@@ -3302,6 +3391,30 @@
      2,
      3
     ],
+    "ancoras_por_item": {
+     "1": [
+      3,
+      2,
+      1,
+      0
+     ],
+     "2": [
+      1,
+      0
+     ],
+     "3": [
+      1,
+      0
+     ],
+     "5": [
+      1,
+      0
+     ],
+     "6": [
+      1,
+      0
+     ]
+    },
     "subescalas": {
      "matinal": [
       3,
@@ -3322,6 +3435,14 @@
    },
    "fontes_estrutura": {
     "ancoras": {
+     "ref": null,
+     "arquivo": null,
+     "pagina": null,
+     "tabela": null,
+     "trecho": null,
+     "conferido_por": null
+    },
+    "ancoras_por_item": {
      "ref": null,
      "arquivo": null,
      "pagina": null,
@@ -3432,6 +3553,8 @@
   "G-SAS": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 12,
     "valor_min": 0,
     "valor_max": 4,
@@ -3543,6 +3666,8 @@
   "EAAD": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 24,
     "valor_min": 1,
     "valor_max": 5,
@@ -3665,6 +3790,8 @@
   "ESTUD": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 24,
     "valor_min": 1,
     "valor_max": 5,
@@ -3787,6 +3914,8 @@
   "DUDIT": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 11,
     "valor_min": 0,
     "valor_max": 4,
@@ -3797,6 +3926,18 @@
      3,
      4
     ],
+    "ancoras_por_item": {
+     "10": [
+      0,
+      2,
+      4
+     ],
+     "11": [
+      0,
+      2,
+      4
+     ]
+    },
     "escore_max": 44
    },
    "fontes_estrutura": {
@@ -3807,6 +3948,14 @@
      "tabela": null,
      "trecho": "frågorna ett till nio på DUDIT ger 0, 1, 2, 3 eller 4 poäng",
      "conferido_por": "texto"
+    },
+    "ancoras_por_item": {
+     "ref": null,
+     "arquivo": null,
+     "pagina": null,
+     "tabela": null,
+     "trecho": null,
+     "conferido_por": null
     }
    },
    "faixas": [
@@ -3887,6 +4036,8 @@
   "SAST": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 25,
     "valor_min": 0,
     "valor_max": 1,
@@ -3951,6 +4102,8 @@
   "EPM": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_melhor",
     "itens": 20,
     "valor_min": 1,
     "valor_max": 5,
@@ -4062,6 +4215,8 @@
   "PIUQ-SF-9": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 9,
     "valor_min": 1,
     "valor_max": 5,
@@ -4111,6 +4266,8 @@
   "SAS-LV": {
    "exige_pagina": false,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 33,
     "valor_min": 1,
     "valor_max": 6,
@@ -4240,6 +4397,8 @@
   "CFQ-7": {
    "exige_pagina": true,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 7,
     "valor_min": 1,
     "valor_max": 7,
@@ -4267,7 +4426,7 @@
    "faixas": [],
    "corte": {
     "status": "sem_corte",
-    "fonte_diz": "Sem ponto de corte no estudo original (Gillanders et al., 2014) nem nos brasileiros (Lucena-Santos et al., 2017; Peixoto et al., 2019): escore de 7 a 49, leitura pela evolução."
+    "fonte_diz": "Sem pontos de corte (Gillanders et al., 2014; Lucena-Santos et al., 2017; Peixoto et al., 2019). Medida de processo da ACT; leitura pela evolução."
    },
    "referencias": [
     {
@@ -4291,6 +4450,8 @@
   "DERS": {
    "exige_pagina": true,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 36,
     "valor_min": 1,
     "valor_max": 5,
@@ -4420,7 +4581,7 @@
    "faixas": [],
    "corte": {
     "status": "sem_corte",
-    "fonte_diz": "Sem ponto de corte (Gratz & Roemer, 2004; Cancian et al., 2019); no Brasil os totais sobem com a gravidade no DASS-21 (Tabela 6: ~71–75 na faixa normal, 107–112 na extremamente severa)."
+    "fonte_diz": "Sem pontos de corte (Gratz & Roemer, 2004; Cancian et al., 2019: alfa 0,94, seis fatores confirmados). Leitura pelo perfil e pela evolução."
    },
    "referencias": [
     {
@@ -4444,6 +4605,8 @@
   "PTCI": {
    "exige_pagina": true,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 33,
     "valor_min": 1,
     "valor_max": 7,
@@ -4545,7 +4708,7 @@
    "faixas": [],
    "corte": {
     "status": "sem_corte",
-    "fonte_diz": "Sem ponto de corte (Foa et al., 1999: as três escalas classificaram 86% com/sem TEPT; Sbardelloto et al., 2013: só adaptação de conteúdo no Brasil)."
+    "fonte_diz": "Sem pontos de corte (Foa et al., 1999). No Brasil só há adaptação e validação de conteúdo (Sbardelloto et al., 2013). Leitura pelo perfil e pela evolução."
    },
    "referencias": [
     {
@@ -4570,6 +4733,8 @@
   "CORE-OM": {
    "exige_pagina": true,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 34,
     "valor_min": 0,
     "valor_max": 4,
@@ -4713,7 +4878,7 @@
    "faixas": [],
    "corte": {
     "status": "sem_corte",
-    "fonte_diz": "Sem corte brasileiro (Santana et al., 2015). Cortes britânicos na média de todos os itens: 1,19 homens / 1,29 mulheres (Evans et al., 2002, Tabela 12, conferida por imagem: CORE-OM_Evans2002_Tabela12_pag8.png)."
+    "fonte_diz": "Sem corte brasileiro (Santana et al., 2015). Cortes britânicos na média geral: 1,19 homens / 1,29 mulheres (Evans et al., 2002). Itens 9, 16, 24 e 34 disparam o alerta de risco."
    },
    "referencias": [
     {
@@ -4743,6 +4908,8 @@
   "BIS-11": {
    "exige_pagina": true,
    "estrutura": {
+    "tipo_instrumento": "escala_padronizada",
+    "direcao_escore": "maior_pior",
     "itens": 30,
     "valor_min": 1,
     "valor_max": 4,

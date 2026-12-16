@@ -51,7 +51,7 @@ Object.keys(est).forEach(cod => {
     // 19.0.1: sem faixa no escore, mas com regra de estágio — o que a fonte diz é sempre a nota atual do catálogo
     entrada.corte = { status: 'regra_de_estagio', fonte_diz: x.nota_faixas || null };
   } else if (!faixas.length && !estrutura.faixas_subescalas) {
-    entrada.corte = { status: 'sem_corte', fonte_diz: (a.corte && a.corte.fonte_diz) || x.nota_faixas || null };
+    entrada.corte = { status: 'sem_corte', fonte_diz: x.nota_faixas || (a.corte && a.corte.fonte_diz) || null };
   } else if (x.nota_faixas) entrada.nota_faixas = x.nota_faixas;
   if (x.comentario_codigo) entrada.comentario_codigo = x.comentario_codigo;
   entrada.referencias = x.referencias.map(r => {

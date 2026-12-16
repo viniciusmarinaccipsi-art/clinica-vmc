@@ -81,7 +81,7 @@
 // Pacote 21.4.5 (1C.2) — Google Meet REST API v2 (salas + autoSmartNotes/Transcription + 3 niveis de fallback +
 // sincronizacao de consentimento + troca de conta com envio 1-toque + importacao de transcricao) +
 // seletor Gerar agora vs Em segundo plano (-50%, Gemini Batch API) (16/12/2026)
-var VERSAO_PACOTE = '21.4.5';
+var VERSAO_PACOTE = '21.4.6';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -183,6 +183,7 @@ var HEADERS_ESCALAS = [
   'item_16', 'item_17', 'item_18', 'item_19', 'item_20', 'item_21',
   'item_22', 'item_23', 'item_24', // 17.2: URICA tem 24 itens
   'item_25', 'item_26', // 17.5: SCS tem 26 itens
+  'item_27', 'item_28', 'item_29', 'item_30', 'item_31', 'item_32', 'item_33', 'item_34', 'item_35', 'item_36', // 21.4.6 (1A): BIS-11 (30), PTCI/SAS-LV (33), CORE-OM (34) e DERS (36)
   'item_funcional', 'item_funcional_texto',
   'escore_total', 'escore_depressao', 'escore_ansiedade', 'escore_estresse',
   // 17.2: subescalas da URICA (soma de 6 itens, 6-30) e prontidao (medias: C + A + M - PC)
@@ -3491,6 +3492,7 @@ var COLUNAS_LEITURA_ESCALAS = [
   'item_11', 'item_12', 'item_13', 'item_14', 'item_15', 'item_16', 'item_17', 'item_18', 'item_19', 'item_20', 'item_21',
   'item_22', 'item_23', 'item_24', // 17.2
   'item_25', 'item_26', // 17.5
+  'item_27', 'item_28', 'item_29', 'item_30', 'item_31', 'item_32', 'item_33', 'item_34', 'item_35', 'item_36', // 21.4.6 (1A)
   'item_funcional', 'item_funcional_texto', 'escore_total', 'escore_depressao', 'escore_ansiedade', 'escore_estresse',
   'escore_precontemplacao', 'escore_contemplacao', 'escore_acao', 'escore_manutencao', 'escore_prontidao', // 17.2
   'escore_afeto_positivo', 'escore_afeto_negativo', 'escore_verificacao', 'escore_lavagem', 'escore_ordenacao', 'escore_acumulacao', // 17.5
@@ -3673,7 +3675,12 @@ function salvarEscala(sigla, dados) {
     return _respostaDuplicado_(planilha, ABA_ESCALAS, repetido, 'Escala salva com sucesso');
   }
 
-  // 17.2: planilhas antigas nao tem item_22..item_24 nem as colunas das subescalas da URICA -
+  // 18.10b + 21.4.6 (8.89): recalcular escore, subescalas, composto, faixa e alerta no servidor (fonte unica)
+  var calc = _escoresDaEscala_(dados.instrumento, function (col) { return dados[col]; });
+  if (!calc.ok) return calc;
+  for (var k in calc.campos) dados[k] = calc.campos[k];
+
+  // 17.2: planilhas antigas nao tem item_22..item_36 nem as colunas das subescalas da URICA -
   // montarLinha grava pelo nome do cabecalho e descartaria o que nao existe (aditivo: so acrescenta).
   _garantirColunas_(aba, HEADERS_ESCALAS);
   var linha = montarLinha(aba, dados);
@@ -3682,7 +3689,7 @@ function salvarEscala(sigla, dados) {
   _lembretesCumprir_(paciente.__profissional_id, sigla, 'escala', dados.instrumento); // 19.2.1
   _rascunhoEnviado_(planilha, [tipoRascunho]);
 
-  return { ok: true, mensagem: 'Escala salva com sucesso' };
+  return { ok: true, mensagem: 'Escala salva com sucesso', escores: calc.campos };
 }
 
 /** Escalas do paciente (18.5, 8.87): paginadas e por colunas, como lerHistorico. */
@@ -4741,7 +4748,7 @@ var ESCALAS_CALCULO = {
   'WBSI':{n:15,min:1,max:5},
   // 17.5 - lote B da HumanTrack. PANAS: 19 itens da versao brasileira (Carvalho et al., 2013), somas por subescala
   // (AP 9-45, AN 10-50); SPIN: corte 19 (Connor et al., 2000); OCI-R: 6 subescalas x 3 itens e corte 21 no total
-  // (Foa et al., 2002); ASRS-18: somas por dominio, sem corte brasileiro; SCS: itens negativos invertidos, media
+  // (Foa et al., 2002); ASRS-18: somas por dominio (0-36; Mattos et al., 2006; corte clinico 21 no maior dominio apenas na ficha do profissional, Leite, 2011); SCS: itens negativos invertidos, media
   // por subescala (subMedia: casas) e total = media das seis medias (composto com dividir: 6) (Neff, 2003).
   'PANAS':{n:19,min:1,max:5,sub:{afeto_positivo:[1,2,3,4,5,6,7,8,9],afeto_negativo:[10,11,12,13,14,15,16,17,18,19]},multi:true,siglaSub:{afeto_positivo:'AP',afeto_negativo:'AN'}},
   'SPIN':{n:17,max:4,faixas:[[19,68,'Sugestivo de ansiedade social'],[0,18,'Abaixo do ponto de corte']]},
@@ -4878,7 +4885,7 @@ function profCriarEscala(s, siglaPaciente, dados) {
   var calc = _escoresDaEscala_(dados.instrumento, function (col) { return dados[col]; });
   if (!calc.ok) return calc;
   for (var k in calc.campos) dados[k] = calc.campos[k];
-  _garantirColunas_(aba, ['editado_por', 'editado_em', 'criado_por', 'autoria_campos', 'criado_por_nome']);
+  _garantirColunas_(aba, HEADERS_ESCALAS);
   aba.appendRow(montarLinha(aba, dados, _autoriaDeCriacao_(alvo.profissionalId)));
   _indicadoresAposGravar_(alvo.profissionalId, siglaPaciente, alvo.planilha);
   _lembretesCumprir_(alvo.profissionalId, siglaPaciente, 'escala', dados.instrumento); // 19.2.1
