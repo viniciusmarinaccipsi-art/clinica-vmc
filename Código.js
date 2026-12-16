@@ -78,7 +78,10 @@
 // Pacote 21.4.3 (1C.1) — rascunhos de Notas da sessao (sempre detalhadas) e Evolucao Profissional com IA (gemini-3.5-flash-lite)
 // a partir do texto da sessao ou de notas nao privadas (16/12/2026)
 // Pacote 21.4.4 (1B) — barra Rich-Text sanitizada (11 controles em Notas, 8 em Evolucao CFP), privacidade e modo focado (16/12/2026)
-var VERSAO_PACOTE = '21.4.4';
+// Pacote 21.4.5 (1C.2) — Google Meet REST API v2 (salas + autoSmartNotes/Transcription + 3 niveis de fallback +
+// sincronizacao de consentimento + troca de conta com envio 1-toque + importacao de transcricao) +
+// seletor Gerar agora vs Em segundo plano (-50%, Gemini Batch API) (16/12/2026)
+var VERSAO_PACOTE = '21.4.5';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -546,11 +549,17 @@ function _despachar_(acao, payload, s) {
       case 'profRemoverEnvio': // 21.4
         resposta = profRemoverEnvio(s, payload.siglaPaciente, payload.id);
         break;
-      case 'profGerarNotasIA': // 21.4.3 (1C.1: fora da trava; devolve rascunho detalhado para revisao)
+      case 'profGerarNotasIA': // 21.4.3 (1C.1: fora da trava; devolve rascunho detalhado ou envia em segundo plano)
         resposta = profGerarNotasIA(s, payload.siglaPaciente, payload.dados);
         break;
-      case 'profGerarEvolucaoIA': // 21.4.3 (1C.1: fora da trava; devolve rascunho CFP sem blocos privados)
+      case 'profGerarEvolucaoIA': // 21.4.3 (1C.1: fora da trava; devolve rascunho CFP ou envia em segundo plano)
         resposta = profGerarEvolucaoIA(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profBuscarMeetSessao': // 21.4.5 (1C.2: fora da trava; busca Smart Notes/transcricao do Meet e salva .txt no Drive)
+        resposta = profBuscarMeetSessao(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profConsultarBatchIA': // 21.4.5 (1C.2: fora da trava; consulta job Batch e recolhe resultado para a tela)
+        resposta = profConsultarBatchIA(s, payload.siglaPaciente, payload.dados);
         break;
 
       case 'profDecidirPedido':
@@ -609,6 +618,10 @@ function _despachar_(acao, payload, s) {
 
       case 'profAgendaOpcao':
         resposta = profAgendaOpcao(s, payload.dados, payload.periodo);
+        break;
+
+      case 'profEnviarLinksNovos': // 21.4.5 (1C.2: fora da trava; 1 toque envia o novo link apos troca de conta)
+        resposta = profEnviarLinksNovos(s, payload.dados, payload.periodo);
         break;
 
       // Pacote 14.8.1 - a volta do Google, entregue pela pagina conectar.html (publica: quem protege e o `state` assinado)
@@ -841,11 +854,12 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
 var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio',
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
-  'profSalvarConsentimento', 'profRemoverEnvio', // 21.4
+  'profRemoverEnvio', // 21.4 (`profSalvarConsentimento` fica de fora desde 21.4.5: grava na trava por dentro e sincroniza Meet fora)
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
   'profSalvarEmailProprio', 'profEnviarEmailProprio', 'profCancelarEnvioEmail', // 14.36
+  'profEnviarLinksNovos', // 21.4.5 (1C.2)
   'profDecidirPedido', 'profAvisarSessao', 'profMarcarEventosVistos', 'profMarcarStatusLote',
   'pacienteAgendarSessao', 'pacienteConfirmarSessao', 'pacienteCancelarSessao', 'pacientePedirAgenda', 'confirmarSessaoPorLink',
   'cancelarSessaoPorLink', 'reagendarSessaoPorLink']; // 14.34
@@ -1012,7 +1026,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio', 'profDecidirPedido', // 14.3; profApagarSessao no 14.24
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
-  'profSalvarConsentimento', 'profRemoverEnvio', // 21.4
+  'profRemoverEnvio', // 21.4 (`profSalvarConsentimento` fica de fora desde 21.4.5: grava na trava por dentro e sincroniza Meet fora)
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -5783,7 +5797,8 @@ function lerGradeAtendimento(s) {
   // 2. Config (merge sobre os padroes)
   var config = {
     duracao_slot_min: GRADE_CONFIG_PADRAO.duracao_slot_min,
-    antecedencia_min_horas: GRADE_CONFIG_PADRAO.antecedencia_min_horas
+    antecedencia_min_horas: GRADE_CONFIG_PADRAO.antecedencia_min_horas,
+    ia_modo_padrao: 'agora'
   };
   var abaCfg = controle.getSheetByName(GRADE_ABA_CONFIG);
   if (abaCfg) {
@@ -5792,6 +5807,7 @@ function lerGradeAtendimento(s) {
       var chave = String(valsCfg[i][0] || '').trim();
       if (!chave) continue;
       var valor = String(valsCfg[i][1] || '').trim();
+      if (chave === 'ia_modo_padrao') { config.ia_modo_padrao = valor === 'segundo_plano' ? 'segundo_plano' : 'agora'; continue; }
       var num = Number(valor);
       config[chave] = isNaN(num) || valor === '' ? valor : num;
     }
@@ -5925,8 +5941,9 @@ function salvarGradeAtendimento(s, config, grade) {
   ['cobrar_falta', 'cobrar_cancel_fora', 'cobrar_cancel_dentro'].forEach(function (k) {
     if (config[k] !== undefined) cfgGravar[k] = String(config[k]).toLowerCase() === 'sim' ? 'Sim' : 'Nao';
   });
+  if (config.ia_modo_padrao !== undefined) cfgGravar.ia_modo_padrao = config.ia_modo_padrao === 'segundo_plano' ? 'segundo_plano' : 'agora'; // 21.4.5
   for (var chave in cfgGravar) {
-    var valorTxt = (chave === 'endereco' || chave === 'endereco_novo' || chave === 'endereco_novo_desde' || chave === 'email_agenda_hora') ? _lemCelula_(cfgGravar[chave]) : _celulaSegura_(String(cfgGravar[chave])); // 18.2; 14.5: endereco e texto literal
+    var valorTxt = (chave === 'endereco' || chave === 'endereco_novo' || chave === 'endereco_novo_desde' || chave === 'email_agenda_hora' || chave === 'ia_modo_padrao') ? _lemCelula_(cfgGravar[chave]) : _celulaSegura_(String(cfgGravar[chave])); // 18.2; 14.5: endereco e texto literal
     if (chavesExistentes[chave]) {
       abaCfg.getRange(chavesExistentes[chave], 2).setValue(valorTxt);
     } else {
@@ -7208,6 +7225,13 @@ function enviarLembretes_(quando) {
     r.marcados = { falhas: 1 };
     console.error('e-mails marcados: ' + String(erroMarcados && erroMarcados.message || erroMarcados).slice(0, 160));
   }
+  // 21.4.5 (1C.2): recolhe jobs Batch em segundo plano da IA (so abre se Fila_IA existir)
+  try {
+    r.ia_batches = _iaRecolherBatches_(quando);
+  } catch (erroIa) {
+    r.ia_batches = { falhas: 1 };
+    console.error('ia batch: ' + String(erroIa && erroIa.message || erroIa).slice(0, 160));
+  }
   Logger.log('Lembretes: ' + JSON.stringify(r));
   return r;
 }
@@ -7250,7 +7274,8 @@ var COLUNAS_SESSOES = ['id', 'sigla', 'data', 'hora_inicio', 'duracao_min', 'mod
   'cancel_no_prazo', // 14.20: 'Sim' = o paciente avisou dentro do prazo; 'Nao' = fora do prazo; vazio = nao foi o paciente
   'reagendada_para', // 14.22: id da sessao nova. A original continua `estado = cancelada`; com esta coluna preenchida a tela a mostra como "Reagendada"
   'aviso_ultimo', // 14.27: o ultimo e-mail enviado ao paciente sobre a sessao, 'tipo|AAAA-MM-DD HH:mm' (o balao da grade mostra)
-  'lembrete_dia_em', 'local']; // 14.38: `local` = id do local de atendimento (vazio = o padrao da modalidade naquela data) · 14.33: marca do lembrete do dia (terceiro automatico); 'dispensado' = a sessao nasceu ja dentro do prazo dele
+  'lembrete_dia_em', 'local', // 14.38: `local` = id do local de atendimento (vazio = o padrao da modalidade naquela data) · 14.33: marca do lembrete do dia (terceiro automatico); 'dispensado' = a sessao nasceu ja dentro do prazo dele
+  'meet_space', 'meet_auto', 'meet_sinc', 'meet_troca']; // 21.4.5 (1C.2): recurso Meet v2 (spaces/...), estado auto artifacts (Sim|Nao), pendencia de sync (pendente_sim|pendente_nao) e envio 1-toque apos troca de conta (pendente|fila)
 // 14.27: historico de eventos da sessao. Uma linha por evento, texto literal; a aba nasce no primeiro evento.
 // tipo: mudou | status | cancelada | apagada | reagendada | confirmou | email | whatsapp. quem: profissional | paciente | sistema.
 var ABA_EVENTOS_SESSOES = 'Eventos_Sessoes';
@@ -7283,6 +7308,8 @@ var IA_MODELO_PADRAO = 'gemini-3.5-flash-lite';
 var IA_VERSAO_PROMPT = '1c1-v1';
 var IA_CACHE_SEG = 1800;
 var IA_TEXTO_MAX = 180000;
+var ABA_FILA_IA = 'Fila_IA';
+var COLUNAS_FILA_IA = ['id', 'sigla', 'sessao_id', 'alvo', 'modelo', 'blocos_json', 'tipo_sessao', 'input_hash', 'batch_name', 'estado', 'arquivo_id', 'erro', 'criado_em', 'concluido_em'];
 // 21.2.1: "Montar o meu modelo" (palavra dele: "vou deixar também a possibilidade do profissional poder montar o próprio modelo de sessão").
 // Um modelo por linha, na Controle, texto literal; `blocos` = JSON [{k, t}]; apagar so marca `apagado_em` (as notas que usaram o modelo continuam legiveis).
 var ABA_MODELOS_NOTAS = 'Modelos_Notas';
@@ -7663,7 +7690,7 @@ function _ageConfig_(controle) {
 
 function _ageConfigLer_(controle) {
   var cfg = { duracao_slot_min: GRADE_CONFIG_PADRAO.duracao_slot_min, antecedencia_min_horas: GRADE_CONFIG_PADRAO.antecedencia_min_horas, avisos_sessao: 'Nao',
-    cobrar_falta: 'Sim', cobrar_cancel_fora: 'Sim', cobrar_cancel_dentro: 'Nao' }; // 14.20: a politica de cobranca nasce com a tabela de sempre
+    cobrar_falta: 'Sim', cobrar_cancel_fora: 'Sim', cobrar_cancel_dentro: 'Nao', ia_modo_padrao: 'agora' }; // 14.20 + 21.4.5
   var aba = controle ? _ageAba_(controle, GRADE_ABA_CONFIG, null, false) : null;
   if (!aba) return cfg;
   var v = _loteTomar_(aba) || aba.getDataRange().getDisplayValues(); // 14.45
@@ -7686,6 +7713,7 @@ function _ageConfigLer_(controle) {
     // 14.20: de quando ate quando o paciente pode agendar (codigos de _ageAgendarLimites_)
     if (chave === 'agendar_primeiro' && AGENDAR_PRIMEIRO_RE.test(valor)) cfg.agendar_primeiro = valor;
     if (chave === 'agendar_ultimo' && AGENDAR_ULTIMO_RE.test(valor)) cfg.agendar_ultimo = valor;
+    if (chave === 'ia_modo_padrao') cfg.ia_modo_padrao = valor === 'segundo_plano' ? 'segundo_plano' : 'agora'; // 21.4.5
   }
   if (cfg.prazo_cancelar_horas === undefined) cfg.prazo_cancelar_horas = cfg.antecedencia_min_horas; // quem nunca abriu a politica continua com o numero de antes
   if (cfg.confirmar_abre_horas === undefined) cfg.confirmar_abre_horas = CONFIRMAR_ABRE_PADRAO; // 14.26.1
@@ -8224,6 +8252,13 @@ function _ageLeitura_(ctx, de, ate, pacs, agora) {
       modo_mes: r.modo_mes, fim_tipo: r.fim_tipo, fim_n: parseInt(r.fim_n, 10) || 0, fim_data: r.fim_data };
   });
   var externa = ctx.profId ? _calEstadoTela_(ctx.profId, ctx.cfg) : null; // 14.8
+  if (externa) {
+    var futOn = ctx.sessoes.filter(function (x) {
+      return x.modalidade === 'online' && (x.estado === 'agendada' || x.estado === '') && _ageMinutosAte_(x.data, x.hora_inicio, agora) > 0;
+    });
+    externa.links_novos = futOn.filter(function (x) { return x.meet_troca === 'pendente'; }).length;
+    externa.links_fila = futOn.filter(function (x) { return x.meet_troca === 'fila'; }).length;
+  }
   var bloqSaida = function (x) { return { id: x.id, data_inicio: x.data_inicio, hora_inicio: _lemHora_(x.hora_inicio), data_fim: x.data_fim || x.data_inicio,
     hora_fim: _lemHora_(x.hora_fim), dia_todo: String(x.dia_todo || '').toLowerCase() === 'sim', nome: x.nome,
     local: x.local || '', local_nome: (function (l) { return l ? l.nome : ''; })(x.local ? (ctx.cfg.locais || []).filter(function (y) { return y.id === x.local; })[0] : null) }; }; // 14.40
@@ -8306,7 +8341,7 @@ var MSG_AVISAR_DIAS = [3, 7, 14]; // 14.36.1: em quantos dias o profissional e a
 var MSG_HORAS = [72, 48, 36, 24, 12, 6, 3];
 // 14.42: o assunto padrao antigo, gravado na aba Mensagens por quem salvou o e-mail sem mexer no assunto, vale como o padrao de hoje
 var MSG_ASSUNTO_ANTIGO = { remarcacao: 'Sessão remarcada — COGNIATIVO' };
-var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado', 'agendar']; // 14.36: `agendar` nao e de uma sessao (o paciente ainda nao tem a proxima)
+var MSG_ORDEM = ['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'cancelamento', 'remarcacao', 'pedido_aprovado', 'pedido_recusado', 'agendar', 'novo_link']; // 14.36 + 21.4.5
 var MSG_PADRAO = {
   confirmacao: { nome: 'Sessão agendada', auto: false, confirma: true, acoes: true, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde', 'prazo'], assunto: 'Sessão agendada — COGNIATIVO', titulo: 'Sua sessão está agendada',
     texto: 'Sua sessão com {profissional} está marcada para {dia}.' },
@@ -8328,7 +8363,10 @@ var MSG_PADRAO = {
     texto: '{profissional} não pôde aprovar o horário pedido ({pedido}). Veja outros horários em Minhas sessões ou fale diretamente com {profissional}.' },
   // 14.36: sai com o clique em "Lembrar o paciente de agendar", no menu "Mais" da sessao (texto aprovado pelo usuario em 02/12/2026)
   agendar: { nome: 'Lembrar de agendar', auto: false, horas: 0, avisar: 7, marcas: ['paciente', 'profissional'], assunto: 'Vamos agendar a sua próxima sessão? — COGNIATIVO', titulo: 'Agende a sua próxima sessão',
-    texto: 'Você ainda não tem a próxima sessão marcada com {profissional}. Escolha o melhor dia e horário pelo botão abaixo.' }
+    texto: 'Você ainda não tem a próxima sessão marcada com {profissional}. Escolha o melhor dia e horário pelo botão abaixo.' },
+  // 21.4.5 (1C.2): novo link apos troca de conta do Google (envio em 1 toque; textos aprovados em 16/12/2026)
+  novo_link: { nome: 'Novo link da sessão on-line', auto: false, horas: 0, marcas: ['paciente', 'profissional', 'dia', 'onde'], assunto: 'Novo link da sessão — COGNIATIVO', titulo: 'Sua sessão tem um novo link',
+    texto: 'Sua sessão com {profissional} em {dia} continua marcada no mesmo horário, agora com um novo link de acesso. {onde}' }
 };
 /** As mensagens do profissional: o padrao com o que ele mudou por cima. { tipo: { ligado, confirmar, horas, assunto, titulo, texto, padrao } }. So leitura.
  *  14.33: todo e-mail pode ser desligado (desligado nao e enviado e a tela nem oferece enviar); `confirmar` diz se ele leva o botao "Confirmar presenca". */
@@ -8792,6 +8830,8 @@ function montarEmailSessao(tipo, p) {
     paragrafo: prof + ' não pôde aprovar o horário pedido (' + _ageDataBR_(x.data) + ' às ' + _lemHora_(x.hora_inicio) + '). Veja outros horários em Minhas sessões ou fale diretamente com ' + prof + '.', botao: 'Ver minhas sessões', aviso: '' };
   else if (tipo === 'agendar') t = { assunto: MSG_PADRAO.agendar.assunto, titulo: MSG_PADRAO.agendar.titulo,
     paragrafo: 'Você ainda não tem a próxima sessão marcada com ' + prof + '. Escolha o melhor dia e horário pelo botão abaixo.', botao: 'Agendar sessão', aviso: '' }; // 14.36
+  else if (tipo === 'novo_link') t = { assunto: MSG_PADRAO.novo_link.assunto, titulo: MSG_PADRAO.novo_link.titulo,
+    paragrafo: 'Sua sessão com ' + prof + ' em ' + _ageQuando_(x) + ' continua marcada no mesmo horário, agora com um novo link de acesso.', botao: 'Ver minhas sessões', aviso: '' }; // 21.4.5
   else t = { assunto: 'Agenda — movimento de paciente', titulo: 'Movimento na sua agenda', paragrafo: String(p.frase || ''), botao: 'Abrir a Agenda', aviso: '' };
   // 14.30: assunto, titulo e texto sao os do profissional (tela "Mensagens"); sem escolha dele, o padrao da o mesmo texto de sempre
   var mm = (p.msg && MSG_PADRAO.hasOwnProperty(tipo)) ? p.msg : null;
@@ -8824,7 +8864,7 @@ function montarEmailSessao(tipo, p) {
   }
   // 14.5: onde a sessao acontece — endereco (com link do mapa) na presencial, sala do Meet na on-line
   var extra = null;
-  if (['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'remarcacao', 'pedido_aprovado'].indexOf(tipo) !== -1) {
+  if (['confirmacao', 'serie', 'lembrete48', 'lembrete', 'lembrete_dia', 'remarcacao', 'pedido_aprovado', 'novo_link'].indexOf(tipo) !== -1) {
     var ondeFrase = '';
     if (x.modalidade === 'online' && p.meet) { ondeFrase = 'A sessão acontece pelo Google Meet.'; extra = { rotulo: 'Iniciar sessão on-line', url: p.meet }; } // 14.17: o mesmo nome para o profissional e para o paciente
     else if (x.modalidade !== 'online' && p.endereco) { ondeFrase = 'Endereço: ' + (p.local_nome ? p.local_nome + ', ' : '') + p.endereco + '.'; extra = { rotulo: 'Abrir o endereço no mapa', url: p.mapa || _ageMapa_(p.endereco) }; }
@@ -8889,7 +8929,7 @@ function _ageAvisarPaciente_(ctx, profId, pac, tipo, sessao, caixa, extra) {
   // e pedido aprovado poem ou movem o evento; o cancelamento o retira. Nas recorrentes, o e-mail unico leva o convite da primeira data;
   // as outras entram com o lembrete de cada uma. Sem convite, fica o arquivo em anexo de sempre (14.5).
   var remet = _emailRemetente_(profId);
-  var conviteDe = { confirmacao: 'REQUEST', serie: 'REQUEST', lembrete48: 'REQUEST', lembrete: 'REQUEST', lembrete_dia: 'REQUEST', remarcacao: 'REQUEST', pedido_aprovado: 'REQUEST', cancelamento: 'CANCEL' }[tipo];
+  var conviteDe = { confirmacao: 'REQUEST', serie: 'REQUEST', lembrete48: 'REQUEST', lembrete: 'REQUEST', lembrete_dia: 'REQUEST', remarcacao: 'REQUEST', pedido_aprovado: 'REQUEST', novo_link: 'REQUEST', cancelamento: 'CANCEL' }[tipo];
   // a sessao que nasceu de um reagendamento (id novo) leva a identificacao da sessao de origem: na agenda do paciente o evento MUDA
   // de dia, em vez de nascer outro ao lado do antigo
   var alvoConvite = sessao;
@@ -8908,7 +8948,7 @@ function _ageAvisarPaciente_(ctx, profId, pac, tipo, sessao, caixa, extra) {
   var vaiConvite = !!(remet && remet.convite && conviteDe && alvoConvite.id && alvoConvite.data && pac.email);
   p.convite = vaiConvite && conviteDe === 'REQUEST';
   var email = montarEmailSessao(tipo, p);
-  var icsDe = { confirmacao: 'PUBLISH', serie: 'PUBLISH', remarcacao: 'PUBLISH', pedido_aprovado: 'PUBLISH', cancelamento: 'CANCEL' }[tipo];
+  var icsDe = { confirmacao: 'PUBLISH', serie: 'PUBLISH', remarcacao: 'PUBLISH', pedido_aprovado: 'PUBLISH', novo_link: 'PUBLISH', cancelamento: 'CANCEL' }[tipo];
   if (vaiConvite) {
     email.convite = { metodo: conviteDe, texto: _ageIcs_([alvoConvite], p.profissional, ctx.cfg, conviteDe, _ageAgoraUtc_(), { de: remet.contaConvite, para: pac.email }) };
   } else if (icsDe && sessao.id && sessao.data) {
@@ -8924,7 +8964,11 @@ function _ageAvisoLog_(ctx, sessao, tipo, motivo, forcar) {
   var onde = ctx.controle || ctx.controleLog;
   if (!sessao || !sessao.id || !onde) return;
   _ageLog_(onde, sessao.id, 'email', tipo + '|' + motivo + '|' + (forcar ? 'clique' : 'sozinho'));
-  if (!motivo && sessao.__linha && ctx.abaS) _comTravaSeDer_(function () { _ageGravar_(ctx.abaS, COLUNAS_SESSOES, sessao.__linha, { aviso_ultimo: tipo + '|' + _lemAgora_().carimbo }); });
+  if (!motivo && sessao.__linha && ctx.abaS) {
+    var gr = { aviso_ultimo: tipo + '|' + _lemAgora_().carimbo };
+    if (sessao.meet_troca && sessao.modalidade === 'online' && tipo !== 'cancelamento' && tipo !== 'pedido_recusado') gr.meet_troca = '';
+    _comTravaSeDer_(function () { _ageGravar_(ctx.abaS, COLUNAS_SESSOES, sessao.__linha, gr); });
+  }
 }
 
 /** Avisa o PROFISSIONAL de um movimento feito pelo paciente (mesma chave geral). Nunca derruba a acao que chamou. */
@@ -8963,7 +9007,7 @@ function profLerAgenda(s, de, ate, siglaPaciente) {
 /** 21.4.2 (debito 8.106): as abas que _ageHistorico_ le por _ageAba_ + _ageLer_ (o lote as entrega por _loteTomar_). Fora: `Pacientes`
  *  (lerAbaComoObjetos, valores com datas) e `Excluidos` (lida por getSheetByName, que o lote nao alcanca). Medido em 09/12/2026 na
  *  conta descartavel (2 x 30 amostras alternadas, respostas iguais): mediana de 2,17-2,52 s aba por aba para 0,72-0,81 s com o lote. */
-function _loteProntuario_() { return [ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_MODELOS_NOTAS, ABA_CONSENTIMENTO, ABA_ENVIOS_SESSAO]; }
+function _loteProntuario_() { return [ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_MODELOS_NOTAS, ABA_CONSENTIMENTO, ABA_ENVIOS_SESSAO, ABA_FILA_IA]; }
 
 /**
  * 19.8: todas as sessoes de UM paciente do profissional, da mais recente para a mais antiga — so a aba de sessoes e a de pacientes.
@@ -8974,7 +9018,12 @@ function _ageHistorico_(controle, siglaPaciente) {
   var sig = _siglaChave_(siglaPaciente), pac = _agePacientes_(controle)[sig];
   if (!sig || !pac || pac.excluido) return { ok: false, erro: 'Este paciente nao pertence a voce' };
   var agora = _lemAgora_();
-  var lista = _ageLer_(_ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false)).filter(function (x) {
+  var linhasSessoes = _ageLer_(_ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false));
+  var pendNao = linhasSessoes.filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && !_ageSemRegistro_(x) && (x.estado === 'agendada' || x.estado === '') &&
+      x.modalidade === 'online' && x.meet_sinc === 'pendente_nao' && _ageMinutosAte_(x.data, x.hora_inicio, agora) > 0;
+  }).length;
+  var lista = linhasSessoes.filter(function (x) {
     return _siglaChave_(x.sigla) === sig && !_ageSemRegistro_(x);
   }).map(function (x) {
     return { id: x.id, data: x.data, hora: _lemHora_(x.hora_inicio), modalidade: x.modalidade === 'online' ? 'online' : 'presencial',
@@ -8982,7 +9031,8 @@ function _ageHistorico_(controle, siglaPaciente) {
       estado: x.estado || 'agendada', confirmada: !!x.confirmada_em, reposicao: !!x.reposicao_de, reagendada: !!x.reagendada_para }; // 14.24: a etiqueta "Reagendada" do histórico
   }).sort(function (a, b) { var ka = a.data + ' ' + a.hora, kb = b.data + ' ' + b.hora; return ka < kb ? 1 : (ka > kb ? -1 : 0); });
   return { ok: true, historico: lista, hoje: agora.data, hora: agora.hora, evolucoes: _evoAtivas_(controle, sig), notas: _notasAtivas_(controle, sig), modelos_notas: _modelosNotas_(controle, true),
-    envios: _enviosSessao_(controle, sig), consentimento: _consentimento_(controle, sig) }; // 21.1, 21.2 e 21.2.1 (os apagados vêm marcados, para mostrar as notas antigas)
+    envios: _enviosSessao_(controle, sig), consentimento: _consentimento_(controle, sig),
+    consentimento_salas_pendentes: pendNao, fila_ia: _iaFilaDoPaciente_(controle, sig) }; // 21.1..21.4.5
 }
 
 /** 21.1: as evolucoes ativas de um paciente, por sessao: { id da sessao: {id, salvo_em, tipo, registro, ...} }. */
@@ -9248,14 +9298,27 @@ function profSalvarConsentimento(s, siglaPaciente, dados) {
   if (!resposta) return { ok: false, erro: 'Marque Sim ou Não.' };
   var data = String(d.data || '').trim();
   if (!_envioDataOk_(data)) return { ok: false, erro: 'Informe a data da resposta.' };
-  if (data > _lemAgora_().data) return { ok: false, erro: 'A data da resposta não pode estar no futuro.' };
-  var aba = _ageAba_(alvo.controle, ABA_CONSENTIMENTO, COLUNAS_CONSENTIMENTO, true);
-  var id = 'cg-' + String(d.id_envio).trim(), atual = _consentimento_(alvo.controle, sig).atual;
-  if (_ageLer_(aba).some(function (x) { return x.id === id; })) return { ok: true, duplicado: true, consentimento: _consentimento_(alvo.controle, sig) };
-  if ((atual ? atual.id : '') !== String(d.base || '').trim()) return { ok: false, codigo: 'conflito', erro: 'O consentimento foi alterado em outra tela.', consentimento: _consentimento_(alvo.controle, sig) };
-  if (atual && atual.resposta === resposta && atual.data === data) return { ok: true, sem_mudanca: true, consentimento: _consentimento_(alvo.controle, sig) };
-  _ageGravar_(aba, COLUNAS_CONSENTIMENTO, 0, { id: id, sigla: sig, resposta: resposta, data: data, salvo_em: _lemAgora_().carimbo, salvo_por: 'profissional' });
-  return { ok: true, consentimento: _consentimento_(alvo.controle, sig) };
+  var agora = _lemAgora_();
+  if (data > agora.data) return { ok: false, erro: 'A data da resposta não pode estar no futuro.' };
+  var id = 'cg-' + String(d.id_envio).trim(), sai = null;
+  try {
+    sai = _comTrava_(function () {
+      var aba = _ageAba_(alvo.controle, ABA_CONSENTIMENTO, COLUNAS_CONSENTIMENTO, true);
+      _ageEsquecer_(aba);
+      var atual = _consentimento_(alvo.controle, sig).atual;
+      if (_ageLer_(aba).some(function (x) { return x.id === id; })) return { ok: true, duplicado: true, consentimento: _consentimento_(alvo.controle, sig) };
+      if ((atual ? atual.id : '') !== String(d.base || '').trim()) return { ok: false, codigo: 'conflito', erro: 'O consentimento foi alterado em outra tela.', consentimento: _consentimento_(alvo.controle, sig) };
+      if (atual && atual.resposta === resposta && atual.data === data) return { ok: true, sem_mudanca: true, consentimento: _consentimento_(alvo.controle, sig) };
+      _ageGravar_(aba, COLUNAS_CONSENTIMENTO, 0, { id: id, sigla: sig, resposta: resposta, data: data, salvo_em: agora.carimbo, salvo_por: 'profissional' });
+      return null;
+    });
+  } catch (erroTrava) {
+    if (!erroTrava || erroTrava.message !== ERRO_TRAVA) throw erroTrava;
+    return { ok: false, erro: MSG_OCUPADO };
+  }
+  if (sai) return sai;
+  var sinc = _meetSincConsentimentoPaciente_(alvo.controle, alvo.profissionalId, sig, resposta === 'sim', agora);
+  return { ok: true, consentimento: _consentimento_(alvo.controle, sig), salas_atualizadas: sinc.atualizadas, salas_pendentes: sinc.pendentes };
 }
 
 /** 21.4: os envios de um paciente, por sessao: { id da sessao: [{id, tipo, nome, tamanho, estado, consentimento_de, enviado_em, com_texto, paginas}] }
@@ -9534,6 +9597,160 @@ function profRemoverEnvio(s, siglaPaciente, id) {
   return { ok: true, envios: _enviosSessao_(alvo.controle, sig)[e.linha.sessao_id] || [] };
 }
 
+/** 21.4.5 (1C.2): exporta um Google Doc (Anota pra Mim do Meet) em Markdown preservando timestamps HH:MM:SS. */
+function _meetExportarDocMarkdown_(docId, profId) {
+  var id = String(docId || '').trim();
+  if (!/^[A-Za-z0-9_-]{8,120}$/.test(id)) return '';
+  var tok = _calDoDono_(profId) ? _tokenDoScript_() : _calToken_(profId);
+  if (!tok) return '';
+  try {
+    var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '/export?mimeType=text%2Fmarkdown&supportsAllDrives=true', {
+      method: 'get', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + tok }
+    });
+    if (r.getResponseCode() !== 200) return '';
+    return String(r.getContentText('UTF-8') || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+  } catch (e) {
+    console.error('_meetExportarDocMarkdown_: ' + _envioLogSeguro_(e));
+    return '';
+  }
+}
+
+function _meetEntriesParaMarkdown_(entries, nomesPorPart) {
+  if (!Array.isArray(entries) || !entries.length) return '';
+  var linhas = ['# Transcrição da sessão', ''];
+  entries.forEach(function (e) {
+    if (!e || !e.text) return;
+    var hm = /(\d{2}:\d{2}:\d{2})/.exec(String(e.startTime || ''));
+    var ts = hm ? hm[1] : '';
+    var nome = (nomesPorPart && e.participant && nomesPorPart[e.participant]) || 'Participante';
+    linhas.push((ts ? '[' + ts + '] ' : '') + '**' + nome + ':** ' + String(e.text).replace(/\s+/g, ' ').trim());
+  });
+  return linhas.length > 2 ? linhas.join('\n') : '';
+}
+
+function _meetBuscarTextoConferencia_(profId, cfg, sessao) {
+  if (_TRAVA_ATIVA_) throw new Error('Chamada ao Meet nao pode rodar dentro de _comTrava_');
+  // 1. Caminho primario: Meet API v2 conferenceRecords -> smartNotes -> transcripts
+  if (sessao.meet_space && /^spaces\/[A-Za-z0-9_-]+$/.test(sessao.meet_space) && _meetPermitido_(profId)) {
+    var cr = _meetApi_('get', '/conferenceRecords?filter=' + encodeURIComponent('space.name="' + sessao.meet_space + '"'), null, profId);
+    var recs = (cr.codigo === 200 && cr.corpo && Array.isArray(cr.corpo.conferenceRecords)) ? cr.corpo.conferenceRecords.slice() : [];
+    recs.sort(function (a, b) { return String(b.startTime || b.name || '').localeCompare(String(a.startTime || a.name || '')); });
+    for (var i = 0; i < recs.length; i++) {
+      var recName = String((recs[i] && recs[i].name) || '');
+      if (!/^conferenceRecords\/[A-Za-z0-9_-]+$/.test(recName)) continue;
+      var snR = _meetApi_('get', '/' + recName + '/smartNotes', null, profId);
+      var sns = (snR.codigo === 200 && snR.corpo && Array.isArray(snR.corpo.smartNotes)) ? snR.corpo.smartNotes : [];
+      for (var j = 0; j < sns.length; j++) {
+        var sn = sns[j];
+        var docId = sn && sn.state === 'FILE_GENERATED' && sn.docsDestination && sn.docsDestination.document;
+        if (docId) {
+          var md = _meetExportarDocMarkdown_(docId, profId);
+          if (md) return { ok: true, texto: md };
+        }
+      }
+      var trR = _meetApi_('get', '/' + recName + '/transcripts', null, profId);
+      var trs = (trR.codigo === 200 && trR.corpo && Array.isArray(trR.corpo.transcripts)) ? trR.corpo.transcripts : [];
+      for (var k = 0; k < trs.length; k++) {
+        var tr = trs[k];
+        var docTr = tr && tr.state === 'FILE_GENERATED' && tr.docsDestination && tr.docsDestination.document;
+        if (docTr) {
+          var mdTr = _meetExportarDocMarkdown_(docTr, profId);
+          if (mdTr) return { ok: true, texto: mdTr };
+        }
+        if (tr && /^conferenceRecords\/[^/]+\/transcripts\/[A-Za-z0-9_-]+$/.test(String(tr.name || ''))) {
+          var ent = [], pag = '';
+          for (var p = 0; p < 8; p++) {
+            var er = _meetApi_('get', '/' + tr.name + '/entries?pageSize=250' + (pag ? '&pageToken=' + encodeURIComponent(pag) : ''), null, profId);
+            if (er.codigo !== 200 || !er.corpo) break;
+            if (Array.isArray(er.corpo.transcriptEntries)) ent = ent.concat(er.corpo.transcriptEntries);
+            pag = String(er.corpo.nextPageToken || '');
+            if (!pag) break;
+          }
+          if (ent.length) {
+            var nomes = {}, pr = _meetApi_('get', '/' + recName + '/participants?pageSize=250', null, profId);
+            if (pr.codigo === 200 && pr.corpo && Array.isArray(pr.corpo.participants)) {
+              pr.corpo.participants.forEach(function (pt) {
+                if (!pt || !pt.name) return;
+                nomes[pt.name] = (pt.signedinUser && pt.signedinUser.displayName) || (pt.anonymousUser && pt.anonymousUser.displayName) || (pt.phoneUser && pt.phoneUser.displayName) || 'Participante';
+              });
+            }
+            var mdEnt = _meetEntriesParaMarkdown_(ent, nomes);
+            if (mdEnt) return { ok: true, texto: mdEnt };
+          }
+        }
+      }
+    }
+  }
+  // 2. Fallback: anexos do evento no Google Calendar (ex.: Fazer anotacoes -> Presencial)
+  if (sessao.gcal_evento && cfg && cfg.gcal_id && _calConectada_(profId, cfg)) {
+    var evR = _calApi_('get', '/calendars/' + encodeURIComponent(cfg.gcal_id) + '/events/' + encodeURIComponent(sessao.gcal_evento) +
+      '?fields=' + encodeURIComponent('attachments(fileId,fileUrl,mimeType,title)'), null, profId);
+    var atts = (evR.codigo === 200 && evR.corpo && Array.isArray(evR.corpo.attachments)) ? evR.corpo.attachments : [];
+    for (var a = 0; a < atts.length; a++) {
+      var att = atts[a] || {};
+      var fid = String(att.fileId || '').trim();
+      if (!fid && att.fileUrl) { var mf = /\/d\/([A-Za-z0-9_-]+)/.exec(String(att.fileUrl)); fid = mf ? mf[1] : ''; }
+      if (!fid || (att.mimeType && att.mimeType !== 'application/vnd.google-apps.document')) continue;
+      var mdAtt = _meetExportarDocMarkdown_(fid, profId);
+      if (mdAtt) return { ok: true, texto: mdAtt };
+    }
+  }
+  return { ok: false };
+}
+
+/** 21.4.5 (1C.2): importa a transcricao / Smart Notes do Meet como .txt em Envios_Sessao/<sigla>. Roda fora da trava; grava dentro dela. */
+function profBuscarMeetSessao(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla), envio = String(d.id_envio || '').trim();
+  if (!_ageIdValido_(envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var sessao = _envioSessaoRealizada_(alvo.controle, sig, d.sessao_id);
+  if (!sessao) return { ok: false, erro: 'A busca no Meet só pode ser feita em sessão com status Realizada.' };
+  var idLinha = 'en-' + envio;
+  var abaExist = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false);
+  if (abaExist && _ageLer_(abaExist).some(function (x) { return x.id === idLinha; })) {
+    return { ok: true, duplicado: true, envios: _enviosSessao_(alvo.controle, sig)[sessao.id] || [] };
+  }
+  var cfg = _ageConfig_(alvo.controle);
+  var achou = _meetBuscarTextoConferencia_(alvo.profissionalId, cfg, sessao);
+  if (!achou.ok || !achou.texto) {
+    return { ok: false, codigo: 'sem_transcricao',
+      erro: 'Ainda não há transcrição do Meet disponível para esta sessão. Após encerrar a chamada, o Google pode levar alguns minutos para gerar o documento.' };
+  }
+  var texto = achou.texto;
+  if (texto.length > IA_TEXTO_MAX) texto = texto.slice(0, IA_TEXTO_MAX);
+  var nomeVisivel = 'Transcrição do Meet (' + _ageDataBR_(sessao.data) + ').txt';
+  var nomeDrive = sig + '_' + sessao.data + '_transcricao_meet_' + envio.slice(-8) + '.txt';
+  var arq;
+  try {
+    var pasta = _envioPasta_(alvo.profissionalId, sig);
+    if (!pasta) return { ok: false, erro: 'Pasta do profissional não encontrada.' };
+    arq = pasta.createFile(nomeDrive, texto, MimeType.PLAIN_TEXT);
+  } catch (erroDrive) {
+    console.error('profBuscarMeetSessao: ' + _envioLogSeguro_(erroDrive));
+    return { ok: false, erro: 'Não foi possível guardar a transcrição no Drive agora. Tente de novo.' };
+  }
+  var bytesLen = Utilities.newBlob(texto, 'text/plain', nomeDrive).getBytes().length;
+  var gravou = false;
+  try {
+    _comTrava_(function () {
+      var aba = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, true);
+      _ageEsquecer_(aba);
+      if (_ageLer_(aba).some(function (x) { return x.id === idLinha; })) return;
+      _ageGravar_(aba, COLUNAS_ENVIOS_SESSAO, 0, { id: idLinha, sigla: sig, sessao_id: sessao.id, tipo: 'txt', nome: nomeVisivel, mime: 'text/plain',
+        tamanho: String(bytesLen), arquivo_id: arq.getId(), estado: 'texto', consentimento_de: '', enviado_em: _lemAgora_().carimbo, removido_em: '' });
+      gravou = true;
+    });
+  } catch (erroTrava) {
+    try { arq.setTrashed(true); } catch (e1) { /* sem impacto */ }
+    if (!erroTrava || erroTrava.message !== ERRO_TRAVA) throw erroTrava;
+    return { ok: false, erro: MSG_OCUPADO };
+  }
+  if (!gravou) { try { arq.setTrashed(true); } catch (e2) { /* duplicado concorrente */ } }
+  return { ok: true, importado: true, mensagem: 'Transcrição do Meet importada como texto da sessão.', envios: _enviosSessao_(alvo.controle, sig)[sessao.id] || [] };
+}
+
 /* ============================================================
    Pacote 21.4.3 (1C.1) — Rascunhos de Notas (Detalhado) e Evolucao CFP com IA
    Roda sempre FORA de _comTrava_ (UrlFetchApp ao Gemini); so devolve o rascunho
@@ -9632,12 +9849,12 @@ function _iaLimparTextoPlano_(v) {
     .slice(0, EVO_MAX);
 }
 
-function _iaChamarGemini_(instrucao, payloadUsuario, esquema) {
-  if (_TRAVA_ATIVA_) throw new Error('Chamada ao Gemini nao pode rodar dentro de _comTrava_');
-  var chave = String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
-  if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
-  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(IA_MODELO_PADRAO) + ':generateContent';
-  var corpo = {
+function _iaChaveApi_() {
+  return String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+}
+
+function _iaMontarCorpoGemini_(instrucao, payloadUsuario, esquema) {
+  return {
     systemInstruction: { parts: [{ text: String(instrucao || '') }] },
     contents: [{ role: 'user', parts: [{ text: JSON.stringify(payloadUsuario || {}) }] }],
     generationConfig: {
@@ -9646,6 +9863,14 @@ function _iaChamarGemini_(instrucao, payloadUsuario, esquema) {
       responseJsonSchema: esquema
     }
   };
+}
+
+function _iaChamarGemini_(instrucao, payloadUsuario, esquema) {
+  if (_TRAVA_ATIVA_) throw new Error('Chamada ao Gemini nao pode rodar dentro de _comTrava_');
+  var chave = _iaChaveApi_();
+  if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
+  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(IA_MODELO_PADRAO) + ':generateContent';
+  var corpo = _iaMontarCorpoGemini_(instrucao, payloadUsuario, esquema);
   var res;
   try {
     res = UrlFetchApp.fetch(url, {
@@ -9680,6 +9905,259 @@ function _iaChamarGemini_(instrucao, payloadUsuario, esquema) {
     console.error('_iaChamarGemini_: resposta invalida');
     return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível interpretar a resposta da IA agora. Tente de novo.' };
   }
+}
+
+function _iaEnviarBatchGemini_(alvoTipo, jobId, instrucao, payloadUsuario, esquema) {
+  if (_TRAVA_ATIVA_) throw new Error('Chamada ao Gemini Batch nao pode rodar dentro de _comTrava_');
+  var chave = _iaChaveApi_();
+  if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
+  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(IA_MODELO_PADRAO) + ':batchGenerateContent';
+  var corpo = {
+    batch: {
+      display_name: 'cogniativo-' + alvoTipo + '-' + String(jobId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24),
+      input_config: {
+        requests: {
+          requests: [{
+            request: _iaMontarCorpoGemini_(instrucao, payloadUsuario, esquema),
+            metadata: { key: String(jobId || '') }
+          }]
+        }
+      }
+    }
+  };
+  var res;
+  try {
+    res = UrlFetchApp.fetch(url, {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: { 'x-goog-api-key': chave }, payload: JSON.stringify(corpo)
+    });
+  } catch (erroRede) {
+    console.error('_iaEnviarBatchGemini_: ' + _envioLogSeguro_(erroRede));
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível iniciar o processamento em segundo plano agora. Tente de novo.' };
+  }
+  var codigo = res.getResponseCode();
+  if (codigo !== 200) {
+    console.error('_iaEnviarBatchGemini_: HTTP ' + codigo);
+    return { ok: false, codigo: codigo === 429 ? 'ocupado_ia' : 'falha_ia',
+      erro: codigo === 429 ? 'O serviço de IA está ocupado no momento. Aguarde alguns segundos e tente de novo.' : 'Não foi possível iniciar o processamento em segundo plano agora. Tente de novo.' };
+  }
+  var env = {};
+  try { env = JSON.parse(res.getContentText() || '{}'); } catch (e) { env = {}; }
+  var batchName = String(env.name || '');
+  if (!/^batches\/[A-Za-z0-9_-]+$/.test(batchName)) {
+    console.error('_iaEnviarBatchGemini_: nome invalido');
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível iniciar o processamento em segundo plano agora. Tente de novo.' };
+  }
+  return { ok: true, batchName: batchName };
+}
+
+function _iaNotasFormatar_(blocosAlvo, dados) {
+  var porChave = {};
+  (Array.isArray(dados && dados.blocos) ? dados.blocos : []).forEach(function (it) {
+    if (it && it.k && !porChave[String(it.k).trim()]) porChave[String(it.k).trim()] = String(it.texto || '');
+  });
+  return blocosAlvo.map(function (b) {
+    return { k: b.k, t: b.t, h: _iaTextoParaNotasHtml_(porChave[b.k] || '') };
+  });
+}
+
+function _iaEvoFormatar_(tipoSessao, dataBR, hora, mod, dados) {
+  var formatarLista = function (arr) {
+    if (!Array.isArray(arr)) return _iaLimparTextoPlano_(arr);
+    return _iaLimparTextoPlano_(arr.map(function (x) {
+      var t = String(x || '').replace(/^[-*•]\s*/, '').trim();
+      return t ? '- ' + t : '';
+    }).filter(Boolean).join('\n'));
+  };
+  return {
+    tipo: tipoSessao,
+    registro: _iaLimparTextoPlano_(dados && dados.registro) || ('Atendimento realizado em ' + dataBR + ' às ' + hora + ', na modalidade ' + mod + '.'),
+    demanda: _iaLimparTextoPlano_(dados && dados.demanda),
+    evolucao: _iaLimparTextoPlano_(dados && dados.evolucao),
+    procedimentos: formatarLista(dados && dados.procedimentos),
+    encaminhamentos: formatarLista(dados && dados.encaminhamentos)
+  };
+}
+
+function _iaFilaDoPaciente_(controle, sig) {
+  var aba = _ageAba_(controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+  if (!aba) return {};
+  var mapa = {};
+  _ageLer_(aba).forEach(function (x) {
+    if (_siglaChave_(x.sigla) !== sig || !x.sessao_id || (x.estado !== 'processando' && x.estado !== 'pronto')) return;
+    if (!mapa[x.sessao_id]) mapa[x.sessao_id] = {};
+    var alvo = x.alvo === 'evo' ? 'evo' : 'notas';
+    mapa[x.sessao_id][alvo] = { job_id: x.id, estado: x.estado, modelo: x.modelo || '', criado_em: x.criado_em || '' };
+  });
+  return mapa;
+}
+
+function _iaRegistrarJobBatch_(controle, linha, substituirSessaoAlvo) {
+  _comTrava_(function () {
+    var aba = _ageAba_(controle, ABA_FILA_IA, COLUNAS_FILA_IA, true);
+    _ageEsquecer_(aba);
+    if (substituirSessaoAlvo) {
+      _ageLer_(aba).forEach(function (x) {
+        if (_siglaChave_(x.sigla) === linha.sigla && x.sessao_id === linha.sessao_id && x.alvo === linha.alvo && (x.estado === 'processando' || x.estado === 'pronto')) {
+          _ageGravar_(aba, COLUNAS_FILA_IA, x.__linha, { estado: 'substituido' });
+        }
+      });
+    }
+    if (_ageLer_(aba).some(function (x) { return x.id === linha.id; })) return;
+    _ageGravar_(aba, COLUNAS_FILA_IA, 0, linha);
+  });
+}
+
+function _iaLerJsonBatch_(arquivoId) {
+  try {
+    var txt = DriveApp.getFileById(String(arquivoId || '').trim()).getBlob().getDataAsString('UTF-8');
+    var obj = JSON.parse(String(txt || '{}'));
+    return (obj && typeof obj === 'object') ? obj : null;
+  } catch (e) {
+    console.error('_iaLerJsonBatch_: ' + _envioLogSeguro_(e));
+    return null;
+  }
+}
+
+function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
+  if (!jobRow) return { ok: false, codigo: 'nao_encontrado', erro: 'Rascunho em segundo plano não encontrado.' };
+  var sig = _siglaChave_(jobRow.sigla), alvo = jobRow.alvo === 'evo' ? 'evo' : 'notas';
+  var abaFila = _ageAba_(controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+  var colId = abaFila ? _garantirColunas_(abaFila, COLUNAS_FILA_IA).indexOf('id') + 1 : 0;
+  var gravarJob = function (campos) {
+    if (!abaFila || !colId) return;
+    _comTravaSeDer_(function () {
+      if (String(abaFila.getRange(jobRow.__linha, colId).getDisplayValues()[0][0]).trim() === jobRow.id) {
+        _ageGravar_(abaFila, COLUNAS_FILA_IA, jobRow.__linha, campos);
+      }
+    });
+  };
+  if ((jobRow.estado === 'pronto' || jobRow.estado === 'entregue') && jobRow.arquivo_id) {
+    var salvo = _iaLerJsonBatch_(jobRow.arquivo_id);
+    if (!salvo) return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível ler o resultado do processamento em segundo plano.' };
+    if (consumir && jobRow.estado === 'pronto') gravarJob({ estado: 'entregue' });
+    return alvo === 'evo'
+      ? { ok: true, estado: 'pronto', job_id: jobRow.id, campos: salvo.campos, requer_revisao: true }
+      : { ok: true, estado: 'pronto', job_id: jobRow.id, modelo: salvo.modelo || jobRow.modelo, detalhe: 'DETALHADO', blocos: salvo.blocos };
+  }
+  if (jobRow.estado === 'falhou') {
+    return { ok: false, codigo: 'falha_ia', erro: jobRow.erro || 'Não foi possível concluir o rascunho em segundo plano. Tente de novo.' };
+  }
+  if (_TRAVA_ATIVA_) throw new Error('Consulta ao Gemini Batch nao pode rodar dentro de _comTrava_');
+  var chave = _iaChaveApi_();
+  if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
+  if (!/^batches\/[A-Za-z0-9_-]+$/.test(String(jobRow.batch_name || ''))) {
+    return { ok: false, codigo: 'falha_ia', erro: 'Identificador do processamento em segundo plano inválido.' };
+  }
+  var res;
+  try {
+    res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + jobRow.batch_name, {
+      method: 'get', muteHttpExceptions: true, headers: { 'x-goog-api-key': chave }
+    });
+  } catch (erroRede) {
+    console.error('_iaConsultarUmBatch_: ' + _envioLogSeguro_(erroRede));
+    return { ok: true, estado: 'processando', job_id: jobRow.id };
+  }
+  var cod = res.getResponseCode();
+  if (cod !== 200) {
+    if (cod === 404) {
+      gravarJob({ estado: 'falhou', erro: 'Processamento não encontrado no Google.' });
+      return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível concluir o rascunho em segundo plano. Tente de novo.' };
+    }
+    return { ok: true, estado: 'processando', job_id: jobRow.id };
+  }
+  var j = {};
+  try { j = JSON.parse(res.getContentText() || '{}'); } catch (eP) { return { ok: true, estado: 'processando', job_id: jobRow.id }; }
+  var state = String((j.metadata && j.metadata.state) || j.state || '');
+  var falhou = state === 'JOB_STATE_FAILED' || state === 'BATCH_STATE_FAILED' || state === 'JOB_STATE_CANCELLED' || state === 'BATCH_STATE_CANCELLED' || !!j.error;
+  var concluiu = falhou || j.done === true || state === 'JOB_STATE_SUCCEEDED' || state === 'BATCH_STATE_SUCCEEDED';
+  if (!concluiu) return { ok: true, estado: 'processando', job_id: jobRow.id };
+  var apagarRemoto = function () {
+    try { UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + jobRow.batch_name, { method: 'delete', muteHttpExceptions: true, headers: { 'x-goog-api-key': chave } }); } catch (eD) { /* melhor esforco */ }
+  };
+  if (falhou) {
+    gravarJob({ estado: 'falhou', erro: 'Falha no processamento em segundo plano.', concluido_em: _lemAgora_().carimbo });
+    apagarRemoto();
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível concluir o rascunho em segundo plano. Tente de novo.' };
+  }
+  var listaResp = (j.response && (j.response.inlinedResponses || j.response.inlineResponses)) || [];
+  var item0 = (Array.isArray(listaResp) && listaResp[0]) || null;
+  var genResp = item0 && (item0.response || item0);
+  var parte = genResp && genResp.candidates && genResp.candidates[0] && genResp.candidates[0].content && genResp.candidates[0].content.parts && genResp.candidates[0].content.parts[0];
+  var dadosJson = null;
+  try { dadosJson = JSON.parse(String((parte && parte.text) || '')); } catch (eJson) { dadosJson = null; }
+  if (!dadosJson || typeof dadosJson !== 'object') {
+    gravarJob({ estado: 'falhou', erro: 'Resposta inválida da IA.', concluido_em: _lemAgora_().carimbo });
+    apagarRemoto();
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível interpretar a resposta da IA agora. Tente de novo.' };
+  }
+  var pacote;
+  if (alvo === 'evo') {
+    var ses = _envioSessaoRealizada_(controle, sig, jobRow.sessao_id) || { data: '', hora_inicio: '', modalidade: 'presencial' };
+    var dataBR = ses.data ? _ageDataBR_(ses.data) : '', hora = _lemHora_(ses.hora_inicio) || '', mod = ses.modalidade === 'online' ? 'on-line' : 'presencial';
+    pacote = { campos: _iaEvoFormatar_(jobRow.tipo_sessao || 'Acompanhamento', dataBR, hora, mod, dadosJson) };
+  } else {
+    var blocosAlvo = [];
+    try { blocosAlvo = JSON.parse(jobRow.blocos_json || '[]'); } catch (eBl) { blocosAlvo = []; }
+    pacote = { modelo: jobRow.modelo || 'TCC', blocos: _iaNotasFormatar_(blocosAlvo, dadosJson) };
+  }
+  var arqId = '';
+  try {
+    var pasta = _envioPasta_(profId, sig);
+    if (pasta) {
+      var arq = pasta.createFile(sig + '_' + jobRow.sessao_id + '_batch_' + alvo + '_' + jobRow.id.slice(-8) + '.json', JSON.stringify(pacote), MimeType.PLAIN_TEXT);
+      arqId = arq.getId();
+    }
+  } catch (eArq) { console.error('_iaConsultarUmBatch_: ' + _envioLogSeguro_(eArq)); }
+  if (!arqId) return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível guardar o rascunho processado agora.' };
+  gravarJob({ estado: consumir ? 'entregue' : 'pronto', arquivo_id: arqId, erro: '', concluido_em: _lemAgora_().carimbo });
+  _iaCacheGuardar_('ia:env:' + profId + ':' + alvo + ':' + String(jobRow.id).replace(/^ia-/, ''), pacote);
+  if (jobRow.input_hash) _iaCacheGuardar_('ia:hash:' + profId + ':' + jobRow.input_hash, pacote);
+  apagarRemoto();
+  return alvo === 'evo'
+    ? { ok: true, estado: 'pronto', job_id: jobRow.id, campos: pacote.campos, requer_revisao: true }
+    : { ok: true, estado: 'pronto', job_id: jobRow.id, modelo: pacote.modelo, detalhe: 'DETALHADO', blocos: pacote.blocos };
+}
+
+function profConsultarBatchIA(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var aba = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+  if (!aba) return { ok: false, codigo: 'nao_encontrado', erro: 'Nenhum rascunho em segundo plano para esta sessão.' };
+  var alvoTipo = d.alvo === 'evo' ? 'evo' : 'notas';
+  var linhas = _ageLer_(aba).filter(function (x) { return _siglaChave_(x.sigla) === sig && x.sessao_id === String(d.sessao_id).trim(); });
+  var jobRow = d.job_id
+    ? linhas.filter(function (x) { return x.id === String(d.job_id).trim(); })[0]
+    : linhas.filter(function (x) { return x.alvo === alvoTipo && x.estado !== 'substituido'; }).slice(-1)[0];
+  return _iaConsultarUmBatch_(alvo.controle, alvo.profissionalId, jobRow, d.consumir === true);
+}
+
+function _iaRecolherBatches_(quando) {
+  var r = { verificados: 0, concluidos: 0, falhas: 0 };
+  if (!_iaChaveApi_()) return r;
+  lerAbaComoObjetos(_abrirPlanilha_(SISTEMA_VMC_ID), ABA_PROFISSIONAIS).forEach(function (prof) {
+    try {
+      if (!prof.profissional_id || !_estaAtivo_(prof.ativo)) return;
+      var controle = abrirControleDoProfissional(prof.profissional_id);
+      if (!controle || !controle.getSheetByName(ABA_FILA_IA)) return;
+      var aba = _ageAba_(controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+      if (!aba) return;
+      var pends = _ageLer_(aba).filter(function (x) { return x.estado === 'processando'; }).slice(0, 3);
+      pends.forEach(function (jobRow) {
+        r.verificados++;
+        var res = _iaConsultarUmBatch_(controle, prof.profissional_id, jobRow, false);
+        if (res && res.estado === 'pronto') r.concluidos++;
+        else if (res && res.ok === false) r.falhas++;
+      });
+    } catch (e) {
+      r.falhas++;
+      console.error('_iaRecolherBatches_: ' + String(e && e.message || e).slice(0, 160));
+    }
+  });
+  return r;
 }
 
 /**
@@ -9778,7 +10256,7 @@ function profGerarNotasIA(s, siglaPaciente, dados) {
     }
   };
 
-  var resp = _iaChamarGemini_(instrucao, {
+  var payloadNotas = {
     detailLevel: 'DETAILED',
     modelId: modelo,
     modelName: modeloNome,
@@ -9788,16 +10266,40 @@ function profGerarNotasIA(s, siglaPaciente, dados) {
     modality: sessao.modalidade === 'online' ? 'on-line' : 'presencial',
     modelBlocks: blocosAlvo,
     sessionText: fonte.texto
-  }, esquema);
+  };
+
+  if (d.modo === 'segundo_plano') {
+    var jobIdN = 'ia-' + String(d.id_envio).trim();
+    var abaFilaN = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+    if (abaFilaN) {
+      var filasN = _ageLer_(abaFilaN);
+      var dupN = filasN.filter(function (x) { return x.id === jobIdN; })[0];
+      if (dupN) return dupN.estado === 'processando' ? { ok: true, estado: 'processando', job_id: dupN.id } : _iaConsultarUmBatch_(alvo.controle, alvo.profissionalId, dupN, false);
+      if (d.forcar !== true) {
+        var ativoN = filasN.filter(function (x) { return _siglaChave_(x.sigla) === sig && x.sessao_id === sessao.id && x.alvo === 'notas' && x.estado === 'processando'; })[0];
+        if (ativoN) return { ok: true, estado: 'processando', job_id: ativoN.id };
+      }
+    }
+    var subN = _iaEnviarBatchGemini_('notas', jobIdN, instrucao, payloadNotas, esquema);
+    if (!subN.ok) return subN;
+    try {
+      _iaRegistrarJobBatch_(alvo.controle, {
+        id: jobIdN, sigla: sig, sessao_id: sessao.id, alvo: 'notas', modelo: modelo,
+        blocos_json: JSON.stringify(blocosAlvo), tipo_sessao: '', input_hash: inputHash,
+        batch_name: subN.batchName, estado: 'processando', arquivo_id: '', erro: '',
+        criado_em: _lemAgora_().carimbo, concluido_em: ''
+      }, true);
+    } catch (erroTravaN) {
+      if (!erroTravaN || erroTravaN.message !== ERRO_TRAVA) throw erroTravaN;
+      return { ok: false, erro: MSG_OCUPADO };
+    }
+    return { ok: true, estado: 'processando', job_id: jobIdN };
+  }
+
+  var resp = _iaChamarGemini_(instrucao, payloadNotas, esquema);
   if (!resp.ok) return resp;
 
-  var porChave = {};
-  (Array.isArray(resp.dados.blocos) ? resp.dados.blocos : []).forEach(function (it) {
-    if (it && it.k && !porChave[String(it.k).trim()]) porChave[String(it.k).trim()] = String(it.texto || '');
-  });
-  var resultado = blocosAlvo.map(function (b) {
-    return { k: b.k, t: b.t, h: _iaTextoParaNotasHtml_(porChave[b.k] || '') };
-  });
+  var resultado = _iaNotasFormatar_(blocosAlvo, resp.dados);
   var pacote = { modelo: modelo, blocos: resultado };
   _iaCacheGuardar_(chaveEnvio, pacote);
   _iaCacheGuardar_(chaveHash, pacote);
@@ -9874,7 +10376,7 @@ function profGerarEvolucaoIA(s, siglaPaciente, dados) {
     }
   };
 
-  var resp = _iaChamarGemini_(instrucao, {
+  var payloadEvo = {
     sessionDate: dataBR,
     sessionTime: hora,
     modality: mod,
@@ -9882,24 +10384,40 @@ function profGerarEvolucaoIA(s, siglaPaciente, dados) {
     sourceType: fonte.ok ? fonte.fonte : 'PUBLIC_NOTES_ONLY',
     publicNotes: notasPublicas,
     sessionText: fonte.ok ? fonte.texto : ''
-  }, esquema);
+  };
+
+  if (d.modo === 'segundo_plano') {
+    var jobIdE = 'ia-' + String(d.id_envio).trim();
+    var abaFilaE = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+    if (abaFilaE) {
+      var filasE = _ageLer_(abaFilaE);
+      var dupE = filasE.filter(function (x) { return x.id === jobIdE; })[0];
+      if (dupE) return dupE.estado === 'processando' ? { ok: true, estado: 'processando', job_id: dupE.id } : _iaConsultarUmBatch_(alvo.controle, alvo.profissionalId, dupE, false);
+      if (d.forcar !== true) {
+        var ativoE = filasE.filter(function (x) { return _siglaChave_(x.sigla) === sig && x.sessao_id === sessao.id && x.alvo === 'evo' && x.estado === 'processando'; })[0];
+        if (ativoE) return { ok: true, estado: 'processando', job_id: ativoE.id };
+      }
+    }
+    var subE = _iaEnviarBatchGemini_('evo', jobIdE, instrucao, payloadEvo, esquema);
+    if (!subE.ok) return subE;
+    try {
+      _iaRegistrarJobBatch_(alvo.controle, {
+        id: jobIdE, sigla: sig, sessao_id: sessao.id, alvo: 'evo', modelo: '',
+        blocos_json: '', tipo_sessao: tipoSessao, input_hash: inputHash,
+        batch_name: subE.batchName, estado: 'processando', arquivo_id: '', erro: '',
+        criado_em: _lemAgora_().carimbo, concluido_em: ''
+      }, true);
+    } catch (erroTravaE) {
+      if (!erroTravaE || erroTravaE.message !== ERRO_TRAVA) throw erroTravaE;
+      return { ok: false, erro: MSG_OCUPADO };
+    }
+    return { ok: true, estado: 'processando', job_id: jobIdE };
+  }
+
+  var resp = _iaChamarGemini_(instrucao, payloadEvo, esquema);
   if (!resp.ok) return resp;
 
-  var formatarLista = function (arr) {
-    if (!Array.isArray(arr)) return _iaLimparTextoPlano_(arr);
-    return _iaLimparTextoPlano_(arr.map(function (x) {
-      var t = String(x || '').replace(/^[-*•]\s*/, '').trim();
-      return t ? '- ' + t : '';
-    }).filter(Boolean).join('\n'));
-  };
-  var campos = {
-    tipo: tipoSessao,
-    registro: _iaLimparTextoPlano_(resp.dados.registro) || ('Atendimento realizado em ' + dataBR + ' às ' + hora + ', na modalidade ' + mod + '.'),
-    demanda: _iaLimparTextoPlano_(resp.dados.demanda),
-    evolucao: _iaLimparTextoPlano_(resp.dados.evolucao),
-    procedimentos: formatarLista(resp.dados.procedimentos),
-    encaminhamentos: formatarLista(resp.dados.encaminhamentos)
-  };
+  var campos = _iaEvoFormatar_(tipoSessao, dataBR, hora, mod, resp.dados);
   var pacote = { campos: campos };
   _iaCacheGuardar_(chaveEnvio, pacote);
   _iaCacheGuardar_(chaveHash, pacote);
@@ -9947,6 +10465,10 @@ function profSalvarSessao(s, dados, periodo) {
     var anterior = { data: existente.data, hora_inicio: existente.hora_inicio };
     var campos = { data: v.data, hora_inicio: v.hora, duracao_min: String(v.dur), modalidade: v.modalidade, local: v.local !== undefined ? v.local : (existente.local || ''), valor: existente.reposicao_de ? existente.valor : v.valor,
       notas: v.notas, avisos: v.avisos, atualizado_em: agora.carimbo };
+    if (existente.modalidade === 'online' && v.modalidade !== 'online') {
+      campos.meet_space = ''; campos.meet_auto = ''; campos.meet_sinc = ''; campos.meet_troca = '';
+      if (!_calConectada_(alvo.profissionalId, ctx.cfg)) campos.meet_link = '';
+    }
     if (mudouQuando) { // 14.4: a confirmacao cai e os lembretes voltam a valer para a data nova
       var marcas = _ageMarcasLembrete_(v.data, v.hora, agora, _msgLer_(ctx.controle));
       campos.confirmada_em = ''; campos.ultimo_aviso_em = marcas.ultimo_aviso_em; campos.lembrete48_em = marcas.lembrete48_em; campos.lembrete_dia_em = marcas.lembrete_dia_em;
@@ -9960,6 +10482,10 @@ function profSalvarSessao(s, dados, periodo) {
     var naoAlteradas = plano.puladas;
     plano.movidas.forEach(function (m) {
       var x = m.x, camposSeg = { hora_inicio: v.hora, duracao_min: String(v.dur), modalidade: v.modalidade, local: v.local !== undefined ? v.local : (x.local || ''), valor: v.valor, notas: v.notas, avisos: v.avisos, atualizado_em: agora.carimbo };
+      if (x.modalidade === 'online' && v.modalidade !== 'online') {
+        camposSeg.meet_space = ''; camposSeg.meet_auto = ''; camposSeg.meet_sinc = ''; camposSeg.meet_troca = '';
+        if (!_calConectada_(alvo.profissionalId, ctx.cfg)) camposSeg.meet_link = '';
+      }
       if (m.data !== m.de || m.horaDe !== v.hora) { // mudou o dia ou a hora: o paciente confirma de novo e os lembretes valem para a data nova
         var marcasSeg = _ageMarcasLembrete_(m.data, v.hora, agora, _msgLer_(ctx.controle));
         camposSeg.data = m.data; camposSeg.confirmada_em = ''; camposSeg.ultimo_aviso_em = marcasSeg.ultimo_aviso_em; camposSeg.lembrete48_em = marcasSeg.lembrete48_em; camposSeg.lembrete_dia_em = marcasSeg.lembrete_dia_em;
@@ -10493,7 +11019,7 @@ function profAvisarSessao(s, id, dados) {
 
 /** 14.27: nomes dos e-mails de sessao, como o historico e o balao os mostram. */
 var AGE_EMAIL_NOME = { confirmacao: 'E-mail do agendamento', serie: 'E-mail das sessões agendadas', lembrete48: 'Primeiro lembrete', lembrete: 'Segundo lembrete', lembrete_dia: 'Lembrete do dia',
-  cancelamento: 'E-mail do cancelamento', remarcacao: 'E-mail do reagendamento', pedido_aprovado: 'E-mail do pedido aprovado', pedido_recusado: 'E-mail do pedido recusado' };
+  cancelamento: 'E-mail do cancelamento', remarcacao: 'E-mail do reagendamento', pedido_aprovado: 'E-mail do pedido aprovado', pedido_recusado: 'E-mail do pedido recusado', novo_link: 'E-mail de novo link' };
 var AGE_EMAIL_MOTIVO = { sem_email: 'paciente sem e-mail', sem_conexao: 'conta de e-mail não conectada', cota: 'limite de e-mails do dia', inativo: 'paciente inativo', falha: 'falha no envio' };
 function _ageQuandoCurto_(dataHora) { var t = String(dataHora || '').trim().split(' '); return t[0] ? _ageDiaMes_(t[0]) + (t[1] ? ' às ' + _lemHora_(t[1]) : '') : ''; }
 /**
@@ -10953,7 +11479,7 @@ function _agendaApagarDoPaciente_(controle, sigla, guardar) {
  */
 function enviarAvisosSessao_(quando) {
   var agora = _lemAgora_(quando);
-  var r = { profissionais: 0, sessoes: 0, vencendo: 0, enviados: 0, ja_enviados: 0, desligados: 0, sem_email: 0, sem_conexao: 0, inativos: 0, sem_cota: 0, falhas: 0, calendar: 0, recolocados: 0 };
+  var r = { profissionais: 0, sessoes: 0, vencendo: 0, enviados: 0, ja_enviados: 0, desligados: 0, sem_email: 0, sem_conexao: 0, inativos: 0, sem_cota: 0, falhas: 0, calendar: 0, recolocados: 0, meet_sinc: 0, links_novos: 0 };
   lerAbaComoObjetos(_abrirPlanilha_(SISTEMA_VMC_ID), ABA_PROFISSIONAIS).forEach(function (prof) {
     try {
       if (!prof.profissional_id || !_estaAtivo_(prof.ativo)) return;
@@ -10962,6 +11488,8 @@ function enviarAvisosSessao_(quando) {
       r.recolocados += _calRecolocar_(controle, prof.profissional_id, agora); // 14.11: evento apagado direto no Google volta para a fila
       r.calendar += Object.keys(_calSincronizar_(controle, prof.profissional_id, { max: CAL_SINC_RODADA, agora: agora, contar: true })).length; // 14.5: series e o que ficou pendente
       r.calendar += _calSincLembretes_(controle, prof.profissional_id, { max: CAL_SINC_RODADA, agora: agora }); // 14.31
+      r.meet_sinc += _meetSincPendentes_(controle, prof.profissional_id, agora); // 21.4.5
+      r.links_novos += _ageEnviarFilaLinksNovos_(controle, prof.profissional_id, agora); // 21.4.5
       var sessoes = _lembretesLer_(aba);
       if (!sessoes.length) return;
       r.profissionais++;
@@ -11395,6 +11923,158 @@ function autorizarGoogleCalendar() {
   return saida;
 }
 
+/** 21.4.5 (1C.2): permissao da Meet API v2 (usa _calToken_ e nunca cria outro token OAuth do script). */
+function _meetPermitido_(profId) {
+  if (profId !== undefined && profId !== null) {
+    var g = _gcalGuardada_(profId);
+    if (g) return String(g.escopos || '').indexOf(GCAL_ESCOPO_MEET) !== -1;
+    return _calDoDono_(profId);
+  }
+  return true;
+}
+
+function _meetApi_(metodo, caminho, corpo, profId) {
+  var tentar = function () {
+    var token = _calToken_(profId);
+    if (!token) return { codigo: 0, corpo: null };
+    var opcoes = { method: metodo, headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true };
+    if (corpo !== undefined && corpo !== null) { opcoes.contentType = 'application/json'; opcoes.payload = JSON.stringify(corpo); }
+    var r = UrlFetchApp.fetch('https://meet.googleapis.com/v2' + caminho, opcoes);
+    var texto = r.getContentText(), dados = null;
+    try { dados = texto ? JSON.parse(texto) : null; } catch (e) { dados = null; }
+    return { codigo: r.getResponseCode(), corpo: dados };
+  };
+  try {
+    var res = tentar();
+    if (res.codigo === 401 && profId && _gcalGuardada_(profId)) {
+      _cacheEsquecer_(['gcalat:' + profId]);
+      res = tentar();
+    }
+    return res;
+  } catch (e) {
+    console.error('meet: ' + _envioLogSeguro_(e));
+    return { codigo: 0, corpo: null };
+  }
+}
+
+/** 21.4.5 (1C.2): funcao de 1 clique no Editor do Apps Script apos clasp push para autorizar o escopo do Meet. */
+function autorizarGoogleMeet() {
+  var r = _meetApi_('post', '/spaces', { config: { accessType: 'TRUSTED' } });
+  var saida = { ok: r.codigo === 200, codigo: r.codigo, spaceCriado: !!(r.corpo && r.corpo.name) };
+  console.log('meet: ' + JSON.stringify(saida));
+  return saida;
+}
+
+function _meetPayloadConfig_(ligarAuto, incluirAccessType) {
+  var st = ligarAuto ? 'ON' : 'OFF';
+  var cfg = {
+    artifactConfig: {
+      smartNotesConfig: { autoSmartNotesGeneration: st },
+      transcriptionConfig: { autoTranscriptionGeneration: st }
+    }
+  };
+  if (incluirAccessType) cfg.accessType = 'TRUSTED';
+  return cfg;
+}
+
+/** Cria sala no Meet em 3 niveis (1: com auto conforme consentimento · 2: retry com auto OFF · 3: null -> Calendar createRequest). */
+function _meetCriarSala_(profId, comAuto) {
+  if (!_meetPermitido_(profId)) return null;
+  var r1 = _meetApi_('post', '/spaces', { config: _meetPayloadConfig_(!!comAuto, true) }, profId);
+  if (r1.codigo === 200 && r1.corpo && r1.corpo.name && r1.corpo.meetingUri) {
+    return { space: String(r1.corpo.name), link: String(r1.corpo.meetingUri), auto: comAuto ? 'Sim' : 'Nao' };
+  }
+  if (comAuto) {
+    var r2 = _meetApi_('post', '/spaces', { config: _meetPayloadConfig_(false, true) }, profId);
+    if (r2.codigo === 200 && r2.corpo && r2.corpo.name && r2.corpo.meetingUri) {
+      return { space: String(r2.corpo.name), link: String(r2.corpo.meetingUri), auto: 'Nao' };
+    }
+  }
+  return null;
+}
+
+function _meetPatchArtefatos_(profId, spaceName, ligarAuto) {
+  if (_TRAVA_ATIVA_) throw new Error('Chamada ao Meet nao pode rodar dentro de _comTrava_');
+  var sp = String(spaceName || '').trim();
+  if (!/^spaces\/[A-Za-z0-9_-]+$/.test(sp) || !_meetPermitido_(profId)) return { ok: false, codigo: 0 };
+  var r = _meetApi_('patch', '/' + sp + '?updateMask=config.artifactConfig', { config: _meetPayloadConfig_(!!ligarAuto, false) }, profId);
+  return { ok: r.codigo === 200, codigo: r.codigo };
+}
+
+function _meetSincConsentimentoPaciente_(controle, profId, sig, ligarAuto, agora) {
+  var out = { atualizadas: 0, pendentes: 0 };
+  var aba = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
+  if (!aba) return out;
+  var cfg = _ageConfig_(controle);
+  var alvos = _ageLer_(aba).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && !_ageSemRegistro_(x) && (x.estado === 'agendada' || x.estado === '') &&
+      x.modalidade === 'online' && /^spaces\/[A-Za-z0-9_-]+$/.test(String(x.meet_space || '')) &&
+      _ageMinutosAte_(x.data, x.hora_inicio, agora) > 0;
+  });
+  if (!alvos.length) return out;
+  var conectada = _calConectada_(profId, cfg);
+  var colId = _garantirColunas_(aba, COLUNAS_SESSOES).indexOf('id') + 1;
+  var gravar = function (x, campos) {
+    _comTravaSeDer_(function () {
+      if (String(aba.getRange(x.__linha, colId).getDisplayValues()[0][0]).trim() === x.id) _ageGravar_(aba, COLUNAS_SESSOES, x.__linha, campos);
+    });
+  };
+  alvos.forEach(function (x) {
+    if (!conectada) {
+      if (!ligarAuto && (x.meet_auto === 'Sim' || x.meet_sinc === 'pendente_sim' || x.meet_sinc === 'pendente_nao')) {
+        gravar(x, { meet_sinc: 'pendente_nao' });
+        out.pendentes++;
+      } else if (ligarAuto && (x.meet_auto !== 'Sim' || x.meet_sinc)) {
+        gravar(x, { meet_sinc: 'pendente_sim' });
+        out.pendentes++;
+      }
+      return;
+    }
+    var res = _meetPatchArtefatos_(profId, x.meet_space, ligarAuto);
+    if (res.ok) {
+      gravar(x, { meet_auto: ligarAuto ? 'Sim' : 'Nao', meet_sinc: '' });
+      out.atualizadas++;
+    } else {
+      gravar(x, { meet_sinc: ligarAuto ? 'pendente_sim' : 'pendente_nao' });
+      out.pendentes++;
+    }
+  });
+  return out;
+}
+
+function _meetSincPendentes_(controle, profId, agora) {
+  var n = 0;
+  try {
+    if (!controle) return 0;
+    var cfg = _ageConfig_(controle);
+    if (!_calConectada_(profId, cfg) || !_meetPermitido_(profId)) return 0;
+    var aba = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
+    if (!aba) return 0;
+    var pend = _lembretesLer_(aba).filter(function (x) {
+      return (x.meet_sinc === 'pendente_sim' || x.meet_sinc === 'pendente_nao') && !_ageSemRegistro_(x) &&
+        (x.estado === 'agendada' || x.estado === '') && x.modalidade === 'online' &&
+        /^spaces\/[A-Za-z0-9_-]+$/.test(String(x.meet_space || '')) && _ageMinutosAte_(x.data, x.hora_inicio, agora) > 0;
+    }).slice(0, 5);
+    if (!pend.length) return 0;
+    var colId = _garantirColunas_(aba, COLUNAS_SESSOES).indexOf('id') + 1;
+    pend.forEach(function (x) {
+      var ligar = !!_consentimentoSim_(controle, _siglaChave_(x.sigla));
+      var res = _meetPatchArtefatos_(profId, x.meet_space, ligar);
+      if (res.ok) {
+        _comTravaSeDer_(function () {
+          if (String(aba.getRange(x.__linha, colId).getDisplayValues()[0][0]).trim() === x.id) {
+            _ageGravar_(aba, COLUNAS_SESSOES, x.__linha, { meet_auto: ligar ? 'Sim' : 'Nao', meet_sinc: '' });
+            n++;
+          }
+        });
+      }
+    });
+  } catch (e) {
+    console.error('meet sync: ' + _envioLogSeguro_(e));
+  }
+  return n;
+}
+
 /** O profissional e o dono do script? (o e-mail do cadastro, sem o "+marcador", e o da conta que roda o servidor) */
 function _calDoDono_(profId) {
   // 14.41: a resposta vale para o pedido inteiro (era refeita seis ou sete vezes por leitura da Agenda, cada uma lendo o cadastro).
@@ -11444,7 +12124,7 @@ function _calEvento_(x, pac, cfg) {
   var ini = _ageMin_(_lemHora_(x.hora_inicio)), dur = _ageDur_(x.duracao_min, cfg.duracao_slot_min), online = x.modalidade === 'online';
   var ev = { summary: 'Sessão de Psicoterapia — ' + (pac ? pac.nome : x.sigla),
     start: { dateTime: _calQuando_(x.data, ini), timeZone: 'America/Sao_Paulo' }, end: { dateTime: _calQuando_(x.data, ini + dur), timeZone: 'America/Sao_Paulo' },
-    colorId: CAL_COR[online ? 'online' : 'presencial'], location: online ? '' : _ageEndereco_(cfg, x.data, x.local),
+    colorId: CAL_COR[online ? 'online' : 'presencial'], location: online ? String(x.meet_link || '') : _ageEndereco_(cfg, x.data, x.local),
     description: 'Criado pelo COGNIATIVO.' + (x.reposicao_de ? ' Reposição.' : '') + (x.confirmada_em ? ' Presença confirmada pelo paciente.' : ''), // 14.11
     status: 'confirmed', extendedProperties: { 'private': { cogniativo: x.id } } };
   // um link do Meet por sessao on-line, nunca o mesmo: cada evento pede a sua propria sala
@@ -11479,7 +12159,10 @@ function _calSincronizar_(controle, profId, o) {
     };
     for (var i = 0; i < pend.length; i++) {
       var x = pend[i], ativa = x.estado !== 'cancelada';
-      if (!x.gcal_evento && (!ativa || x.data < hoje)) { gravar(x, { gcal_sinc: '' }); continue; } // nada a espelhar (cancelada sem evento, ou sessao lancada no passado)
+      if (!x.gcal_evento && (!ativa || x.data < hoje)) {
+        gravar(x, ativa ? { gcal_sinc: '' } : { gcal_sinc: '', meet_link: '', meet_space: '', meet_auto: '', meet_sinc: '', meet_troca: '' });
+        continue; // nada a espelhar (cancelada sem evento, ou sessao lancada no passado)
+      }
       if (n >= max) break;
       n++;
       if (calId === null) calId = _calAgendaId_(controle, cfg, profId);
@@ -11487,8 +12170,19 @@ function _calSincronizar_(controle, profId, o) {
       var base = '/calendars/' + encodeURIComponent(calId) + '/events';
       if (!ativa) {
         var ap = _calApi_('delete', base + '/' + encodeURIComponent(x.gcal_evento), null, profId);
-        if ([200, 204, 404, 410].indexOf(ap.codigo) !== -1) { gravar(x, { gcal_evento: '', gcal_sinc: '', meet_link: '' }); feitos[x.id] = ''; }
+        if ([200, 204, 404, 410].indexOf(ap.codigo) !== -1) {
+          gravar(x, { gcal_evento: '', gcal_sinc: '', meet_link: '', meet_space: '', meet_auto: '', meet_sinc: '', meet_troca: '' });
+          feitos[x.id] = '';
+        }
         continue;
+      }
+      if (x.modalidade === 'online' && !x.meet_link && !x.meet_space && x.data >= hoje) {
+        var autoOn = !!_consentimentoSim_(controle, _siglaChave_(x.sigla));
+        var criada = _meetCriarSala_(profId, autoOn);
+        if (criada) {
+          gravar(x, { meet_space: criada.space, meet_link: criada.link, meet_auto: criada.auto, meet_sinc: '' });
+          x.meet_space = criada.space; x.meet_link = criada.link; x.meet_auto = criada.auto; x.meet_sinc = '';
+        }
       }
       if (!pacs) pacs = _agePacientes_(controle);
       var corpo = _calEvento_(x, pacs[_siglaChave_(x.sigla)], cfg);
@@ -11500,8 +12194,11 @@ function _calSincronizar_(controle, profId, o) {
         r = _calApi_('post', base + '?conferenceDataVersion=1', corpo, profId);
       }
       if (r.codigo === 200 && r.corpo && r.corpo.id) {
-        var meet = x.modalidade === 'online' ? String(r.corpo.hangoutLink || x.meet_link || '') : '';
-        gravar(x, { gcal_evento: r.corpo.id, gcal_sinc: '', meet_link: meet });
+        var ehOnline = x.modalidade === 'online';
+        var meet = ehOnline ? String(r.corpo.hangoutLink || x.meet_link || '') : '';
+        var camposSync = { gcal_evento: r.corpo.id, gcal_sinc: '', meet_link: meet };
+        if (!ehOnline) { camposSync.meet_space = ''; camposSync.meet_auto = ''; camposSync.meet_sinc = ''; camposSync.meet_troca = ''; }
+        gravar(x, camposSync);
         feitos[x.id] = meet;
       } else if (r.codigo === 404) { // a agenda foi apagada no Google: esquece o id e tenta de novo na proxima rodada
         _comTravaSeDer_(function () { _ageConfigGravar_(controle, 'gcal_id', ''); });
@@ -11631,12 +12328,20 @@ function _calRecolocar_(controle, profId, agora) {
 }
 
 /** Ao ligar o espelho: as sessoes agendadas de hoje em diante que ainda nao tem evento entram na fila. */
-function _calMarcarFuturas_(controle, refazer) {
+function _calMarcarFuturas_(controle, refazer, trocouConta) {
   var aba = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
   if (!aba) return;
-  var hoje = _lemAgora_().data;
+  var agora = _lemAgora_(), hoje = agora.data;
   _lembretesLer_(aba).forEach(function (x) {
     if (!((x.estado === 'agendada' || x.estado === '') && x.data >= hoje)) return;
+    if (trocouConta && x.modalidade === 'online' && _ageMinutosAte_(x.data, x.hora_inicio, agora) > 0) {
+      var teveLink = !!(x.meet_link || x.meet_troca === 'pendente' || x.meet_troca === 'fila');
+      _ageGravar_(aba, COLUNAS_SESSOES, x.__linha, {
+        gcal_evento: '', gcal_sinc: 'pendente', meet_link: '', meet_space: '', meet_auto: '', meet_sinc: '',
+        meet_troca: teveLink ? 'pendente' : ''
+      });
+      return;
+    }
     // 14.8: `refazer` = a conta do Google mudou — os eventos antigos ficam na agenda antiga e nascem de novo na nova
     if (refazer && x.gcal_evento) _ageGravar_(aba, COLUNAS_SESSOES, x.__linha, { gcal_evento: '', gcal_sinc: 'pendente' });
     else if (!x.gcal_evento && x.gcal_sinc !== 'pendente') _ageGravar_(aba, COLUNAS_SESSOES, x.__linha, { gcal_sinc: 'pendente' });
@@ -11685,8 +12390,9 @@ function _calOcupados_(profId, cfg, deIso, dias) {
 // A chave do botao (cliente OAuth) fica em duas propriedades do script que so o usuario preenche.
 var GCAL_PROP_ID = 'GOOGLE_OAUTH_CLIENT_ID';
 var GCAL_PROP_SEGREDO = 'GOOGLE_OAUTH_CLIENT_SECRET';
-var GCAL_ESCOPOS = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.app.created']; // so as agendas que o proprio sistema criar
+var GCAL_ESCOPOS = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.app.created', 'https://www.googleapis.com/auth/meetings.space.created']; // agenda propria + salas Meet
 var GCAL_ESCOPO_AGENDA = 'https://www.googleapis.com/auth/calendar.app.created';
+var GCAL_ESCOPO_MEET = 'https://www.googleapis.com/auth/meetings.space.created';
 var GCAL_ESCOPO_OCUPADO = 'https://www.googleapis.com/auth/calendar.freebusy';                   // ver SE esta ocupado, nunca o que e
 var GCAL_ESTADO_MIN = 20;       // validade do pedido de conexao (ida ao Google e volta)
 var GCAL_OCUPADOS_DIAS = 62;    // janela maxima dos compromissos pessoais mostrados na Agenda
@@ -11880,6 +12586,7 @@ function _gcalRetorno_(par) {
     _comTrava_(function () {
       var antes = _gcalGuardada_(est.profId), cfg = _ageConfig_(controle);
       var outraConta = !antes || antes.conta !== conta;
+      var trocouConta = !!(antes && antes.conta && antes.conta !== conta);
       _gcalGuardar_(est.profId, { rt: d.refresh_token, conta: conta, escopos: escopos });
       if (_MEMO_.emailDe) delete _MEMO_.emailDe[est.profId];
       if (d.access_token) _cacheGuardar_('gcalat:' + est.profId, d.access_token, Math.max(60, (parseInt(d.expires_in, 10) || 3600) - 300));
@@ -11888,7 +12595,7 @@ function _gcalRetorno_(par) {
       _ageConfigGravar_(controle, 'agenda_aviso', '');
       _ageConfigGravar_(controle, 'agenda_ocupado', temAgenda && temOcupado && (est.ocupado || cfg.agenda_ocupado === 'Sim') ? 'Sim' : 'Nao');
       if (outraConta) _ageConfigGravar_(controle, 'gcal_id', ''); // conta nova: a agenda do espelho nasce nela
-      if (temAgenda) _calMarcarFuturas_(controle, outraConta);
+      if (temAgenda) _calMarcarFuturas_(controle, outraConta, trocouConta);
     });
     return 'conectada';
   } catch (e) {
@@ -11970,7 +12677,8 @@ function _calEstadoTela_(profId, cfg) {
     ligada: !!g, email: _emailPermitido_(profId), email_conta: _emailPermitido_(profId) ? String(_emailRemetente_(profId).conta || '') : '',
     // 14.35: os e-mails de sessao saem como convite de agenda? `convite_pedir`: o dono do script ainda pode dar a permissao so de envio
     convite: !!((_emailRemetente_(profId) || {}).convite), convite_conta: String((_emailRemetente_(profId) || {}).contaConvite || ''),
-    convite_pedir: _calDoDono_(profId) && !_envioGuardada_(profId) && !g && !!_gcalCliente_(), convite_retirar: _calDoDono_(profId) && !!_envioGuardada_(profId) };
+    convite_pedir: _calDoDono_(profId) && !_envioGuardada_(profId) && !g && !!_gcalCliente_(), convite_retirar: _calDoDono_(profId) && !!_envioGuardada_(profId),
+    links_novos: 0, links_fila: 0 };
 }
 
 /** Compromissos pessoais do periodo como a Agenda os desenha: [ { data, hora_inicio, hora_fim } ], um pedaco por dia, sem titulo. */
@@ -12050,6 +12758,110 @@ function profAgendaOpcao(s, dados, periodo) {
   }
   _ageConfigGravar_(alvo.controle, 'agenda_ocupado', d.ocupado === true ? 'Sim' : 'Nao');
   return _ageResposta_(alvo, { ok: true }, periodo, _lemAgora_());
+}
+
+function _ageProcessarLinksNovos_(controle, profId, alvos, agora) {
+  var out = { enviados: 0, falhas: 0, sem_email: 0 };
+  if (!alvos.length) return out;
+  var ctx = { controle: controle, controleLog: controle, cfg: _ageConfig_(controle), abaS: _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false) };
+  ctx.profId = profId;
+  ctx.sessoes = ctx.abaS ? _ageLer_(ctx.abaS) : [];
+  var pacs = _agePacientes_(controle);
+  var colId = ctx.abaS ? _garantirColunas_(ctx.abaS, COLUNAS_SESSOES).indexOf('id') + 1 : 0;
+  alvos.forEach(function (x) {
+    var pac = pacs[_siglaChave_(x.sigla)];
+    if (!pac || !pac.ativo || !pac.email) {
+      out.sem_email++;
+      if (ctx.abaS && colId) {
+        _comTravaSeDer_(function () {
+          if (String(ctx.abaS.getRange(x.__linha, colId).getDisplayValues()[0][0]).trim() === x.id) {
+            _ageGravar_(ctx.abaS, COLUNAS_SESSOES, x.__linha, { meet_troca: '' });
+          }
+        });
+      }
+      return;
+    }
+    if (!x.meet_link && x.id) x.meet_link = _calSincronizar_(controle, profId, { ids: [x.id], max: 1 })[x.id] || '';
+    if (!x.meet_link) { out.falhas++; return; }
+    var mot = _ageAvisarPaciente_(ctx, profId, pac, 'novo_link', x, '', { forcar: true });
+    if (mot === '') {
+      out.enviados++;
+    } else if (mot === 'sem_email' || mot === 'inativo' || mot === 'desligado_msg') {
+      out.sem_email++;
+      if (ctx.abaS && colId) {
+        _comTravaSeDer_(function () {
+          if (String(ctx.abaS.getRange(x.__linha, colId).getDisplayValues()[0][0]).trim() === x.id) {
+            _ageGravar_(ctx.abaS, COLUNAS_SESSOES, x.__linha, { meet_troca: '' });
+          }
+        });
+      }
+    } else {
+      out.falhas++;
+    }
+  });
+  return out;
+}
+
+/** 21.4.5 (1C.2): 1 toque envia o novo link aos pacientes das sessoes on-line futuras apos troca de conta (max 15 na chamada; resto na fila do gatilho). */
+function profEnviarLinksNovos(s, dados, periodo) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _ageProf_(s);
+  if (!alvo.ok) return alvo;
+  if (!_ageIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
+  var agora = _lemAgora_(), chave = 'lnk:' + alvo.profissionalId + ':' + String(d.id_envio).trim();
+  var cache = _cacheLer_(chave);
+  if (cache) {
+    try {
+      var prev = JSON.parse(cache);
+      prev.duplicado = true;
+      return _ageResposta_(alvo, prev, periodo, agora);
+    } catch (eC) { /* reexecuta se cache ilegivel */ }
+  }
+  if (!_emailPermitido_(alvo.profissionalId)) return { ok: false, codigo: 'sem_conexao', erro: MSG_EMAIL_CONECTE };
+  var msg = _msgLer_(alvo.controle).novo_link;
+  if (!msg || msg.ligado === false) return { ok: false, erro: 'O e-mail de novo link está desligado nas Configurações de e-mail.' };
+  var aba = _ageAba_(alvo.controle, ABA_SESSOES, COLUNAS_SESSOES, false);
+  var pends = aba ? _ageLer_(aba).filter(function (x) {
+    return x.modalidade === 'online' && (x.estado === 'agendada' || x.estado === '') &&
+      x.meet_troca === 'pendente' && _ageMinutosAte_(x.data, x.hora_inicio, agora) > 0;
+  }).sort(function (a, b) { return (a.data + ' ' + _lemHora_(a.hora_inicio)).localeCompare(b.data + ' ' + _lemHora_(b.hora_inicio)); }) : [];
+  if (!pends.length) return _ageResposta_(alvo, { ok: true, enviados: 0, na_fila: 0, falhas: 0, sem_email: 0 }, periodo, agora);
+  var loteAgora = pends.slice(0, MEU_AGORA_MAX), resto = pends.slice(MEU_AGORA_MAX);
+  var res = _ageProcessarLinksNovos_(alvo.controle, alvo.profissionalId, loteAgora, agora);
+  var naFila = 0;
+  if (resto.length && aba) {
+    var colId = _garantirColunas_(aba, COLUNAS_SESSOES).indexOf('id') + 1;
+    _comTravaSeDer_(function () {
+      resto.forEach(function (x) {
+        if (String(aba.getRange(x.__linha, colId).getDisplayValues()[0][0]).trim() === x.id) {
+          _ageGravar_(aba, COLUNAS_SESSOES, x.__linha, { meet_troca: 'fila' });
+          naFila++;
+        }
+      });
+    });
+  }
+  var resp = { ok: true, enviados: res.enviados, na_fila: naFila, falhas: res.falhas, sem_email: res.sem_email };
+  _cacheGuardar_(chave, JSON.stringify(resp), 3600);
+  return _ageResposta_(alvo, resp, periodo, agora);
+}
+
+function _ageEnviarFilaLinksNovos_(controle, profId, agora) {
+  try {
+    if (!controle || !_emailPermitido_(profId)) return 0;
+    var msg = _msgLer_(controle).novo_link;
+    if (!msg || msg.ligado === false) return 0;
+    var aba = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
+    if (!aba) return 0;
+    var fila = _lembretesLer_(aba).filter(function (x) {
+      return x.modalidade === 'online' && (x.estado === 'agendada' || x.estado === '') &&
+        x.meet_troca === 'fila' && _ageMinutosAte_(x.data, x.hora_inicio, agora) > 0;
+    }).slice(0, MEU_AGORA_MAX);
+    if (!fila.length) return 0;
+    return _ageProcessarLinksNovos_(controle, profId, fila, agora).enviados;
+  } catch (e) {
+    console.error('links novos (fila): ' + _envioLogSeguro_(e));
+    return 0;
+  }
 }
 
 /** 19.2.1: roda o gatilho dos lembretes a mao (clasp --user run run-function rodarLembretesAgora). Devolve so contagens. */
