@@ -81,7 +81,10 @@
 // Pacote 21.4.5 (1C.2) — Google Meet REST API v2 (salas + autoSmartNotes/Transcription + 3 niveis de fallback +
 // sincronizacao de consentimento + troca de conta com envio 1-toque + importacao de transcricao) +
 // seletor Gerar agora vs Em segundo plano (-50%, Gemini Batch API) (16/12/2026)
-var VERSAO_PACOTE = '21.4.6';
+// Pacote 21.4.7 (1C.3) — captura universal de audio Opus 24 kbps + IndexedDB, transcricao diarizada
+// gemini-3.5-flash-lite via Files API (8 MiB Range, Agora e Batch -50%), visualizador diarizado e
+// higiene automatica (7 dias) dos audios brutos de colegas (preservando os do dono) (16/12/2026)
+var VERSAO_PACOTE = '21.4.7';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -561,6 +564,12 @@ function _despachar_(acao, payload, s) {
         break;
       case 'profConsultarBatchIA': // 21.4.5 (1C.2: fora da trava; consulta job Batch e recolhe resultado para a tela)
         resposta = profConsultarBatchIA(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profTranscreverAudioIA': // 21.4.7 (1C.3: fora da trava; upload Drive -> Files API 8 MiB e transcricao Agora/Batch -50%)
+        resposta = profTranscreverAudioIA(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profSalvarTranscricaoEnvio': // 21.4.7 (1C.3: fora da trava; salva revisao/diarizacao em .txt e .json no Drive)
+        resposta = profSalvarTranscricaoEnvio(s, payload.siglaPaciente, payload.dados);
         break;
 
       case 'profDecidirPedido':
@@ -7316,7 +7325,7 @@ var IA_VERSAO_PROMPT = '1c1-v1';
 var IA_CACHE_SEG = 1800;
 var IA_TEXTO_MAX = 180000;
 var ABA_FILA_IA = 'Fila_IA';
-var COLUNAS_FILA_IA = ['id', 'sigla', 'sessao_id', 'alvo', 'modelo', 'blocos_json', 'tipo_sessao', 'input_hash', 'batch_name', 'estado', 'arquivo_id', 'erro', 'criado_em', 'concluido_em'];
+var COLUNAS_FILA_IA = ['id', 'sigla', 'sessao_id', 'alvo', 'modelo', 'blocos_json', 'tipo_sessao', 'input_hash', 'batch_name', 'estado', 'arquivo_id', 'erro', 'criado_em', 'concluido_em', 'envio_id', 'gemini_file_name'];
 // 21.2.1: "Montar o meu modelo" (palavra dele: "vou deixar também a possibilidade do profissional poder montar o próprio modelo de sessão").
 // Um modelo por linha, na Controle, texto literal; `blocos` = JSON [{k, t}]; apagar so marca `apagado_em` (as notas que usaram o modelo continuam legiveis).
 var ABA_MODELOS_NOTAS = 'Modelos_Notas';
@@ -7330,7 +7339,10 @@ var COLUNAS_CONSENTIMENTO = ['id', 'sigla', 'resposta', 'data', 'salvo_em', 'sal
 // a sessao por uma linha aqui; o paciente nunca le. Remover so marca `removido_em`: o arquivo fica no Drive (guarda, CFP 001/2009).
 var ABA_ENVIOS_SESSAO = 'Envios_Sessao';
 // 21.4.1: `texto_id` = o .txt com o texto tirado do Word ou do PDF (ao lado do original, no Drive); `texto_paginas` = paginas do PDF contadas.
-var COLUNAS_ENVIOS_SESSAO = ['id', 'sigla', 'sessao_id', 'tipo', 'nome', 'mime', 'tamanho', 'arquivo_id', 'estado', 'consentimento_de', 'enviado_em', 'removido_em', 'texto_id', 'texto_paginas'];
+// 21.4.7: `diarizacao_id` = JSON com estatisticas e turnos diarizados; `transcrito_em` / `audio_expurgado_em` para limpeza de 7d em colegas.
+var COLUNAS_ENVIOS_SESSAO = ['id', 'sigla', 'sessao_id', 'tipo', 'nome', 'mime', 'tamanho', 'arquivo_id', 'estado', 'consentimento_de', 'enviado_em', 'removido_em', 'texto_id', 'texto_paginas', 'diarizacao_id', 'transcrito_em', 'audio_expurgado_em'];
+var ENVIO_EXPURGO_DIAS = 7;
+var IA_BATCH_REENVIO_HORAS = 36;
 var ENVIO_PDF_PAGINAS_TEXTO = 80;          // 21.4.1, medido em 09/12/2026: no PDF o Google tira o texto so ate a pagina 80 (Word sem corte)
 var ENVIO_PASTA = 'Envios_Sessao';
 var ENVIO_AUDIO_MAX = 120 * 1024 * 1024;  // decisao dele (08/12/2026), medido com os audios reais: 128 kbps, ~115 MB em 2 h
@@ -9337,7 +9349,8 @@ function _enviosSessao_(controle, sig) {
     if (_siglaChave_(x.sigla) !== sig || x.removido_em || !x.sessao_id) return;
     (mapa[x.sessao_id] = mapa[x.sessao_id] || []).push({ id: x.id, tipo: x.tipo, nome: x.nome, tamanho: parseInt(x.tamanho, 10) || 0, estado: x.estado,
       consentimento_de: x.consentimento_de || '', enviado_em: x.enviado_em, com_texto: x.tipo === 'txt' || !!x.texto_id, paginas: parseInt(x.texto_paginas, 10) || 0,
-      parcial: !!x.texto_id && (parseInt(x.texto_paginas, 10) || 0) > ENVIO_PDF_PAGINAS_TEXTO });
+      parcial: !!x.texto_id && (parseInt(x.texto_paginas, 10) || 0) > ENVIO_PDF_PAGINAS_TEXTO,
+      tem_diarizacao: !!x.diarizacao_id, transcrito_em: x.transcrito_em || '', audio_expurgado: !!x.audio_expurgado_em });
   });
   return mapa;
 }
@@ -9484,10 +9497,18 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
   if (!alvo.ok) return alvo;
   var e = _envioDoPaciente_(alvo.controle, _siglaChave_(alvo.sigla), id);
   if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
-  if (e.linha.tipo === 'audio') return { ok: false, erro: 'O áudio fica guardado no seu Google Drive.' };
+  if (e.linha.tipo === 'audio' && modo !== 'texto') return { ok: false, erro: 'O áudio fica guardado no seu Google Drive.' };
   if (modo === 'texto' && e.linha.tipo !== 'txt' && !e.linha.texto_id) return { ok: false, codigo: 'sem_texto', erro: 'O texto deste arquivo ainda não está disponível.' };
   try {
-    if (modo === 'texto' && e.linha.tipo !== 'txt') return { ok: true, texto: DriveApp.getFileById(e.linha.texto_id).getBlob().getDataAsString('UTF-8') };
+    if (modo === 'texto' && e.linha.tipo !== 'txt') {
+      var textoLido = DriveApp.getFileById(e.linha.texto_id).getBlob().getDataAsString('UTF-8');
+      var respTxt = { ok: true, texto: textoLido };
+      if (e.linha.diarizacao_id) {
+        var diarObj = _iaLerJsonBatch_(e.linha.diarizacao_id);
+        if (diarObj) respTxt.diarizacao = _iaNormalizarDiarizacao_(diarObj);
+      }
+      return respTxt;
+    }
     var blob = DriveApp.getFileById(e.linha.arquivo_id).getBlob();
     if (e.linha.tipo === 'txt') return { ok: true, texto: blob.getDataAsString('UTF-8') };
     return { ok: true, arquivo: { nome: e.linha.nome, tipo: e.linha.mime, base64: Utilities.base64Encode(blob.getBytes()) } };
@@ -9986,6 +10007,367 @@ function _iaEvoFormatar_(tipoSessao, dataBR, hora, mod, dados) {
   };
 }
 
+function _iaApagarFilesApi_(fileName) {
+  var nome = String(fileName || '').trim();
+  if (!/^files\/[A-Za-z0-9._-]+$/.test(nome)) return false;
+  var chave = _iaChaveApi_();
+  if (!chave) return false;
+  try {
+    var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + nome, {
+      method: 'delete', muteHttpExceptions: true, headers: { 'x-goog-api-key': chave }
+    });
+    var cod = r.getResponseCode();
+    return cod === 200 || cod === 204 || cod === 404;
+  } catch (e) {
+    console.error('_iaApagarFilesApi_: ' + _envioLogSeguro_(e));
+    return false;
+  }
+}
+
+function _iaAguardarFilesApi_(fileObj, chave) {
+  var cur = fileObj || {}, nome = String(cur.name || '').trim();
+  for (var t = 0; t < 15 && cur && cur.state === 'PROCESSING' && /^files\/[A-Za-z0-9._-]+$/.test(nome); t++) {
+    Utilities.sleep(1000);
+    try {
+      var g = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + nome, {
+        method: 'get', muteHttpExceptions: true, headers: { 'x-goog-api-key': chave }
+      });
+      if (g.getResponseCode() === 200) {
+        var j = JSON.parse(g.getContentText() || '{}');
+        cur = j.file || j;
+      }
+    } catch (e) { /* segue tentativa */ }
+  }
+  return cur;
+}
+
+function _iaUploadDriveParaFilesApi_(arquivoId, mimeType, displayName, totalBytes) {
+  var chave = _iaChaveApi_();
+  if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
+  var idArq = String(arquivoId || '').trim();
+  if (!idArq) return { ok: false, erro: 'Áudio não encontrado no Drive.' };
+  var total = parseInt(totalBytes, 10) || 0;
+  var arqObj = null;
+  if (!(total > 0)) {
+    try { arqObj = DriveApp.getFileById(idArq); total = Number(arqObj.getSize() || 0); } catch (eSz) { total = 0; }
+  }
+  if (!(total > 0)) return { ok: false, erro: 'O áudio está vazio ou indisponível.' };
+  var mime = String(mimeType || 'audio/webm').trim();
+  var rotulo = String(displayName || 'sessao_audio').replace(/[\u0000-\u001f]/g, '').slice(0, 80);
+  var startResp;
+  try {
+    startResp = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/upload/v1beta/files', {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: {
+        'x-goog-api-key': chave,
+        'X-Goog-Upload-Protocol': 'resumable',
+        'X-Goog-Upload-Command': 'start',
+        'X-Goog-Upload-Header-Content-Length': String(total),
+        'X-Goog-Upload-Header-Content-Type': mime
+      },
+      payload: JSON.stringify({ file: { display_name: rotulo } })
+    });
+  } catch (erroStart) {
+    console.error('_iaUploadDriveParaFilesApi_ start: ' + _envioLogSeguro_(erroStart));
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível preparar o envio do áudio para transcrição agora.' };
+  }
+  if (startResp.getResponseCode() !== 200) {
+    console.error('_iaUploadDriveParaFilesApi_ start HTTP ' + startResp.getResponseCode());
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível iniciar o envio do áudio para transcrição agora.' };
+  }
+  var cabs = startResp.getHeaders() || {};
+  var uploadUrl = cabs['x-goog-upload-url'] || cabs['X-Goog-Upload-URL'] || '';
+  if (!uploadUrl) return { ok: false, codigo: 'falha_ia', erro: 'Resposta incompleta ao preparar envio do áudio.' };
+
+  var tokDrive = _tokenDoScript_(), offset = 0, finalResp = null;
+  while (offset < total) {
+    var end = Math.min(offset + ENVIO_PARTE, total), isLast = end >= total, bytesChunk = null;
+    try {
+      var rDrive = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(idArq) + '?alt=media&supportsAllDrives=true', {
+        method: 'get', muteHttpExceptions: true,
+        headers: { Authorization: 'Bearer ' + tokDrive, Range: 'bytes=' + offset + '-' + (end - 1) }
+      });
+      var rcDrive = rDrive.getResponseCode();
+      if (rcDrive === 200 || rcDrive === 206) bytesChunk = rDrive.getContent();
+    } catch (erroRange) {
+      console.error('_iaUploadDriveParaFilesApi_ drive: ' + _envioLogSeguro_(erroRange));
+    }
+    if (!bytesChunk || !bytesChunk.length) {
+      return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível ler os dados do áudio no Google Drive.' };
+    }
+    var lenChunk = bytesChunk.length, endReal = Math.min(offset + lenChunk, total), ultimo = endReal >= total;
+    var upResp;
+    try {
+      upResp = UrlFetchApp.fetch(uploadUrl, {
+        method: 'post', contentType: 'application/octet-stream', muteHttpExceptions: true,
+        headers: { 'X-Goog-Upload-Offset': String(offset), 'X-Goog-Upload-Command': ultimo ? 'upload, finalize' : 'upload' },
+        payload: bytesChunk
+      });
+    } catch (erroUp) {
+      console.error('_iaUploadDriveParaFilesApi_ upload: ' + _envioLogSeguro_(erroUp));
+      return { ok: false, codigo: 'falha_ia', erro: 'Falha de conexão durante o envio do áudio para transcrição.' };
+    }
+    if (upResp.getResponseCode() !== 200) {
+      console.error('_iaUploadDriveParaFilesApi_ upload HTTP ' + upResp.getResponseCode());
+      return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível concluir o envio do áudio para transcrição.' };
+    }
+    finalResp = upResp;
+    offset = endReal;
+  }
+  var info = {};
+  try { info = JSON.parse((finalResp && finalResp.getContentText()) || '{}'); } catch (eInfo) { info = {}; }
+  var f = _iaAguardarFilesApi_(info.file || info, chave);
+  if (!f || !f.uri || !/^files\/[A-Za-z0-9._-]+$/.test(String(f.name || ''))) {
+    return { ok: false, codigo: 'falha_ia', erro: 'O áudio enviado não ficou pronto para transcrição. Tente de novo.' };
+  }
+  if (f.state === 'FAILED') {
+    _iaApagarFilesApi_(f.name);
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível decodificar este arquivo de áudio.' };
+  }
+  return { ok: true, name: String(f.name), uri: String(f.uri), mimeType: String(f.mimeType || mime) };
+}
+
+function _iaSchemaTranscricaoAudio_() {
+  return {
+    type: 'object',
+    required: ['estatisticas', 'turnos'],
+    properties: {
+      estatisticas: {
+        type: 'object',
+        required: ['profissional_pct', 'paciente_pct', 'silencio_pct'],
+        properties: {
+          profissional_pct: { type: 'integer' },
+          paciente_pct: { type: 'integer' },
+          silencio_pct: { type: 'integer' }
+        }
+      },
+      turnos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['ts', 'falante', 'texto'],
+          properties: {
+            ts: { type: 'string' },
+            falante: { type: 'string', enum: ['Profissional', 'Paciente'] },
+            texto: { type: 'string' }
+          }
+        }
+      }
+    }
+  };
+}
+
+function _iaInstrucaoTranscricaoAudio_(origemCaptura) {
+  return [
+    'Você é o transcritor clínico do sistema COGNIATIVO.',
+    'Transcreva integralmente o áudio da sessão de psicoterapia em português do Brasil em turnos cronológicos diarizados.',
+    'Regras estritas:',
+    '1. Identifique cada fala exclusivamente como "Profissional" ou "Paciente" considerando o conteúdo clínico, perguntas terapêuticas e relatos pessoais' + (origemCaptura === 'presencial' || origemCaptura === 'ditado' ? ' (áudio de microfone único: separe terapeuta e paciente pelo contexto das falas).' : '.'),
+    '2. Preserve todas as falas integralmente na ordem do áudio, com timestamp "HH:MM:SS" no início de cada turno; PROIBIDO resumir ou cortar falas com reticências ("...").',
+    '3. Calcule "estatisticas": percentuais inteiros (0 a 100) somando 100 para profissional_pct, paciente_pct e silencio_pct.',
+    '4. Nunca invente nomes reais ou conteúdo que não esteja no áudio.'
+  ].join('\n');
+}
+
+function _iaNormalizarDiarizacao_(bruto) {
+  var d = bruto && typeof bruto === 'object' ? bruto : {};
+  var rawTurnos = Array.isArray(d.turnos) ? d.turnos : [];
+  var turnos = [];
+  rawTurnos.forEach(function (t) {
+    if (!t || typeof t !== 'object') return;
+    var txt = String(t.texto === undefined || t.texto === null ? '' : t.texto).replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim().slice(0, 8000);
+    if (!txt) return;
+    var falRaw = String(t.falante || '').trim().toLowerCase();
+    var fal = (falRaw === 'profissional' || falRaw === 'terapeuta') ? 'Profissional' : 'Paciente';
+    var mTs = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(t.ts || t.inicio || '').trim());
+    var ts = mTs ? (mTs[3] ? ('0' + mTs[1]).slice(-2) + ':' + mTs[2] + ':' + mTs[3] : '00:' + ('0' + mTs[1]).slice(-2) + ':' + mTs[2]) : '00:00:00';
+    turnos.push({ ts: ts, falante: fal, texto: txt });
+  });
+  var est = d.estatisticas && typeof d.estatisticas === 'object' ? d.estatisticas : {};
+  var prof = Math.max(0, Math.min(100, Math.round(Number(est.profissional_pct) || 0)));
+  var pac = Math.max(0, Math.min(100, Math.round(Number(est.paciente_pct) || 0)));
+  var sil = Math.max(0, Math.min(100, Math.round(Number(est.silencio_pct) || 0)));
+  var soma = prof + pac + sil;
+  if ((soma <= 0 || d.recalcular_estatisticas === true) && turnos.length) {
+    var cProf = 0, cPac = 0;
+    turnos.forEach(function (x) { if (x.falante === 'Profissional') cProf += x.texto.length; else cPac += x.texto.length; });
+    var totLen = cProf + cPac || 1;
+    var baseFala = soma > 0 ? Math.max(20, 100 - Math.min(80, sil)) : 100;
+    sil = soma > 0 ? (100 - baseFala) : 0;
+    prof = Math.round(cProf * baseFala / totLen);
+    pac = baseFala - prof;
+  } else if (soma > 0 && soma !== 100) {
+    prof = Math.round(prof * 100 / soma);
+    pac = Math.round(pac * 100 / soma);
+    sil = Math.max(0, 100 - prof - pac);
+  }
+  return { estatisticas: { profissional_pct: prof, paciente_pct: pac, silencio_pct: sil }, turnos: turnos };
+}
+
+function _iaSerializarTranscricaoTxt_(diar) {
+  var d = _iaNormalizarDiarizacao_(diar);
+  var cab = 'Transcrição da sessão · Paciente ' + d.estatisticas.paciente_pct + '% · Profissional ' + d.estatisticas.profissional_pct + '% · Silêncio ' + d.estatisticas.silencio_pct + '%';
+  var linhas = d.turnos.map(function (t) { return '[' + t.ts + '] ' + t.falante + ': ' + t.texto; });
+  return [cab, ''].concat(linhas).join('\n').slice(0, IA_TEXTO_MAX);
+}
+
+function _iaMontarCorpoAudioGemini_(instrucao, fileUri, mimeType, esquema) {
+  return {
+    systemInstruction: { parts: [{ text: String(instrucao || '') }] },
+    contents: [{
+      role: 'user',
+      parts: [
+        { text: 'Transcreva integralmente o áudio clínico em turnos diarizados conforme o esquema JSON.' },
+        { file_data: { mime_type: String(mimeType || 'audio/webm'), file_uri: String(fileUri || '') } }
+      ]
+    }],
+    generationConfig: {
+      thinkingConfig: { thinkingLevel: 'MINIMAL' },
+      responseMimeType: 'application/json',
+      responseJsonSchema: esquema
+    }
+  };
+}
+
+function _iaChamarGeminiAudio_(instrucao, fileUri, mimeType, esquema) {
+  if (_TRAVA_ATIVA_) throw new Error('Chamada ao Gemini audio nao pode rodar dentro de _comTrava_');
+  var chave = _iaChaveApi_();
+  if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
+  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(IA_MODELO_PADRAO) + ':generateContent';
+  var corpo = _iaMontarCorpoAudioGemini_(instrucao, fileUri, mimeType, esquema);
+  var res;
+  try {
+    res = UrlFetchApp.fetch(url, {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: { 'x-goog-api-key': chave }, payload: JSON.stringify(corpo)
+    });
+  } catch (erroRede) {
+    console.error('_iaChamarGeminiAudio_: ' + _envioLogSeguro_(erroRede));
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível conectar ao serviço de transcrição agora. Tente de novo.' };
+  }
+  var codigo = res.getResponseCode();
+  if (codigo !== 200) {
+    console.error('_iaChamarGeminiAudio_: HTTP ' + codigo);
+    return {
+      ok: false, codigo: codigo === 429 ? 'ocupado_ia' : 'falha_ia',
+      erro: codigo === 429 ? 'O serviço de IA está ocupado no momento. Aguarde alguns segundos e tente de novo.' : 'Não foi possível transcrever o áudio agora. Tente de novo.'
+    };
+  }
+  try {
+    var env = JSON.parse(res.getContentText() || '{}');
+    var parte = env && env.candidates && env.candidates[0] && env.candidates[0].content && env.candidates[0].content.parts && env.candidates[0].content.parts[0];
+    var dados = JSON.parse(String((parte && parte.text) || ''));
+    if (!dados || typeof dados !== 'object') throw new Error('vazio');
+    return { ok: true, dados: dados };
+  } catch (erroParse) {
+    console.error('_iaChamarGeminiAudio_: resposta invalida');
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível interpretar a transcrição gerada agora. Tente de novo.' };
+  }
+}
+
+function _iaEnviarBatchAudioGemini_(jobId, instrucao, fileUri, mimeType, esquema) {
+  if (_TRAVA_ATIVA_) throw new Error('Chamada ao Gemini Batch audio nao pode rodar dentro de _comTrava_');
+  var chave = _iaChaveApi_();
+  if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
+  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(IA_MODELO_PADRAO) + ':batchGenerateContent';
+  var corpo = {
+    batch: {
+      display_name: 'cogniativo-audio-' + String(jobId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24),
+      input_config: {
+        requests: {
+          requests: [{
+            request: _iaMontarCorpoAudioGemini_(instrucao, fileUri, mimeType, esquema),
+            metadata: { key: String(jobId || '') }
+          }]
+        }
+      }
+    }
+  };
+  var res;
+  try {
+    res = UrlFetchApp.fetch(url, {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: { 'x-goog-api-key': chave }, payload: JSON.stringify(corpo)
+    });
+  } catch (erroRede) {
+    console.error('_iaEnviarBatchAudioGemini_: ' + _envioLogSeguro_(erroRede));
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível iniciar a transcrição em segundo plano agora. Tente de novo.' };
+  }
+  var codigo = res.getResponseCode();
+  if (codigo !== 200) {
+    console.error('_iaEnviarBatchAudioGemini_: HTTP ' + codigo);
+    return { ok: false, codigo: codigo === 429 ? 'ocupado_ia' : 'falha_ia',
+      erro: codigo === 429 ? 'O serviço de IA está ocupado no momento. Aguarde alguns segundos e tente de novo.' : 'Não foi possível iniciar a transcrição em segundo plano agora. Tente de novo.' };
+  }
+  var env = {};
+  try { env = JSON.parse(res.getContentText() || '{}'); } catch (e) { env = {}; }
+  var batchName = String(env.name || '');
+  if (!/^batches\/[A-Za-z0-9_-]+$/.test(batchName)) {
+    console.error('_iaEnviarBatchAudioGemini_: nome invalido');
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível iniciar a transcrição em segundo plano agora. Tente de novo.' };
+  }
+  return { ok: true, batchName: batchName };
+}
+
+function _iaHorasDesde_(carimbo, agoraCarimbo) {
+  var p = function (s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(s || '').trim());
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) : null;
+  };
+  var a = p(carimbo), b = p(agoraCarimbo);
+  if (a === null || b === null) return 0;
+  return (b - a) / 3600000;
+}
+
+function _iaPersistirTranscricaoDrive_(controle, profId, sig, envioRow, dadosBrutos) {
+  var diar = _iaNormalizarDiarizacao_(dadosBrutos);
+  if (!diar.turnos.length) return { ok: false, codigo: 'falha_ia', erro: 'A transcrição retornou vazia para este áudio.' };
+  var texto = _iaSerializarTranscricaoTxt_(diar);
+  var pasta = _envioPasta_(profId, sig);
+  if (!pasta) return { ok: false, erro: 'Pasta do profissional não encontrada.' };
+  var origName = String((envioRow && envioRow.nome) || 'sessao.webm');
+  var baseNome = sig + '_' + String((envioRow && envioRow.enviado_em) || '').slice(0, 10) + '_' + origName.replace(/\.[A-Za-z0-9]{2,5}$/, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(-60);
+  var arqTxt = null, arqJson = null;
+  try {
+    arqTxt = pasta.createFile(baseNome + '_texto.txt', texto, MimeType.PLAIN_TEXT);
+    arqJson = pasta.createFile(baseNome + '_diarizacao.json', JSON.stringify(diar), MimeType.PLAIN_TEXT);
+  } catch (eArq) {
+    if (arqTxt) { try { arqTxt.setTrashed(true); } catch (eT) {} }
+    console.error('_iaPersistirTranscricaoDrive_: ' + _envioLogSeguro_(eArq));
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível guardar os arquivos da transcrição no Drive agora.' };
+  }
+  var agoraCarimbo = _lemAgora_().carimbo;
+  var antTxtId = envioRow && envioRow.texto_id ? String(envioRow.texto_id) : '';
+  var antDiarId = envioRow && envioRow.diarizacao_id ? String(envioRow.diarizacao_id) : '';
+  var gravado = false;
+  try {
+    _comTrava_(function () {
+      var aba = _ageAba_(controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, true);
+      _ageEsquecer_(aba);
+      var x = _ageLer_(aba).filter(function (y) { return y.id === envioRow.id; })[0];
+      if (!x || x.removido_em) return;
+      _ageGravar_(aba, COLUNAS_ENVIOS_SESSAO, x.__linha, {
+        estado: 'texto', texto_id: arqTxt.getId(), diarizacao_id: arqJson.getId(),
+        transcrito_em: x.transcrito_em || agoraCarimbo
+      });
+      gravado = true;
+    });
+  } catch (erroTrava) {
+    try { arqTxt.setTrashed(true); } catch (e1) {}
+    try { arqJson.setTrashed(true); } catch (e2) {}
+    if (!erroTrava || erroTrava.message !== ERRO_TRAVA) throw erroTrava;
+    return { ok: false, erro: MSG_OCUPADO };
+  }
+  if (!gravado) {
+    try { arqTxt.setTrashed(true); } catch (e3) {}
+    try { arqJson.setTrashed(true); } catch (e4) {}
+    return { ok: false, erro: 'Este envio foi removido durante a transcrição.' };
+  }
+  if (antTxtId && antTxtId !== arqTxt.getId()) { try { DriveApp.getFileById(antTxtId).setTrashed(true); } catch (e5) {} }
+  if (antDiarId && antDiarId !== arqJson.getId()) { try { DriveApp.getFileById(antDiarId).setTrashed(true); } catch (e6) {} }
+  return { ok: true, diarizacao: diar, texto: texto };
+}
+
 function _iaFilaDoPaciente_(controle, sig) {
   var aba = _ageAba_(controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
   if (!aba) return {};
@@ -9993,8 +10375,8 @@ function _iaFilaDoPaciente_(controle, sig) {
   _ageLer_(aba).forEach(function (x) {
     if (_siglaChave_(x.sigla) !== sig || !x.sessao_id || (x.estado !== 'processando' && x.estado !== 'pronto')) return;
     if (!mapa[x.sessao_id]) mapa[x.sessao_id] = {};
-    var alvo = x.alvo === 'evo' ? 'evo' : 'notas';
-    mapa[x.sessao_id][alvo] = { job_id: x.id, estado: x.estado, modelo: x.modelo || '', criado_em: x.criado_em || '' };
+    var alvo = x.alvo === 'evo' ? 'evo' : (x.alvo === 'transcricao' ? 'transcricao' : 'notas');
+    mapa[x.sessao_id][alvo] = { job_id: x.id, estado: x.estado, modelo: x.modelo || '', envio_id: x.envio_id || '', criado_em: x.criado_em || '' };
   });
   return mapa;
 }
@@ -10028,7 +10410,7 @@ function _iaLerJsonBatch_(arquivoId) {
 
 function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
   if (!jobRow) return { ok: false, codigo: 'nao_encontrado', erro: 'Rascunho em segundo plano não encontrado.' };
-  var sig = _siglaChave_(jobRow.sigla), alvo = jobRow.alvo === 'evo' ? 'evo' : 'notas';
+  var sig = _siglaChave_(jobRow.sigla), alvo = jobRow.alvo === 'evo' ? 'evo' : (jobRow.alvo === 'transcricao' ? 'transcricao' : 'notas');
   var abaFila = _ageAba_(controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
   var colId = abaFila ? _garantirColunas_(abaFila, COLUNAS_FILA_IA).indexOf('id') + 1 : 0;
   var gravarJob = function (campos) {
@@ -10039,10 +10421,26 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
       }
     });
   };
+  var reverterEnvioBatch = function () {
+    if (alvo !== 'transcricao' || !jobRow.envio_id) return;
+    _comTravaSeDer_(function () {
+      var abaEnv = _ageAba_(controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false);
+      if (!abaEnv) return;
+      _ageEsquecer_(abaEnv);
+      var rowEnv = _ageLer_(abaEnv).filter(function (x) { return x.id === jobRow.envio_id && !x.removido_em; })[0];
+      if (rowEnv && rowEnv.estado === 'transcrevendo_batch') {
+        _ageGravar_(abaEnv, COLUNAS_ENVIOS_SESSAO, rowEnv.__linha, { estado: rowEnv.texto_id ? 'texto' : 'aguardando_transcricao' });
+      }
+    });
+  };
   if ((jobRow.estado === 'pronto' || jobRow.estado === 'entregue') && jobRow.arquivo_id) {
     var salvo = _iaLerJsonBatch_(jobRow.arquivo_id);
     if (!salvo) return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível ler o resultado do processamento em segundo plano.' };
     if (consumir && jobRow.estado === 'pronto') gravarJob({ estado: 'entregue' });
+    if (alvo === 'transcricao') {
+      return { ok: true, estado: 'pronto', job_id: jobRow.id, envio_id: jobRow.envio_id || '', diarizacao: salvo.diarizacao, texto: salvo.texto || '',
+        envios: _enviosSessao_(controle, sig)[jobRow.sessao_id] || [] };
+    }
     return alvo === 'evo'
       ? { ok: true, estado: 'pronto', job_id: jobRow.id, campos: salvo.campos, requer_revisao: true }
       : { ok: true, estado: 'pronto', job_id: jobRow.id, modelo: salvo.modelo || jobRow.modelo, detalhe: 'DETALHADO', blocos: salvo.blocos };
@@ -10068,6 +10466,8 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
   var cod = res.getResponseCode();
   if (cod !== 200) {
     if (cod === 404) {
+      if (jobRow.gemini_file_name) _iaApagarFilesApi_(jobRow.gemini_file_name);
+      reverterEnvioBatch();
       gravarJob({ estado: 'falhou', erro: 'Processamento não encontrado no Google.' });
       return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível concluir o rascunho em segundo plano. Tente de novo.' };
     }
@@ -10078,11 +10478,32 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
   var state = String((j.metadata && j.metadata.state) || j.state || '');
   var falhou = state === 'JOB_STATE_FAILED' || state === 'BATCH_STATE_FAILED' || state === 'JOB_STATE_CANCELLED' || state === 'BATCH_STATE_CANCELLED' || !!j.error;
   var concluiu = falhou || j.done === true || state === 'JOB_STATE_SUCCEEDED' || state === 'BATCH_STATE_SUCCEEDED';
-  if (!concluiu) return { ok: true, estado: 'processando', job_id: jobRow.id };
+  if (!concluiu) {
+    if (alvo === 'transcricao' && jobRow.envio_id && _iaHorasDesde_(jobRow.criado_em, _lemAgora_().carimbo) >= IA_BATCH_REENVIO_HORAS) {
+      var envRe = _envioDoPaciente_(controle, sig, jobRow.envio_id);
+      if (envRe && !envRe.linha.audio_expurgado_em && envRe.linha.arquivo_id) {
+        try { UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + jobRow.batch_name + ':cancel', { method: 'post', muteHttpExceptions: true, headers: { 'x-goog-api-key': chave } }); } catch (eC) {}
+        try { UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + jobRow.batch_name, { method: 'delete', muteHttpExceptions: true, headers: { 'x-goog-api-key': chave } }); } catch (eD0) {}
+        if (jobRow.gemini_file_name) _iaApagarFilesApi_(jobRow.gemini_file_name);
+        var upRe = _iaUploadDriveParaFilesApi_(envRe.linha.arquivo_id, envRe.linha.mime, envRe.linha.nome, envRe.linha.tamanho);
+        if (upRe.ok) {
+          var subRe = _iaEnviarBatchAudioGemini_(jobRow.id, _iaInstrucaoTranscricaoAudio_(jobRow.modelo || ''), upRe.uri, upRe.mimeType, _iaSchemaTranscricaoAudio_());
+          if (subRe.ok) {
+            gravarJob({ batch_name: subRe.batchName, gemini_file_name: upRe.name, criado_em: _lemAgora_().carimbo, erro: '' });
+            return { ok: true, estado: 'processando', job_id: jobRow.id, reenviado: true };
+          }
+          _iaApagarFilesApi_(upRe.name);
+        }
+      }
+    }
+    return { ok: true, estado: 'processando', job_id: jobRow.id };
+  }
   var apagarRemoto = function () {
+    if (jobRow.gemini_file_name) _iaApagarFilesApi_(jobRow.gemini_file_name);
     try { UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + jobRow.batch_name, { method: 'delete', muteHttpExceptions: true, headers: { 'x-goog-api-key': chave } }); } catch (eD) { /* melhor esforco */ }
   };
   if (falhou) {
+    reverterEnvioBatch();
     gravarJob({ estado: 'falhou', erro: 'Falha no processamento em segundo plano.', concluido_em: _lemAgora_().carimbo });
     apagarRemoto();
     return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível concluir o rascunho em segundo plano. Tente de novo.' };
@@ -10094,12 +10515,28 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
   var dadosJson = null;
   try { dadosJson = JSON.parse(String((parte && parte.text) || '')); } catch (eJson) { dadosJson = null; }
   if (!dadosJson || typeof dadosJson !== 'object') {
+    reverterEnvioBatch();
     gravarJob({ estado: 'falhou', erro: 'Resposta inválida da IA.', concluido_em: _lemAgora_().carimbo });
     apagarRemoto();
     return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível interpretar a resposta da IA agora. Tente de novo.' };
   }
   var pacote;
-  if (alvo === 'evo') {
+  if (alvo === 'transcricao') {
+    var envAlvo = _envioDoPaciente_(controle, sig, jobRow.envio_id);
+    if (!envAlvo) {
+      gravarJob({ estado: 'falhou', erro: 'Áudio removido antes da conclusão.', concluido_em: _lemAgora_().carimbo });
+      apagarRemoto();
+      return { ok: false, codigo: 'falha_ia', erro: 'O áudio original não está mais disponível na sessão.' };
+    }
+    var pers = _iaPersistirTranscricaoDrive_(controle, profId, sig, envAlvo.linha, dadosJson);
+    if (!pers.ok) {
+      reverterEnvioBatch();
+      gravarJob({ estado: 'falhou', erro: pers.erro || 'Erro ao salvar transcrição.', concluido_em: _lemAgora_().carimbo });
+      apagarRemoto();
+      return pers;
+    }
+    pacote = { diarizacao: pers.diarizacao, texto: pers.texto };
+  } else if (alvo === 'evo') {
     var ses = _envioSessaoRealizada_(controle, sig, jobRow.sessao_id) || { data: '', hora_inicio: '', modalidade: 'presencial' };
     var dataBR = ses.data ? _ageDataBR_(ses.data) : '', hora = _lemHora_(ses.hora_inicio) || '', mod = ses.modalidade === 'online' ? 'on-line' : 'presencial';
     pacote = { campos: _iaEvoFormatar_(jobRow.tipo_sessao || 'Acompanhamento', dataBR, hora, mod, dadosJson) };
@@ -10116,11 +10553,18 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
       arqId = arq.getId();
     }
   } catch (eArq) { console.error('_iaConsultarUmBatch_: ' + _envioLogSeguro_(eArq)); }
-  if (!arqId) return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível guardar o rascunho processado agora.' };
+  if (!arqId) {
+    if (alvo === 'transcricao') reverterEnvioBatch();
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível guardar o rascunho processado agora.' };
+  }
   gravarJob({ estado: consumir ? 'entregue' : 'pronto', arquivo_id: arqId, erro: '', concluido_em: _lemAgora_().carimbo });
   _iaCacheGuardar_('ia:env:' + profId + ':' + alvo + ':' + String(jobRow.id).replace(/^ia-/, ''), pacote);
   if (jobRow.input_hash) _iaCacheGuardar_('ia:hash:' + profId + ':' + jobRow.input_hash, pacote);
   apagarRemoto();
+  if (alvo === 'transcricao') {
+    return { ok: true, estado: 'pronto', job_id: jobRow.id, envio_id: jobRow.envio_id || '', diarizacao: pacote.diarizacao, texto: pacote.texto,
+      envios: _enviosSessao_(controle, sig)[jobRow.sessao_id] || [] };
+  }
   return alvo === 'evo'
     ? { ok: true, estado: 'pronto', job_id: jobRow.id, campos: pacote.campos, requer_revisao: true }
     : { ok: true, estado: 'pronto', job_id: jobRow.id, modelo: pacote.modelo, detalhe: 'DETALHADO', blocos: pacote.blocos };
@@ -10134,12 +10578,180 @@ function profConsultarBatchIA(s, siglaPaciente, dados) {
   if (!_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
   var aba = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
   if (!aba) return { ok: false, codigo: 'nao_encontrado', erro: 'Nenhum rascunho em segundo plano para esta sessão.' };
-  var alvoTipo = d.alvo === 'evo' ? 'evo' : 'notas';
+  var alvoTipo = d.alvo === 'evo' ? 'evo' : (d.alvo === 'transcricao' ? 'transcricao' : 'notas');
   var linhas = _ageLer_(aba).filter(function (x) { return _siglaChave_(x.sigla) === sig && x.sessao_id === String(d.sessao_id).trim(); });
   var jobRow = d.job_id
     ? linhas.filter(function (x) { return x.id === String(d.job_id).trim(); })[0]
     : linhas.filter(function (x) { return x.alvo === alvoTipo && x.estado !== 'substituido'; }).slice(-1)[0];
   return _iaConsultarUmBatch_(alvo.controle, alvo.profissionalId, jobRow, d.consumir === true);
+}
+
+/** 21.4.7 (1C.3): transcreve audio em turnos diarizados via Files API 8 MiB + gemini-3.5-flash-lite (Agora ou Batch -50%). */
+function profTranscreverAudioIA(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_ageIdValido_(d.id_envio) || !_ageIdValido_(d.envio_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var e = _envioDoPaciente_(alvo.controle, sig, d.envio_id);
+  if (!e || e.linha.tipo !== 'audio') return { ok: false, erro: 'Áudio não encontrado.' };
+  if (e.linha.audio_expurgado_em) return { ok: false, erro: 'O áudio original já foi descartado após a confirmação da transcrição.' };
+  var cons = _consentimentoSim_(alvo.controle, sig);
+  if (!cons && !e.linha.consentimento_de) return { ok: false, codigo: 'sem_consentimento', erro: 'A transcrição de áudio exige o consentimento de gravação do paciente.' };
+
+  var sessaoId = e.linha.sessao_id;
+  if (e.linha.texto_id && d.forcar !== true) {
+    var lido = profLerEnvio(s, siglaPaciente, e.linha.id, 'texto');
+    if (lido && lido.ok) {
+      return { ok: true, reaproveitado: true, envio_id: e.linha.id, diarizacao: lido.diarizacao || null, texto: lido.texto,
+        envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
+    }
+  }
+  var lockKey = 'ia:aud:run:' + alvo.profissionalId + ':' + e.linha.id;
+  if (_cacheLer_(lockKey)) return { ok: false, codigo: 'em_andamento', erro: 'A transcrição deste áudio já está em andamento. Aguarde alguns instantes.' };
+
+  var origem = String(d.origem || '').trim();
+  var instrucao = _iaInstrucaoTranscricaoAudio_(origem);
+  var esquema = _iaSchemaTranscricaoAudio_();
+  var modo = d.modo === 'segundo_plano' ? 'segundo_plano' : 'agora';
+  var jobId = 'ia-' + String(d.id_envio).trim();
+
+  if (modo === 'segundo_plano') {
+    var abaFila = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+    if (abaFila) {
+      var filas = _ageLer_(abaFila);
+      var dup = filas.filter(function (x) { return x.id === jobId; })[0];
+      if (dup) {
+        return dup.estado === 'processando'
+          ? { ok: true, estado: 'processando', job_id: dup.id, envio_id: e.linha.id }
+          : _iaConsultarUmBatch_(alvo.controle, alvo.profissionalId, dup, false);
+      }
+      if (d.forcar !== true) {
+        var ativo = filas.filter(function (x) { return _siglaChave_(x.sigla) === sig && x.sessao_id === sessaoId && x.alvo === 'transcricao' && x.envio_id === e.linha.id && x.estado === 'processando'; })[0];
+        if (ativo) return { ok: true, estado: 'processando', job_id: ativo.id, envio_id: e.linha.id };
+      }
+    }
+  }
+
+  _cacheGuardar_(lockKey, '1', 300);
+  var fileUp = null;
+  try {
+    fileUp = _iaUploadDriveParaFilesApi_(e.linha.arquivo_id, e.linha.mime, e.linha.nome, e.linha.tamanho);
+    if (!fileUp.ok) return fileUp;
+
+    if (modo === 'segundo_plano') {
+      var sub = _iaEnviarBatchAudioGemini_(jobId, instrucao, fileUp.uri, fileUp.mimeType, esquema);
+      if (!sub.ok) {
+        _iaApagarFilesApi_(fileUp.name);
+        return sub;
+      }
+      try {
+        _iaRegistrarJobBatch_(alvo.controle, {
+          id: jobId, sigla: sig, sessao_id: sessaoId, alvo: 'transcricao', modelo: origem,
+          blocos_json: '', tipo_sessao: '', input_hash: _iaSha256_(e.linha.id + '|' + e.linha.arquivo_id),
+          batch_name: sub.batchName, estado: 'processando', arquivo_id: '', erro: '',
+          criado_em: _lemAgora_().carimbo, concluido_em: '', envio_id: e.linha.id, gemini_file_name: fileUp.name
+        }, true);
+        _comTrava_(function () {
+          var abaE = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, true);
+          _ageEsquecer_(abaE);
+          var rowE = _ageLer_(abaE).filter(function (y) { return y.id === e.linha.id && !y.removido_em; })[0];
+          if (rowE && !rowE.texto_id) _ageGravar_(abaE, COLUNAS_ENVIOS_SESSAO, rowE.__linha, { estado: 'transcrevendo_batch' });
+        });
+      } catch (erroTravaB) {
+        _iaApagarFilesApi_(fileUp.name);
+        if (!erroTravaB || erroTravaB.message !== ERRO_TRAVA) throw erroTravaB;
+        return { ok: false, erro: MSG_OCUPADO };
+      }
+      return { ok: true, modo: 'segundo_plano', estado: 'processando', job_id: jobId, envio_id: e.linha.id,
+        envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
+    }
+
+    var resp = _iaChamarGeminiAudio_(instrucao, fileUp.uri, fileUp.mimeType, esquema);
+    if (!resp.ok) return resp;
+    var pers = _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, e.linha, resp.dados);
+    if (!pers.ok) return pers;
+    try {
+      var abaF = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+      if (abaF) {
+        _comTravaSeDer_(function () {
+          _ageLer_(abaF).forEach(function (x) {
+            if (_siglaChave_(x.sigla) === sig && x.envio_id === e.linha.id && x.alvo === 'transcricao' && x.estado === 'processando') {
+              _ageGravar_(abaF, COLUNAS_FILA_IA, x.__linha, { estado: 'substituido' });
+            }
+          });
+        });
+      }
+    } catch (eSub) {}
+    return { ok: true, modo: 'agora', envio_id: e.linha.id, diarizacao: pers.diarizacao, texto: pers.texto,
+      envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
+  } finally {
+    if (modo === 'agora' && fileUp && fileUp.name) _iaApagarFilesApi_(fileUp.name);
+    try { CacheService.getScriptCache().remove(lockKey); } catch (eRm) {}
+  }
+}
+
+/** 21.4.7 (1C.3): salva edicao dos turnos / inverter falantes na transcricao diarizada (.txt e .json). */
+function profSalvarTranscricaoEnvio(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_ageIdValido_(d.envio_id) || !_ageIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
+  var e = _envioDoPaciente_(alvo.controle, sig, d.envio_id);
+  if (!e || !e.linha.texto_id) return { ok: false, erro: 'Transcrição não encontrada.' };
+  var pers = _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, e.linha, d.diarizacao || {});
+  if (!pers.ok) return pers;
+  return { ok: true, envio_id: e.linha.id, diarizacao: pers.diarizacao, texto: pers.texto,
+    envios: _enviosSessao_(alvo.controle, sig)[e.linha.sessao_id] || [] };
+}
+
+/** 21.4.7 (1C.3): apaga audio bruto no Drive 7+ dias apos transcricao confirmada apenas de colegas (NUNCA do dono). */
+function _envioLimparAudiosColegas_(quando) {
+  var agora = _lemAgora_(quando);
+  var diaHoje = _lemDia_(agora.data);
+  var r = { ok: true, data: agora.data, verificados: 0, apagados: 0, protegidos_dono: 0, sem_texto_valido: 0, falhas: 0 };
+  if (diaHoje === null) return r;
+  lerAbaComoObjetos(_abrirPlanilha_(SISTEMA_VMC_ID), ABA_PROFISSIONAIS).forEach(function (prof) {
+    try {
+      var pid = String(prof.profissional_id || '').trim(), sigProf = _siglaChave_(prof.sigla || '');
+      if (!pid || !_estaAtivo_(prof.ativo)) return;
+      if (_calDoDono_(pid) || sigProf === 'VMC' || pid === 'PROF_VMC') { r.protegidos_dono++; return; }
+      var controle = abrirControleDoProfissional(pid);
+      if (!controle || !controle.getSheetByName(ABA_ENVIOS_SESSAO)) return;
+      var aba = _ageAba_(controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false);
+      if (!aba) return;
+      _ageLer_(aba).forEach(function (x) {
+        if (x.tipo !== 'audio' || x.removido_em || x.audio_expurgado_em || !x.arquivo_id || !x.texto_id || !x.transcrito_em) return;
+        var diaTr = _lemDia_(String(x.transcrito_em).slice(0, 10));
+        if (diaTr === null || (diaHoje - diaTr) < ENVIO_EXPURGO_DIAS) return;
+        r.verificados++;
+        var txtOk = false;
+        try {
+          var conteudo = String(DriveApp.getFileById(x.texto_id).getBlob().getDataAsString('UTF-8') || '').trim();
+          txtOk = conteudo.length > 0;
+        } catch (eTxt) { txtOk = false; }
+        if (!txtOk) { r.sem_texto_valido++; return; }
+        var apagou = false;
+        try {
+          var codDel = _envioDriveApi_('delete', 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(x.arquivo_id) + '?supportsAllDrives=true').getResponseCode();
+          apagou = codDel === 200 || codDel === 204 || codDel === 404;
+        } catch (eDel) { apagou = false; }
+        if (!apagou) {
+          try { DriveApp.getFileById(x.arquivo_id).setTrashed(true); apagou = true; } catch (eTr) { apagou = false; }
+        }
+        if (!apagou) { r.falhas++; return; }
+        _comTravaSeDer_(function () {
+          _ageGravar_(aba, COLUNAS_ENVIOS_SESSAO, x.__linha, { audio_expurgado_em: agora.carimbo });
+        });
+        r.apagados++;
+      });
+    } catch (eProf) {
+      r.falhas++;
+      console.error('_envioLimparAudiosColegas_: ' + String(eProf && eProf.message || eProf).slice(0, 160));
+    }
+  });
+  return r;
 }
 
 function _iaRecolherBatches_(quando) {
@@ -11597,6 +12209,11 @@ function monitorarPing_() {
   }
 
   var decorrido = Math.round((new Date().getTime() - inicio.getTime()) / 1000);
+  try {
+    _envioLimparAudiosColegas_();
+  } catch (eExp) {
+    console.error('E3 monitor expurgo audio: ' + _envioLogSeguro_(eExp));
+  }
   if (!falha) {
     Logger.log('E3 monitor: ping OK em ' + decorrido + ' s.');
     return { ok: true, segundos: decorrido };

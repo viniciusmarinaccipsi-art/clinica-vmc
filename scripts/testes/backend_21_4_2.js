@@ -208,7 +208,7 @@ console.log('T. Estrutura e versão');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   ok('T1 VERSAO_PACOTE = 21.4.2 ou posterior', /^21\.(4\.([2-9])|([5-9]|\d{2}))/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 nenhuma ação nova e o lote nasce ligado', (src.match(/\n      case '/g) || []).length === 123 && /\nvar LOTE_LIGADO = true;/.test(src));
+  ok('T2 nenhuma ação nova e o lote nasce ligado', (src.match(/\n      case '/g) || []).length === 125 && /\nvar LOTE_LIGADO = true;/.test(src));
   ok('T3 a lista do Prontuário: as sete abas (com Fila_IA desde o 21.4.5), sem Pacientes e sem Excluidos', S('_loteProntuario_')().join() === 'Sessoes,Evolucoes,Notas_Sessao,Modelos_Notas,Consentimento_Gravacao,Envios_Sessao,Fila_IA');
   ok('T4 nenhum motor novo: profLerAgenda usa o _loteCom_ de sempre', /if \(siglaPaciente\) return _loteCom_\(alvo\.controle, _loteProntuario_\(\)/.test(src));
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));

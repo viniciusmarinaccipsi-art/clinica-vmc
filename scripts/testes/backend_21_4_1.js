@@ -159,7 +159,7 @@ tenta('G', () => {
   ok('G0 a aba existe com as 12 colunas do 21.4', cabecalho('Envios_Sessao').length === 12, cabecalho('Envios_Sessao'));
   const e = enviar(P1, sR, 'Sessao 18-11.docx', Buffer.from(TEXTO_WORD, 'utf8'));
   W = e.linha;
-  ok('G1 Word enviado: entra como anexo, sem texto ainda; as duas colunas novas nasceram no fim', W && W.estado === 'anexo' && W.com_texto === false && cabecalho('Envios_Sessao').slice(-2).join() === 'texto_id,texto_paginas' && cabecalho('Envios_Sessao').slice(0, 12).join() === S('COLUNAS_ENVIOS_SESSAO').slice(0, 12).join(), [W, cabecalho('Envios_Sessao')]);
+  ok('G1 Word enviado: entra como anexo, sem texto ainda; as duas colunas de texto nasceram depois das 12 originais', W && W.estado === 'anexo' && W.com_texto === false && cabecalho('Envios_Sessao').slice(12, 14).join() === 'texto_id,texto_paginas' && cabecalho('Envios_Sessao').slice(0, 12).join() === S('COLUNAS_ENVIOS_SESSAO').slice(0, 12).join(), [W, cabecalho('Envios_Sessao')]);
   const sem = ler(P1, W.id, 'texto');
   ok('G2 ler o texto antes de tirar: codigo sem_texto, com a frase da tela', sem.ok === false && sem.codigo === 'sem_texto' && sem.erro === 'O texto deste arquivo ainda não está disponível.', sem);
   const arqAntes = Object.keys(D.arquivos).length, r = extrair(P1, W.id);
@@ -252,9 +252,9 @@ console.log('T. Estrutura e versão');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   ok('T1 VERSAO_PACOTE = 21.4.1 ou posterior', /^21\.(4\.([1-9])|([5-9]|\d{2}))/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 uma ação nova, com crachá; 118 no doPost', S('ACOES_PUBLICAS').indexOf('profExtrairEnvio') === -1 && src.indexOf("case 'profExtrairEnvio'") !== -1 && (src.match(/\n      case '/g) || []).length === 123);
+  ok('T2 uma ação nova, com crachá; 118 no doPost', S('ACOES_PUBLICAS').indexOf('profExtrairEnvio') === -1 && src.indexOf("case 'profExtrairEnvio'") !== -1 && (src.match(/\n      case '/g) || []).length === 125);
   ok('T3 fora da trava do doPost (a conversão demora); a ligação entra na trava por dentro', S('ACOES_COM_TRAVA').indexOf('profExtrairEnvio') === -1 && /function profExtrairEnvio[\s\S]*?_comTrava_\(/.test(src));
-  ok('T4 duas colunas novas no fim e o limite de 80 páginas', S('COLUNAS_ENVIOS_SESSAO').slice(-2).join() === 'texto_id,texto_paginas' && S('ENVIO_PDF_PAGINAS_TEXTO') === 80);
+  ok('T4 colunas de texto do 21.4.1 e o limite de 80 páginas', S('COLUNAS_ENVIOS_SESSAO').slice(12, 14).join() === 'texto_id,texto_paginas' && S('ENVIO_PDF_PAGINAS_TEXTO') === 80);
   ok('T5 contagem de páginas pura: 3, 0 e "Pages" não conta', av("_envioPdfPaginas_({ getDataAsString: function () { return '/Type /Pages /Type/Page /Type /Page\\n/Type  /Page>>'; } })") === 3 && av("_envioPdfPaginas_({ getDataAsString: function () { throw new Error('x'); } })") === 0);
   const inesperados = logServidor.filter(l => !/^_envioExtrairTexto_: (copia: 500|exportar: 500)$/.test(l) && !/^profExtrairEnvio: Drive indispon/.test(l) && !/^trava de gravacao: nao obtida/.test(l));
   ok('T6 o servidor não registrou nenhum erro além das falhas provocadas', inesperados.length === 0, inesperados.slice(0, 5));
