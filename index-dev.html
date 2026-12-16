@@ -1015,6 +1015,18 @@ html[data-prt-foco="1"] #topbar,html[data-prt-foco="1"] #sec-prof-prontuario .gr
 .prof-lem-btn:disabled{opacity:.5;cursor:not-allowed;}
 .prof-lem-btn:hover{background:var(--c-surface-sub);}
 .prof-lem-btn:focus-visible{outline:2px solid var(--c-action);outline-offset:2px;}
+.prt-rt-evo{gap:0;border:1.5px solid var(--c-line);border-radius:var(--r-field);background:var(--c-surface);}
+.prt-rt-evo:focus-within{outline:2px solid var(--c-action);outline-offset:1px;border-color:var(--c-action);}
+.prt-rt-evo .prt-nota-ferr{gap:2px;margin:0;padding:0 6px;background:var(--c-surface-sub);border-bottom:1px solid var(--c-line-inner);border-radius:calc(var(--r-field) - 1.5px) calc(var(--r-field) - 1.5px) 0 0;}
+.prt-rt-evo .prt-nota-bt{min-width:34px;width:34px;min-height:var(--hit-min);padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--c-ink-3);box-shadow:none;}
+.prt-rt-evo .prt-nota-bt .ico{width:15px;height:15px;}
+.prt-rt-evo .prt-nota-bt:hover{background:var(--c-surface);border-color:var(--c-line);color:var(--c-ink);}
+.prt-rt-evo .prt-nota-bt[aria-pressed="true"],.prt-rt-evo .prt-nota-bt[aria-expanded="true"]{background:var(--c-action-tint);border-color:var(--c-action-ring);color:var(--c-action-ink);}
+.prt-rt-evo .prt-nota-bt:focus-visible{outline:2px solid var(--c-action);outline-offset:-2px;}
+.prt-rt-evo .prt-rt-sep{height:14px;margin:0 3px;background:var(--c-line);}
+.prt-rt-evo .prt-rt-pop{margin:0;border:0;border-bottom:1px solid var(--c-line-inner);border-radius:0;}
+.prt-rt-evo .prt-evo-rico{border:0;border-radius:0 0 calc(var(--r-field) - 1.5px) calc(var(--r-field) - 1.5px);background:transparent;}
+.prt-rt-evo .prt-evo-rico:focus{outline:none;}
 .prof-lem-linha{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;padding:var(--s-2) var(--s-3);border:1px solid var(--c-line);border-radius:var(--r-field);background:var(--c-surface);}
 .prof-lem-linha .prof-ev{flex:1 1 0;min-width:0;border:0;padding:0;background:transparent;} /* 14.30.1: o cartão é a linha inteira (item + botões) */
 /* Pacote 19.4 — escolha do tema: três botões (Claro, Escuro, Automático) em "Meus dados" do profissional e no fim do Início do paciente */
@@ -29560,7 +29572,7 @@ function prtEvoEditorHtml_(s, ed) {
         '<input type="text" class="prt-evo-in" id="prtEvoCampo-' + k + '" data-campo="' + k + '" maxlength="120" oninput="prtEvoCampo_(this)">';
     }
     return '<label class="prt-evo-l" id="prtEvoRot-' + k + '" for="prtEvoCampo-' + k + '">' + rot + (opcional ? ' <small>(se houver)</small>' : '') + '</label>' +
-      '<div class="prt-rt-wrap">' + prtBarraRicaHtml_('prtEvoCampo-' + k, 'evo') +
+      '<div class="prt-rt-wrap prt-rt-evo">' + prtBarraRicaHtml_('prtEvoCampo-' + k, 'evo') +
       '<div class="prt-evo-in prt-evo-area prt-evo-rico" id="prtEvoCampo-' + k + '" data-campo="' + k + '" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="prtEvoRot-' + k + '" oninput="prtEvoCampo_(this)"></div></div>';
   };
   var desab = (PRT.salvando || PRT.gerandoIA) ? ' disabled' : '';
