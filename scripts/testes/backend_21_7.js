@@ -131,8 +131,8 @@ tenta('A', () => {
   const chavesCat = Object.keys(cat);
   const estruturados = chavesCat.filter(k => k !== 'quadro_livre');
 
-  ok('A1 VERSAO_PACOTE === 21.7, 143 ações no doPost, 12 abas em _loteProntuario_ e zero ação pública nova',
-    S('VERSAO_PACOTE') === '21.7' &&
+  ok('A1 VERSAO_PACOTE >= 21.7, 143 ações no doPost, 12 abas em _loteProntuario_ e zero ação pública nova',
+    /^21\.(7(\.\d+)?|[89]|\d{2})/.test(S('VERSAO_PACOTE')) &&
     (src.match(/\n      case '/g) || []).length === 143 &&
     S('_loteProntuario_()').length === 12 &&
     S('_loteProntuario_()').indexOf('Quadros_Clinicos') !== -1 &&
