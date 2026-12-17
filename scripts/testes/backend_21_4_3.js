@@ -270,7 +270,7 @@ console.log('T. Estrutura e versão');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   ok('T1 VERSAO_PACOTE >= 21.4.3', /^21\.(4\.[3-9]|[5-9]|\d{2})/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 120 ações no doPost; ambas fora da trava e das públicas, dentro de ACOES_SO_LEITURA', (src.match(/\n      case '/g) || []).length === 137 &&
+  ok('T2 120 ações no doPost; ambas fora da trava e das públicas, dentro de ACOES_SO_LEITURA', (src.match(/\n      case '/g) || []).length === 143 &&
     ['profGerarNotasIA', 'profGerarEvolucaoIA'].every(a => S('ACOES_COM_TRAVA').indexOf(a) === -1 && S('ACOES_PUBLICAS').indexOf(a) === -1 && S('ACOES_SO_LEITURA').indexOf(a) !== -1));
 });
 

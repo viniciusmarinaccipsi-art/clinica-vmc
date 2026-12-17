@@ -100,7 +100,7 @@ console.log('T. Estrutura e versão');
 tenta('T', () => {
   ok('T1 VERSAO_PACOTE = 21.4.4 ou posterior', /^21\.(4\.[4-9]|[5-9]|\d{2})/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
-  ok('T2 123 ações no doPost', (src.match(/\n      case '/g) || []).length === 137);
+  ok('T2 123 ações no doPost', (src.match(/\n      case '/g) || []).length === 143);
   ok('T3 zero erro inesperado no servidor', logServidor.length === 0, logServidor);
 });
 

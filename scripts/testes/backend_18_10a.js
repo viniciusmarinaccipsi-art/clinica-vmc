@@ -74,20 +74,32 @@ class Workbook {
   getSheetByName(n) { return this.abas.find(a => a.nome === n) || null; }
   insertSheet(n) { const s = new Sheet(n, [[]]); this.abas.push(s); return s; }
 }
-const WORKBOOKS = {}, FOLDERS = {}; let seq = 0; const novoId = p => p + '-' + (++seq);
+const WORKBOOKS = {}, FOLDERS = {}, FILES = {}; let seq = 0; const novoId = p => p + '-' + (++seq);
+global.MimeType = global.MimeType || { PLAIN_TEXT: 'text/plain' };
+const arqObj = id => ({
+  getId: () => id,
+  getName: () => (FILES[id] ? FILES[id].nome : (WORKBOOKS[id] || {}).nome),
+  getSize: () => (FILES[id] ? Buffer.byteLength(FILES[id].texto || '', 'utf8') : 0),
+  getBlob: () => ({
+    getDataAsString: () => (FILES[id] ? FILES[id].texto : ''),
+    getBytes: () => Array.from(Buffer.from((FILES[id] ? FILES[id].texto : ''), 'utf8'))
+  }),
+  setTrashed: v => { if (FILES[id] && v) FILES[id].naLixeira = true; },
+  moveTo: p => { if (p && p.getId && FOLDERS[p.getId()] && WORKBOOKS[id]) FOLDERS[p.getId()].files.push({ nome: WORKBOOKS[id].nome, getId: () => id }); },
+  getParents: () => { let d = false; const pai = (FILES[id] && FILES[id].pai) || RAIZ; return { hasNext: () => !d, next: () => { d = true; return pastaObj(pai); } }; }
+});
 const pastaObj = id => { const f = FOLDERS[id]; if (!f) throw new Error('pasta inexistente: ' + id); return {
   getId: () => id,
   getFilesByName: n => { const a = f.files.filter(x => x.nome === n); let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] }; },
   getFoldersByName: n => { const s = f.subfolders[n]; let d = false; return { hasNext: () => !!s && !d, next: () => { d = true; return pastaObj(s); } }; },
-  createFolder: n => { const nid = novoId('pasta'); FOLDERS[nid] = { files: [], subfolders: {} }; f.subfolders[n] = nid; return pastaObj(nid); }
+  createFolder: n => { const nid = novoId('pasta'); FOLDERS[nid] = { files: [], subfolders: {} }; f.subfolders[n] = nid; return pastaObj(nid); },
+  createFile: (nome, texto, tipo) => { const fid = novoId('arq'); FILES[fid] = { pai: id, nome: String(nome || ''), texto: String(texto || ''), tipo: tipo || 'text/plain', naLixeira: false }; const ref = Object.assign({ nome: String(nome || '') }, arqObj(fid)); f.files.push(ref); return ref; }
 }; };
 const RAIZ = 'pasta-raiz'; FOLDERS[RAIZ] = { files: [], subfolders: {} };
 global.SpreadsheetApp = { openById: id => { if (!WORKBOOKS[id]) throw new Error('planilha inexistente: ' + id); return WORKBOOKS[id]; }, create: n => { const w = new Workbook(novoId('wb'), n); WORKBOOKS[w.id] = w; return w; } };
 global.DriveApp = {
   getFolderById: pastaObj,
-  getFileById: id => ({ getId: () => id, getName: () => (WORKBOOKS[id] || {}).nome,
-    moveTo: p => { if (p && p.getId && FOLDERS[p.getId()]) FOLDERS[p.getId()].files.push({ nome: WORKBOOKS[id].nome, getId: () => id }); },
-    getParents: () => { let d = false; return { hasNext: () => !d, next: () => { d = true; return pastaObj(RAIZ); } }; } })
+  getFileById: arqObj
 };
 const CACHE = {}; global.CacheService = { getScriptCache: () => ({ get: k => (k in CACHE ? CACHE[k] : null), put: (k, v) => { CACHE[k] = String(v); }, remove: k => { delete CACHE[k]; } }) };
 const PROPS = { SEGREDO_SESSAO: 'segredo-de-teste-' + crypto.randomUUID() };
@@ -380,7 +392,7 @@ tenta('T', () => {
   ok('T6 com a trava ocupada toda ação de gravação recusa; a leitura (lista) segue respondendo', edit.ok === false && edit.codigo === 'ocupado' && lista.ok === true && lista.pacientes.length === 2);
   TRAVA.ocupada = false;
   const todas = FONTE.match(/case '([A-Za-z]+)':/g).map(c => c.slice(6, -2));
-  const leitura = ['ping', 'autenticar', 'pedirRedefinicao', 'profLerHistoricoSessao' /* 14.27: só lê */, 'profLerMensagens' /* 14.30: só lê */, 'concluirConexaoAgenda' /* 14.8.1: como o autenticar, pega a trava só no trecho que grava */, 'profEnviarEmailProprio' /* 14.36: idem — marca e fecha o envio dentro da trava, manda os e-mails fora dela */, 'lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerItensInstrumento', 'lerEditandoAuto', 'profListarPacientes', 'profLerDadosPaciente', 'profLerGrade', 'admListarProfissionais', 'profLerMeusDados', 'lerMeusLembretes', 'profLerAgenda', 'lerMinhasSessoes', 'lerHorariosLivres', 'profLerHorariosLivres', 'profLerFinanceiro', 'lerMeuFinanceiro', 'lerArquivoFinanceiro', 'profLerEnvio' /* 21.4: só lê */, 'profEnvioIniciar' /* 21.4: não grava planilha; abre o envio no Drive */, 'profEnvioParte' /* 21.4: pega a trava só para a linha final, por dentro */, 'profExtrairEnvio' /* 21.4.1: idem — converte fora e liga o texto na trava */, 'profGerarNotasIA' /* 21.4.3 (1C.1): só gera rascunho via Gemini fora da trava (Batch grava Fila_IA via _comTrava_) */, 'profGerarEvolucaoIA' /* 21.4.3 (1C.1): idem */, 'profSalvarConsentimento' /* 21.4.5: grava consentimento em _comTrava_ e sincroniza Meet fora dela */, 'profBuscarMeetSessao' /* 21.4.5: busca Meet/Drive fora e liga na trava */, 'profConsultarBatchIA' /* 21.4.5: consulta Gemini Batch fora e grava na trava */, 'profEnviarLinksNovos' /* 21.4.5: cria salas / envia e-mails fora e marca na trava */, 'profTranscreverAudioIA' /* 21.4.7 (1C.3): envia áudio para Gemini fora e grava na trava */, 'profSalvarTranscricaoEnvio' /* 21.4.7 (1C.3): atualiza Drive fora e grava na trava */, 'profArqCompIniciar' /* 21.5: abre upload retomável no Drive fora da trava */, 'profArqCompParte' /* 21.5: grava linha final em _comTrava_ */, 'profLerArqComp' /* 21.5: só lê */, 'lerMinhasMetas' /* 21.6: só lê */, 'profSugerirMetasGas' /* 21.6: só gera rascunho IA */, 'profAnalisarGasIa' /* 21.6: chama Gemini fora e grava na trava */];
+  const leitura = ['ping', 'autenticar', 'pedirRedefinicao', 'profLerHistoricoSessao' /* 14.27: só lê */, 'profLerMensagens' /* 14.30: só lê */, 'concluirConexaoAgenda' /* 14.8.1: como o autenticar, pega a trava só no trecho que grava */, 'profEnviarEmailProprio' /* 14.36: idem — marca e fecha o envio dentro da trava, manda os e-mails fora dela */, 'lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerItensInstrumento', 'lerEditandoAuto', 'profListarPacientes', 'profLerDadosPaciente', 'profLerGrade', 'admListarProfissionais', 'profLerMeusDados', 'lerMeusLembretes', 'profLerAgenda', 'lerMinhasSessoes', 'lerHorariosLivres', 'profLerHorariosLivres', 'profLerFinanceiro', 'lerMeuFinanceiro', 'lerArquivoFinanceiro', 'profLerEnvio' /* 21.4: só lê */, 'profEnvioIniciar' /* 21.4: não grava planilha; abre o envio no Drive */, 'profEnvioParte' /* 21.4: pega a trava só para a linha final, por dentro */, 'profExtrairEnvio' /* 21.4.1: idem — converte fora e liga o texto na trava */, 'profGerarNotasIA' /* 21.4.3 (1C.1): só gera rascunho via Gemini fora da trava (Batch grava Fila_IA via _comTrava_) */, 'profGerarEvolucaoIA' /* 21.4.3 (1C.1): idem */, 'profSalvarConsentimento' /* 21.4.5: grava consentimento em _comTrava_ e sincroniza Meet fora dela */, 'profBuscarMeetSessao' /* 21.4.5: busca Meet/Drive fora e liga na trava */, 'profConsultarBatchIA' /* 21.4.5: consulta Gemini Batch fora e grava na trava */, 'profEnviarLinksNovos' /* 21.4.5: cria salas / envia e-mails fora e marca na trava */, 'profTranscreverAudioIA' /* 21.4.7 (1C.3): envia áudio para Gemini fora e grava na trava */, 'profSalvarTranscricaoEnvio' /* 21.4.7 (1C.3): atualiza Drive fora e grava na trava */, 'profArqCompIniciar' /* 21.5: abre upload retomável no Drive fora da trava */, 'profArqCompParte' /* 21.5: grava linha final em _comTrava_ */, 'profLerArqComp' /* 21.5: só lê */, 'lerMinhasMetas' /* 21.6: só lê */, 'profSugerirMetasGas' /* 21.6: só gera rascunho IA */, 'profAnalisarGasIa' /* 21.6: chama Gemini fora e grava na trava */, 'profLerQuadro' /* 21.7: só lê Drive */, 'profSalvarQuadro' /* 21.7: grava JSON no Drive fora e confirma na trava */, 'profGerarQuadroIa' /* 21.7: chama Gemini/Drive fora e confirma na trava */, 'lerMeusQuadros' /* 21.7: só lê */, 'lerMeuQuadro' /* 21.7: só lê Drive */, 'salvarMeuQuadro' /* 21.7: grava JSON no Drive fora e confirma na trava */];
   const semTrava = todas.filter(a => ACOES_COM_TRAVA.indexOf(a) === -1 && leitura.indexOf(a) === -1);
   ok('T7 toda ação do doPost que grava está em ACOES_COM_TRAVA (as demais são as leituras conhecidas)', semTrava.length === 0 && ACOES_COM_TRAVA.every(a => todas.indexOf(a) !== -1), semTrava);
   TRAVA.pegas = TRAVA.soltas = 0; EMAILS.length = 0;

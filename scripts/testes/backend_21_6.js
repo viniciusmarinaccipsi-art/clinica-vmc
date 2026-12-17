@@ -511,10 +511,10 @@ tenta('T', () => {
 
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   const novas = ['profSalvarPlanoGas', 'profRegistrarRespostaGas', 'profSugerirMetasGas', 'profAnalisarGasIa', 'lerMinhasMetas', 'salvarRespostaGas'];
-  ok('T4 VERSAO_PACOTE === 21.6, 137 acoes no doPost, 11 abas em _loteProntuario_ e nenhuma acao GAS publica',
-    S('VERSAO_PACOTE') === '21.6' &&
-    (src.match(/\n      case '/g) || []).length === 137 &&
-    S('_loteProntuario_()').length === 11 &&
+  ok('T4 VERSAO_PACOTE >= 21.6, 143 acoes no doPost, 12 abas em _loteProntuario_ e nenhuma acao GAS publica',
+    /^21\.([6-9]|\d{2})/.test(S('VERSAO_PACOTE')) &&
+    (src.match(/\n      case '/g) || []).length === 143 &&
+    S('_loteProntuario_()').length === 12 &&
     novas.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1 && src.indexOf("case '" + a + "'") !== -1) &&
     ['profSalvarPlanoGas', 'profRegistrarRespostaGas', 'salvarRespostaGas'].every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1) &&
     ['profSugerirMetasGas', 'profAnalisarGasIa', 'lerMinhasMetas'].every(a => S('ACOES_COM_TRAVA').indexOf(a) === -1));

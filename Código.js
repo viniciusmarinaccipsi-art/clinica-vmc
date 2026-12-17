@@ -89,7 +89,10 @@
 // Pacote 21.6 (2A) — Metas Terapeuticas (GAS - Goal Attainment Scaling, Kiresuk & Sherman, 1968; Turner-Stokes, 2009):
 // abas Planos_GAS e Respostas_GAS na Controle, motor deterministico T-Score (T inicial, T atual, ΔT, carry-forward e n dinamico),
 // dupla via paciente/profissional, lembretes ?ir=metas e assistentes Gemini SMART/Longitudinal (17/12/2026)
-var VERSAO_PACOTE = '21.6';
+// Pacote 21.7 (2B) — Quadros e Materiais Terapeuticos Colaborativos: aba leve Quadros_Clinicos na Controle + JSON privado no Drive,
+// 20 modelos autorais com referencia primaria + quadro livre, modelos tabulares com reguas 0-10 e 0-100, blindagem de autoria e snapshot,
+// controle otimista revisao_base + id_envio, trava A revisar na IA, ponte aditiva Procedimentos CFP e lembretes ?ir=quadros (17/12/2026)
+var VERSAO_PACOTE = '21.7';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -612,6 +615,24 @@ function _despachar_(acao, payload, s) {
       case 'salvarRespostaGas': // 21.6 (2A): autoavaliacao do paciente (trava plano != ativo e cumpre lembrete metas)
         resposta = _exigir_(s, 'paciente') || salvarRespostaGas(s.sigla, payload.dados);
         break;
+      case 'profLerQuadro': // 21.7 (2B): leitura do JSON completo de um quadro clinico/terapeutico no Drive
+        resposta = profLerQuadro(s, payload.siglaPaciente, payload.id);
+        break;
+      case 'profSalvarQuadro': // 21.7 (2B): criar/salvar/revisar/acesso/duplicar/status/excluir quadro (Drive fora + trava atomica)
+        resposta = profSalvarQuadro(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profGerarQuadroIa': // 21.7 (2B): gera novo quadro com IA (Agora ou Batch -50%, nasce privado + A revisar)
+        resposta = profGerarQuadroIa(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'lerMeusQuadros': // 21.7 (2B): lista materiais terapeuticos liberados ao paciente (consultar/preencher e revisados)
+        resposta = _exigir_(s, 'paciente') || lerMeusQuadros(s.sigla);
+        break;
+      case 'lerMeuQuadro': // 21.7 (2B): abre documento de um quadro liberado ao paciente (sem snapshot interno)
+        resposta = _exigir_(s, 'paciente') || lerMeuQuadro(s.sigla, payload.id);
+        break;
+      case 'salvarMeuQuadro': // 21.7 (2B): preenchimento do paciente com blindagem de autoria, snapshot e cumprimento ?ir=quadros
+        resposta = _exigir_(s, 'paciente') || salvarMeuQuadro(s.sigla, payload.dados);
+        break;
 
       case 'profDecidirPedido':
         resposta = profDecidirPedido(s, payload.id, payload.aprovar, payload.periodo, payload.quando);
@@ -901,7 +922,8 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
   'profLerMensagens', // 14.30
   'profLerArqComp', // 21.5
   'profGerarNotasIA', 'profGerarEvolucaoIA', // 21.4.3 (1C.1)
-  'lerMinhasMetas', 'profSugerirMetasGas']; // 21.6 (2A)
+  'lerMinhasMetas', 'profSugerirMetasGas', // 21.6 (2A)
+  'profLerQuadro', 'lerMeusQuadros', 'lerMeuQuadro']; // 21.7 (2B)
 
 // 14.12: gravacoes da Agenda — nenhuma delas muda a aba Profissionais, entao o cadastro do profissional e lido uma vez por chamada
 var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio',
@@ -2849,7 +2871,7 @@ function listarPacientesDoProfissional(s, enxuta) {
     console.error('listarPacientes: lembretes nao foram junto: ' + String(erroLem && erroLem.message || erroLem).slice(0, 120));
   }
   // 14.3: pedidos pendentes de remarcacao e de reposicao vao junto (bloco do Inicio), como os lembretes
-  var pedidosPorSigla = {}, eventosPorSigla = {}, gasPorSigla = {};
+  var pedidosPorSigla = {}, eventosPorSigla = {}, gasPorSigla = {}, qdrPorSigla = {};
   try {
     var agendaDoInicio = enxuta ? { pedidos: {}, eventos: {} } : _ageInicio_(controle);
     pedidosPorSigla = agendaDoInicio.pedidos; eventosPorSigla = agendaDoInicio.eventos; // 14.4: os eventos da agenda tambem
@@ -2860,6 +2882,11 @@ function listarPacientesDoProfissional(s, enxuta) {
     if (!enxuta) gasPorSigla = _gasDoInicio_(controle, _lemAgora_().data);
   } catch (erroGas) {
     console.error('listarPacientes: metas GAS nao foram junto: ' + String(erroGas && erroGas.message || erroGas).slice(0, 120));
+  }
+  try {
+    if (!enxuta) qdrPorSigla = _qdrDoInicio_(controle);
+  } catch (erroQdr) {
+    console.error('listarPacientes: quadros nao foram junto: ' + String(erroQdr && erroQdr.message || erroQdr).slice(0, 120));
   }
   var idxEmailCad = col('email'), idxTelCad = col('telefone');
   var idxValorSessao = col('valor_sessao'); // 14.6
@@ -2914,6 +2941,7 @@ function listarPacientesDoProfissional(s, enxuta) {
     if (pedidosPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].pedidos_agenda = pedidosPorSigla[_siglaChave_(siglaPac)]; // 14.3
     if (eventosPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].eventos_agenda = eventosPorSigla[_siglaChave_(siglaPac)]; // 14.4
     if (gasPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].metas_gas = gasPorSigla[_siglaChave_(siglaPac)]; // 21.6 (2A)
+    if (qdrPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].quadros_clinicos = qdrPorSigla[_siglaChave_(siglaPac)]; // 21.7 (2B)
     var lemDoPac = lembretesPorSigla[_siglaChave_(siglaPac)];
     if (lemDoPac && lista[lista.length - 1].ativo === 'Sim') {
       lista[lista.length - 1].lembretes = lemDoPac;
@@ -3174,7 +3202,8 @@ function lerDadosPaciente(s, siglaPaciente) {
     cpf_cadastro: String(paciente.cpf === undefined || paciente.cpf === null ? '' : paciente.cpf).replace(/\D/g, ''), // 19.6: Dados Cadastrais nascem com o cadastro
     escalas_liberadas: _escalasLiberadasLista_(paciente.escalas_liberadas), // 17.1.2: BSS liberada por paciente
     lembretes: _lembretesDoPaciente_(abrirControleDoProfissional(profissionalId), siglaPaciente, _lemAgora_().data), // 19.2.1: plano de lembretes
-    planos_gas: _gasDoPaciente_(abrirControleDoProfissional(profissionalId), siglaPaciente, _lemAgora_().data) // 21.6 (2A): metas terapeuticas GAS
+    planos_gas: _gasDoPaciente_(abrirControleDoProfissional(profissionalId), siglaPaciente, _lemAgora_().data), // 21.6 (2A): metas terapeuticas GAS
+    quadros_clinicos: _qdrDoPaciente_(abrirControleDoProfissional(profissionalId), siglaPaciente) // 21.7 (2B): quadros e materiais terapeuticos
   };
 }
 
@@ -5323,8 +5352,9 @@ function _excluirPlano_(controle, paciente) {
       consentimento: ler(ABA_CONSENTIMENTO).length ? 1 : 0, // 21.4: o registro do consentimento de gravacao fica
       anotacoes_comp: _anotCompAtivas_(controle, sig).length, // 21.5: anotacoes complementares ativas ficam preservadas
       arquivos_comp: _arqCompLista_(controle, sig).length, // 21.5: arquivos complementares do paciente ficam no Drive
-      metas_gas: _gasContarRetencao_(controle, sig) } }; // 21.6 (2A): planos de metas GAS ficam preservados na Controle (CFP)
-  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos + p.ficam.evolucoes + p.ficam.notas + p.ficam.envios + p.ficam.consentimento + p.ficam.anotacoes_comp + p.ficam.arquivos_comp + p.ficam.metas_gas > 0; // com algo guardado, a sigla nao volta a ser usada (ninguem herda as evolucoes)
+      metas_gas: _gasContarRetencao_(controle, sig), // 21.6 (2A): planos de metas GAS ficam preservados na Controle (CFP)
+      quadros_clinicos: _qdrContarRetencao_(controle, sig) } }; // 21.7 (2B): quadros e materiais terapeuticos ficam preservados (CFP)
+  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos + p.ficam.evolucoes + p.ficam.notas + p.ficam.envios + p.ficam.consentimento + p.ficam.anotacoes_comp + p.ficam.arquivos_comp + p.ficam.metas_gas + p.ficam.quadros_clinicos > 0; // com algo guardado, a sigla nao volta a ser usada (ninguem herda as evolucoes)
   return { plano: p, guardar: guardar, semValor: sessoes.filter(function (x) { return guardar[x.id] && !_finCent_(x.valor); }) };
 }
 
@@ -6686,6 +6716,9 @@ var EMAIL_LEMBRETE = {
   metas: { assunto: 'Suas metas no COGNIATIVO', titulo: 'Atualizar suas metas', previa: 'Quando puder, registre como você está nas metas combinadas.',
     paragrafo: 'Este é o lembrete que combinamos para hoje. Quando puder, atualize como você está em relação às metas combinadas nas sessões.',
     botao: 'Atualizar metas' },
+  quadros: { assunto: 'Há uma atividade para você no COGNIATIVO', titulo: 'Atividade combinada', previa: 'Quando puder, preencha o quadro combinado nas sessões.',
+    paragrafo: 'Este é o lembrete que combinamos para hoje. Há um quadro terapêutico aberto para você em Materiais Terapêuticos; quando puder, preencha.',
+    botao: 'Abrir atividade' },
   outro: { assunto: 'Lembrete do COGNIATIVO', titulo: 'Lembrete de hoje', previa: 'Há um combinado para hoje.',
     paragrafo: 'Este é o lembrete que combinamos para hoje. O que foi combinado está no Início do COGNIATIVO.',
     botao: 'Abrir o COGNIATIVO' }
@@ -6847,7 +6880,7 @@ function _lembreteValidar_(dados, comPlano) {
   } else if (tipo === 'outro') {
     campos.texto = String(d.texto === undefined || d.texto === null ? '' : d.texto).replace(/\s+/g, ' ').trim().slice(0, LEMBRETE_TEXTO_MAX);
     if (!campos.texto) return { ok: false, erro: 'Escreva o que foi combinado.' };
-  } else if (tipo !== 'auto' && tipo !== 'metas') {
+  } else if (tipo !== 'auto' && tipo !== 'metas' && tipo !== 'quadros') {
     return { ok: false, erro: 'Escolha o que lembrar.' };
   }
   if (!comPlano) return { ok: true, id: id, campos: campos };
@@ -7120,11 +7153,13 @@ function lerMeusLembretes(sigla) {
     return x < y ? -1 : (x > y ? 1 : 0);
   });
   // 14.3: a proxima sessao agendada vai junto (faixa do Inicio do paciente, sem chamada nova)
-  var proxima = null, metasResumo = null;
+  var proxima = null, metasResumo = null, quadrosResumo = null;
   try { proxima = _ageProxima_(controle, sigla, _lemAgora_()); } catch (erroSes) { console.error('lerMeusLembretes: proxima sessao nao foi junto: ' + String(erroSes && erroSes.message || erroSes).slice(0, 120)); }
   try { metasResumo = _gasResumoInicioPaciente_(controle, sigla, hoje); } catch (erroGasP) { console.error('lerMeusLembretes: metas nao foram junto: ' + String(erroGasP && erroGasP.message || erroGasP).slice(0, 120)); }
+  try { quadrosResumo = _qdrResumoInicioPaciente_(controle, sigla, hoje); } catch (erroQdrP) { console.error('lerMeusLembretes: quadros nao foram junto: ' + String(erroQdrP && erroQdrP.message || erroQdrP).slice(0, 120)); }
   var saidaLem = { ok: true, hoje: hoje, lembretes: lista, proxima_sessao: proxima };
   if (metasResumo) saidaLem.metas_gas = metasResumo;
+  if (quadrosResumo) saidaLem.quadros_terapeuticos = quadrosResumo;
   return saidaLem;
 }
 
@@ -7191,13 +7226,14 @@ function _lembreteDestino_(item) {
   if (!item) return '';
   if (item.tipo === 'auto') return 'auto';
   if (item.tipo === 'metas') return 'metas';
+  if (item.tipo === 'quadros') return 'quadros';
   if (item.tipo === 'escala' && _idDaEscala_(item.instrumento)) return 'escala.' + encodeURIComponent(String(item.instrumento).trim());
   return '';
 }
 /** Link do site com o destino (so aceita o formato de _lembreteDestino_; qualquer outra coisa vira o link simples). */
 function _lembreteLink_(destino) {
   var d = String(destino === undefined || destino === null ? '' : destino);
-  return /^(auto|metas|escala\.[A-Za-z0-9%._~-]{1,60})$/.test(d) ? SITE_URL + '?ir=' + d : SITE_URL;
+  return /^(auto|metas|quadros|escala\.[A-Za-z0-9%._~-]{1,60})$/.test(d) ? SITE_URL + '?ir=' + d : SITE_URL;
 }
 
 /**
@@ -9111,7 +9147,7 @@ function profLerAgenda(s, de, ate, siglaPaciente) {
 /** 21.4.2 (debito 8.106): as abas que _ageHistorico_ le por _ageAba_ + _ageLer_ (o lote as entrega por _loteTomar_). Fora: `Pacientes`
  *  (lerAbaComoObjetos, valores com datas) e `Excluidos` (lida por getSheetByName, que o lote nao alcanca). Medido em 09/12/2026 na
  *  conta descartavel (2 x 30 amostras alternadas, respostas iguais): mediana de 2,17-2,52 s aba por aba para 0,72-0,81 s com o lote. */
-function _loteProntuario_() { return [ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_MODELOS_NOTAS, ABA_CONSENTIMENTO, ABA_ENVIOS_SESSAO, ABA_FILA_IA, ABA_ANOTACOES_COMP, ABA_ARQUIVOS_COMP, ABA_PLANOS_GAS, ABA_RESPOSTAS_GAS]; }
+function _loteProntuario_() { return [ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_MODELOS_NOTAS, ABA_CONSENTIMENTO, ABA_ENVIOS_SESSAO, ABA_FILA_IA, ABA_ANOTACOES_COMP, ABA_ARQUIVOS_COMP, ABA_PLANOS_GAS, ABA_RESPOSTAS_GAS, ABA_QUADROS_CLINICOS]; }
 
 /**
  * 19.8: todas as sessoes de UM paciente do profissional, da mais recente para a mais antiga — so a aba de sessoes e a de pacientes.
@@ -9138,7 +9174,7 @@ function _ageHistorico_(controle, siglaPaciente) {
     envios: _enviosSessao_(controle, sig), consentimento: _consentimento_(controle, sig),
     consentimento_salas_pendentes: pendNao, fila_ia: _iaFilaDoPaciente_(controle, sig),
     anotacoes_comp: _anotCompAtivas_(controle, sig), arquivos_comp: _arqCompLista_(controle, sig),
-    planos_gas: _gasDoPaciente_(controle, sig, agora.data) }; // 21.1..21.6
+    planos_gas: _gasDoPaciente_(controle, sig, agora.data), quadros_clinicos: _qdrDoPaciente_(controle, sig) }; // 21.1..21.7
 }
 
 /** 21.1: as evolucoes ativas de um paciente, por sessao: { id da sessao: {id, salvo_em, tipo, registro, ...} }. */
@@ -10691,7 +10727,7 @@ function _iaFilaDoPaciente_(controle, sig) {
   _ageLer_(aba).forEach(function (x) {
     if (_siglaChave_(x.sigla) !== sig || !x.sessao_id || (x.estado !== 'processando' && x.estado !== 'pronto')) return;
     if (!mapa[x.sessao_id]) mapa[x.sessao_id] = {};
-    var alvo = x.alvo === 'evo' ? 'evo' : (x.alvo === 'transcricao' ? 'transcricao' : (x.alvo === 'gas_analise' ? 'gas_analise' : 'notas'));
+    var alvo = x.alvo === 'evo' ? 'evo' : (x.alvo === 'transcricao' ? 'transcricao' : (x.alvo === 'gas_analise' ? 'gas_analise' : (x.alvo === 'quadro_ia' ? 'quadro_ia' : 'notas')));
     mapa[x.sessao_id][alvo] = { job_id: x.id, estado: x.estado, modelo: x.modelo || '', envio_id: x.envio_id || '', criado_em: x.criado_em || '' };
   });
   return mapa;
@@ -10726,7 +10762,7 @@ function _iaLerJsonBatch_(arquivoId) {
 
 function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
   if (!jobRow) return { ok: false, codigo: 'nao_encontrado', erro: 'Rascunho em segundo plano não encontrado.' };
-  var sig = _siglaChave_(jobRow.sigla), alvo = jobRow.alvo === 'evo' ? 'evo' : (jobRow.alvo === 'transcricao' ? 'transcricao' : (jobRow.alvo === 'gas_analise' ? 'gas_analise' : 'notas'));
+  var sig = _siglaChave_(jobRow.sigla), alvo = jobRow.alvo === 'evo' ? 'evo' : (jobRow.alvo === 'transcricao' ? 'transcricao' : (jobRow.alvo === 'gas_analise' ? 'gas_analise' : (jobRow.alvo === 'quadro_ia' ? 'quadro_ia' : 'notas')));
   var abaFila = _ageAba_(controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
   var colId = abaFila ? _garantirColunas_(abaFila, COLUNAS_FILA_IA).indexOf('id') + 1 : 0;
   var gravarJob = function (campos) {
@@ -10760,6 +10796,10 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
     if (alvo === 'gas_analise') {
       return { ok: true, estado: 'pronto', job_id: jobRow.id, plano_id: jobRow.sessao_id, analise: salvo.analise,
         planos_gas: _gasDoPaciente_(controle, sig, _lemAgora_().data) };
+    }
+    if (alvo === 'quadro_ia') {
+      return { ok: true, estado: 'pronto', job_id: jobRow.id, sessao_id: jobRow.sessao_id, quadro: salvo.quadro, doc: salvo.doc,
+        quadros_clinicos: _qdrDoPaciente_(controle, sig) };
     }
     return alvo === 'evo'
       ? { ok: true, estado: 'pronto', job_id: jobRow.id, campos: salvo.campos, requer_revisao: true }
@@ -10868,6 +10908,14 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
       return persGas;
     }
     pacote = { analise: persGas.analise };
+  } else if (alvo === 'quadro_ia') {
+    var persQdr = _qdrPersistirBatchIa_(controle, profId, sig, jobRow, dadosJson);
+    if (!persQdr.ok) {
+      gravarJob({ estado: 'falhou', erro: persQdr.erro || 'Erro ao salvar quadro gerado em segundo plano.', concluido_em: _lemAgora_().carimbo });
+      apagarRemoto();
+      return persQdr;
+    }
+    pacote = { quadro: persQdr.quadro, doc: persQdr.doc };
   } else {
     var blocosAlvo = [];
     try { blocosAlvo = JSON.parse(jobRow.blocos_json || '[]'); } catch (eBl) { blocosAlvo = []; }
@@ -10897,6 +10945,10 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
     return { ok: true, estado: 'pronto', job_id: jobRow.id, plano_id: jobRow.sessao_id, analise: pacote.analise,
       planos_gas: _gasDoPaciente_(controle, sig, _lemAgora_().data) };
   }
+  if (alvo === 'quadro_ia') {
+    return { ok: true, estado: 'pronto', job_id: jobRow.id, sessao_id: jobRow.sessao_id, quadro: pacote.quadro, doc: pacote.doc,
+      quadros_clinicos: _qdrDoPaciente_(controle, sig) };
+  }
   return alvo === 'evo'
     ? { ok: true, estado: 'pronto', job_id: jobRow.id, campos: pacote.campos, requer_revisao: true }
     : { ok: true, estado: 'pronto', job_id: jobRow.id, modelo: pacote.modelo, detalhe: 'DETALHADO', blocos: pacote.blocos };
@@ -10910,7 +10962,7 @@ function profConsultarBatchIA(s, siglaPaciente, dados) {
   if (!_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
   var aba = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
   if (!aba) return { ok: false, codigo: 'nao_encontrado', erro: 'Nenhum rascunho em segundo plano para esta sessão.' };
-  var alvoTipo = d.alvo === 'evo' ? 'evo' : (d.alvo === 'transcricao' ? 'transcricao' : (d.alvo === 'gas_analise' ? 'gas_analise' : 'notas'));
+  var alvoTipo = d.alvo === 'evo' ? 'evo' : (d.alvo === 'transcricao' ? 'transcricao' : (d.alvo === 'gas_analise' ? 'gas_analise' : (d.alvo === 'quadro_ia' ? 'quadro_ia' : 'notas')));
   var linhas = _ageLer_(aba).filter(function (x) { return _siglaChave_(x.sigla) === sig && x.sessao_id === String(d.sessao_id).trim(); });
   var jobRow = d.job_id
     ? linhas.filter(function (x) { return x.id === String(d.job_id).trim(); })[0]
@@ -12882,6 +12934,1297 @@ function profAnalisarGasIa(s, siglaPaciente, dados) {
   var pers = _gasPersistirAnaliseBatch_(alvo.controle, sig, planoId, serie.ultimo_envio_id, resp.dados);
   if (!pers.ok) return pers;
   return _gasFecharRespostaProf_(alvo, _lemAgora_(), { plano_id: planoId, analise: pers.analise });
+}
+
+/* ============================================================
+   PACOTE 21.7 (ONDA 2B) — QUADROS E MATERIAIS TERAPÊUTICOS COLABORATIVOS
+   Procedimento interventivo e material terapêutico (CFP 001/2009):
+   - Aba leve Quadros_Clinicos na Controle (19 colunas, texto literal, em _loteProntuario_ [12 abas] e _excluirPlano_);
+   - Documento JSON completo + snapshot_antes_paciente guardados em Quadros_Clinicos/<sigla> no Drive;
+   - 20 modelos estruturados autorais com referência científica primária + quadro_livre;
+   - Blindagem de autoria no servidor (paciente nunca altera nem apaga estrutura/texto do profissional);
+   - Controle otimista revisao_base + id_envio (codigo: 'conflito' / duplicado: true);
+   - IA (⚡ Gerar agora / 🌙 Batch -50%) nascendo em 'privado' + 'pendente' ("A revisar"), sem ler blocos Privada.
+   ============================================================ */
+var ABA_QUADROS_CLINICOS = 'Quadros_Clinicos';
+var QDR_PASTA = 'Quadros_Clinicos';
+var COLUNAS_QUADROS_CLINICOS = [
+  'id', 'sigla', 'escopo', 'sessao_id', 'titulo', 'modelo', 'status',
+  'acesso_paciente', 'revisao_ia', 'revisao', 'ultimo_id_envio', 'arquivo_json_id',
+  'resumo_curto', 'total_blocos', 'ultima_autoria', 'paciente_preencheu_em',
+  'criado_em', 'atualizado_em', 'apagado_em'
+];
+
+var QDR_STATUS_VALIDOS = ['ativo', 'arquivado'];
+var QDR_ACESSOS_VALIDOS = ['privado', 'consultar', 'preencher'];
+var QDR_ESCOPOS_VALIDOS = ['sessao', 'paciente'];
+var QDR_CORES_VALIDAS = { indigo: 1, teal: 1, blue: 1, green: 1, amber: 1, rose: 1, slate: 1 };
+var QDR_FORMAS_VALIDAS = { card: 1, elipse: 1, pill: 1 };
+
+var QDR_CATALOGO_MODELOS = {
+  mapa_clinico: { nome: 'Mapa Clínico da Sessão', tipo: 'diagrama', ref: 'Kuyken, Padesky & Dudley (2009)' },
+  temas_sessao: { nome: 'Mapa de Temas da Sessão', tipo: 'diagrama', ref: 'Weed (1968); Kuyken, Padesky & Dudley (2009)' },
+  ciclo_manutencao: { nome: 'Ciclo de Manutenção', tipo: 'diagrama', ref: 'Clark (1986); Beck, J. S. (2021)' },
+  cinco_ps: { nome: 'Formulação dos 5 Ps', tipo: 'diagrama', ref: 'Weerasekera (1996); Macneil et al. (2012)' },
+  abc: { nome: 'Análise Funcional ABC', tipo: 'diagrama', ref: 'Skinner (1953); Hanley, Iwata & McCord (2003)' },
+  rpd: { nome: 'Registro de Pensamentos (RPD)', tipo: 'tabular', ref: 'Beck et al. (1979); Greenberger & Padesky (1995)' },
+  ativacao_comportamental: { nome: 'Ativação Comportamental', tipo: 'tabular', ref: 'Martell, Addis & Jacobson (2001); Lejuez et al. (2011)' },
+  balanca_decisao: { nome: 'Balança de Decisão', tipo: 'tabular', ref: 'Janis & Mann (1977); Miller & Rollnick (2013)' },
+  escada_exposicao: { nome: 'Escada de Exposição (SUDS)', tipo: 'tabular', ref: 'Wolpe (1969); Foa & Kozak (1986); Craske et al. (2014)' },
+  resolucao_problemas: { nome: 'Resolução Estruturada de Problemas', tipo: 'tabular', ref: "D'Zurilla & Nezu (2007)" },
+  analise_cadeia: { nome: 'Análise em Cadeia', tipo: 'diagrama', ref: 'Linehan (1993/2015); Rizvi & Ritschel (2014)' },
+  pensamento_emocao_corpo_acao: { nome: 'Pensamento, Emoção, Corpo e Ação', tipo: 'diagrama', ref: 'Padesky & Mooney (1990)' },
+  conceituacao_cognitiva: { nome: 'Conceituação Cognitiva', tipo: 'diagrama', ref: 'Beck, J. S. (1995/2021)' },
+  hexaflex: { nome: 'Hexaflex de Flexibilidade Psicológica (ACT)', tipo: 'diagrama', ref: 'Hayes, Strosahl & Wilson (1999/2012)' },
+  terapia_esquema: { nome: 'Conceituação em Terapia do Esquema', tipo: 'diagrama', ref: 'Young, Klosko & Weishaar (2003); Arntz & Jacob (2012)' },
+  linha_tempo: { nome: 'Linha do Tempo de Vida', tipo: 'diagrama', ref: 'Schauer, Neuner & Elbert (2011); Kuyken et al. (2009)' },
+  analise_funcional_multi: { nome: 'Análise Funcional Multi-Episódios', tipo: 'tabular', ref: 'Sturmey (1996); Hanley, Iwata & McCord (2003)' },
+  insonia_3p: { nome: 'Modelo 3P da Insônia (TCC-I)', tipo: 'hibrido', ref: 'Spielman, Caruso & Glovinsky (1987); Morin (1993)' },
+  como_ansiedade_funciona: { nome: 'Como a Ansiedade Funciona', tipo: 'hibrido', ref: 'Barlow (2002); Clark & Beck (2010)' },
+  rede_apoio: { nome: 'Mapa de Rede de Apoio', tipo: 'diagrama', ref: 'Sluzki (1997); Berkman & Glass (2000)' },
+  quadro_livre: { nome: 'Quadro Livre Colaborativo', tipo: 'diagrama', ref: 'Kuyken, Padesky & Dudley (2009)' }
+};
+
+function _qdrModeloInfo_(slug) {
+  var k = String(slug || '').trim();
+  return Object.prototype.hasOwnProperty.call(QDR_CATALOGO_MODELOS, k) ? QDR_CATALOGO_MODELOS[k] : null;
+}
+
+function _qdrIdItemValido_(id) {
+  return /^[A-Za-z0-9_-]{1,64}$/.test(String(id === undefined || id === null ? '' : id).trim());
+}
+
+function _qdrIntClamp_(v, min, max) {
+  if (v === null || v === undefined || v === '') return null;
+  var n = Number(v);
+  if (!isFinite(n)) return null;
+  var r = Math.round(n);
+  if (r < min) r = min;
+  if (r > max) r = max;
+  return r;
+}
+
+function _qdrPasta_(profId, sig) {
+  var prof = buscarProfissional(profId);
+  if (!prof || !prof.pasta_drive_id) return null;
+  var sub = function (pai, nome) { var it = pai.getFoldersByName(nome); return it.hasNext() ? it.next() : pai.createFolder(nome); };
+  return sub(sub(DriveApp.getFolderById(prof.pasta_drive_id), QDR_PASTA), _siglaChave_(sig));
+}
+
+function _qdrCacheChave_(arqId) {
+  return 'qdr:json:' + String(arqId || '').trim();
+}
+
+function _qdrLerDocDrive_(arqId) {
+  var id = String(arqId || '').trim();
+  if (!id) return null;
+  var chave = _qdrCacheChave_(id);
+  var emCache = _cacheLer_(chave);
+  if (emCache) {
+    try {
+      var objC = JSON.parse(emCache);
+      if (objC && typeof objC === 'object') return objC;
+    } catch (eC) {}
+  }
+  try {
+    var txt = DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8');
+    var obj = JSON.parse(String(txt || '{}'));
+    if (!obj || typeof obj !== 'object') return null;
+    if (txt && txt.length <= 90000) _cacheGuardar_(chave, txt, 1800);
+    return obj;
+  } catch (eD) {
+    console.error('_qdrLerDocDrive_: ' + _envioLogSeguro_(eD));
+    return null;
+  }
+}
+
+function _qdrGravarDocDrive_(profId, sig, quadroId, revisao, doc) {
+  var pasta = _qdrPasta_(profId, sig);
+  if (!pasta) return { ok: false, erro: 'Pasta do profissional não encontrada no Drive.' };
+  var nome = _siglaChave_(sig) + '_' + String(quadroId).replace(/[^A-Za-z0-9_-]/g, '_') + '_r' + String(revisao) + '.json';
+  var txt = JSON.stringify(doc);
+  try {
+    var arq = pasta.createFile(nome, txt, MimeType.PLAIN_TEXT);
+    var arqId = arq.getId();
+    if (txt.length <= 90000) _cacheGuardar_(_qdrCacheChave_(arqId), txt, 1800);
+    return { ok: true, arquivo_id: arqId, arq: arq };
+  } catch (eW) {
+    console.error('_qdrGravarDocDrive_: ' + _envioLogSeguro_(eW));
+    return { ok: false, erro: 'Não foi possível salvar o documento do quadro no Drive agora.' };
+  }
+}
+
+function _qdrMontarMeta_(row) {
+  var mod = QDR_CATALOGO_MODELOS[row.modelo] || QDR_CATALOGO_MODELOS.quadro_livre;
+  return {
+    id: row.id,
+    escopo: row.escopo === 'sessao' ? 'sessao' : 'paciente',
+    sessao_id: row.escopo === 'sessao' ? (row.sessao_id || '') : '',
+    titulo: row.titulo || mod.nome,
+    modelo: Object.prototype.hasOwnProperty.call(QDR_CATALOGO_MODELOS, row.modelo) ? row.modelo : 'quadro_livre',
+    modelo_nome: mod.nome,
+    referencia: mod.ref,
+    tipo_layout: mod.tipo,
+    status: row.status === 'arquivado' ? 'arquivado' : 'ativo',
+    acesso_paciente: QDR_ACESSOS_VALIDOS.indexOf(row.acesso_paciente) !== -1 ? row.acesso_paciente : 'privado',
+    revisao_ia: (row.revisao_ia === 'pendente' || row.revisao_ia === 'revisado') ? row.revisao_ia : 'manual',
+    revisao: Math.max(1, parseInt(row.revisao, 10) || 1),
+    resumo_curto: row.resumo_curto || '',
+    total_blocos: Math.max(0, parseInt(row.total_blocos, 10) || 0),
+    ultima_autoria: row.ultima_autoria || 'profissional',
+    paciente_preencheu_em: row.paciente_preencheu_em || '',
+    criado_em: row.criado_em || '',
+    atualizado_em: row.atualizado_em || ''
+  };
+}
+
+function _qdrMontarMetaPaciente_(row) {
+  var m = _qdrMontarMeta_(row);
+  return {
+    id: m.id,
+    titulo: m.titulo,
+    modelo: m.modelo,
+    modelo_nome: m.modelo_nome,
+    referencia: m.referencia,
+    tipo_layout: m.tipo_layout,
+    acesso_paciente: m.acesso_paciente,
+    revisao: m.revisao,
+    resumo_curto: m.resumo_curto,
+    total_blocos: m.total_blocos,
+    paciente_preencheu_em: m.paciente_preencheu_em,
+    atualizado_em: m.atualizado_em
+  };
+}
+
+function _qdrDocParaPaciente_(doc) {
+  var d = doc && typeof doc === 'object' ? doc : {};
+  return {
+    formato_versao: 1,
+    modelo: d.modelo || 'quadro_livre',
+    titulo: d.titulo || '',
+    foco_terapeutico: d.foco_terapeutico || '',
+    orientacao_paciente: d.orientacao_paciente || '',
+    blocos: Array.isArray(d.blocos) ? d.blocos : [],
+    arestas: Array.isArray(d.arestas) ? d.arestas : [],
+    colunas_tabela: Array.isArray(d.colunas_tabela) ? d.colunas_tabela : [],
+    linhas: Array.isArray(d.linhas) ? d.linhas : [],
+    reguas: Array.isArray(d.reguas) ? d.reguas : []
+  };
+}
+
+function _qdrDoPaciente_(controle, sigla) {
+  var sig = _siglaChave_(sigla);
+  var aba = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+  if (!aba) return [];
+  return _ageLer_(aba).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && !x.apagado_em;
+  }).map(_qdrMontarMeta_).sort(function (a, b) {
+    if (a.atualizado_em !== b.atualizado_em) return a.atualizado_em < b.atualizado_em ? 1 : -1;
+    return a.id < b.id ? 1 : (a.id > b.id ? -1 : 0);
+  });
+}
+
+function _qdrDoInicio_(controle) {
+  var aba = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+  if (!aba) return {};
+  var mapa = {};
+  _ageLer_(aba).forEach(function (x) {
+    if (x.apagado_em || x.status === 'arquivado') return;
+    var sig = _siglaChave_(x.sigla);
+    if (!sig) return;
+    if (!mapa[sig]) {
+      mapa[sig] = { total_ativos: 0, abertos_paciente: 0, preenchidos_paciente: 0, pendentes_revisao: 0, ultimo_titulo: '', ultimo_em: '' };
+    }
+    var m = mapa[sig];
+    m.total_ativos++;
+    if (x.acesso_paciente === 'preencher') m.abertos_paciente++;
+    if (x.paciente_preencheu_em) m.preenchidos_paciente++;
+    if (x.revisao_ia === 'pendente') m.pendentes_revisao++;
+    if (!m.ultimo_em || x.atualizado_em >= m.ultimo_em) {
+      m.ultimo_em = x.atualizado_em || '';
+      m.ultimo_titulo = x.titulo || '';
+    }
+  });
+  return mapa;
+}
+
+function _qdrResumoInicioPaciente_(controle, sigla, hojeIso) {
+  var sig = _siglaChave_(sigla);
+  var aba = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+  if (!aba) return null;
+  var liberados = _ageLer_(aba).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && !x.apagado_em && x.status !== 'arquivado' &&
+      x.revisao_ia !== 'pendente' && (x.acesso_paciente === 'consultar' || x.acesso_paciente === 'preencher');
+  });
+  if (!liberados.length) return null;
+  liberados.sort(function (a, b) { return (a.atualizado_em || '') < (b.atualizado_em || '') ? 1 : -1; });
+  var paraPreencher = liberados.filter(function (x) { return x.acesso_paciente === 'preencher'; });
+  var hoje = String(hojeIso || '').slice(0, 10);
+  var respondeuHoje = paraPreencher.some(function (x) { return String(x.paciente_preencheu_em || '').slice(0, 10) === hoje; });
+  var destaque = paraPreencher[0] || liberados[0];
+  return {
+    total_liberados: liberados.length,
+    para_preencher: paraPreencher.length,
+    preenchido_hoje: respondeuHoje,
+    titulo_principal: destaque ? (destaque.titulo || '') : ''
+  };
+}
+
+function _qdrContarRetencao_(controle, sig) {
+  var aba = controle ? controle.getSheetByName(ABA_QUADROS_CLINICOS) : null;
+  if (!aba) return 0;
+  var alvo = _siglaChave_(sig);
+  return _lembretesLer_(aba).filter(function (x) { return _siglaChave_(x.sigla) === alvo; }).length;
+}
+
+function _qdrEncerrarLembretesSeSemAberto_(controle, sig, agora) {
+  try {
+    var abaQ = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+    var abertos = abaQ ? _ageLer_(abaQ).filter(function (x) {
+      return _siglaChave_(x.sigla) === sig && !x.apagado_em && x.status !== 'arquivado' &&
+        x.revisao_ia !== 'pendente' && x.acesso_paciente === 'preencher';
+    }).length : 0;
+    if (abertos > 0) return;
+    var abaL = _lembretesAba_(controle, false);
+    if (!abaL) return;
+    _lembretesLer_(abaL).forEach(function (l) {
+      if (_siglaChave_(l.sigla) === sig && l.tipo === 'quadros' && _lemAtivo_(l)) {
+        _lembreteGravar_(abaL, l.__linha, { ativo: 'Nao', encerrado_em: agora.carimbo, atualizado_em: agora.carimbo });
+      }
+    });
+  } catch (eL) {
+    console.error('_qdrEncerrarLembretesSeSemAberto_: ' + String(eL && eL.message || eL).slice(0, 120));
+  }
+}
+
+function _qdrSessaoDoPaciente_(controle, sig, sessaoId) {
+  var id = String(sessaoId || '').trim();
+  if (!id) return null;
+  var abaS = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
+  if (!abaS) return null;
+  return _ageLer_(abaS).filter(function (x) {
+    return x.id === id && _siglaChave_(x.sigla) === sig && !_ageSemRegistro_(x);
+  })[0] || null;
+}
+
+function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
+  var lista = Array.isArray(blocos) ? blocos : [];
+  if (!lista.length) return;
+  if (modelo === 'mapa_clinico') {
+    var hubs = lista.filter(function (b) { return b.categoria === 'narrativa' || b.forma === 'elipse_hub'; });
+    var sats = lista.filter(function (b) { return hubs.indexOf(b) === -1; });
+    if (!hubs.length) hubs = [lista[0]];
+    var mapaFilhos = {};
+    (Array.isArray(arestas) ? arestas : []).forEach(function (a) {
+      if (!mapaFilhos[a.de]) mapaFilhos[a.de] = [];
+      mapaFilhos[a.de].push(a.para);
+    });
+    var posicionados = {};
+    hubs.forEach(function (h, idx) {
+      var colH = idx % 2, linH = Math.floor(idx / 2);
+      var cx = 290 + colH * 560, cy = 230 + linH * 440;
+      h.w = 240; h.h = 156;
+      h.x = Math.round(cx - h.w / 2);
+      h.y = Math.round(cy - h.h / 2);
+      posicionados[h.id] = true;
+      var filhosIds = mapaFilhos[h.id] || [];
+      var filhos = sats.filter(function (s) { return !posicionados[s.id] && filhosIds.indexOf(s.id) !== -1; });
+      filhos.forEach(function (f, fi) {
+        var ang = (-Math.PI / 2) + (2 * Math.PI * fi) / Math.max(1, filhos.length);
+        f.w = 216; f.h = 136;
+        f.x = Math.max(24, Math.round(cx + Math.cos(ang) * 235 - f.w / 2));
+        f.y = Math.max(24, Math.round(cy + Math.sin(ang) * 185 - f.h / 2));
+        posicionados[f.id] = true;
+      });
+    });
+    var sobras = lista.filter(function (b) { return !posicionados[b.id]; });
+    sobras.forEach(function (s, si) {
+      s.w = 220; s.h = 136;
+      s.x = 40 + (si % 3) * 280;
+      s.y = 40 + (Math.ceil(hubs.length / 2) * 440) + Math.floor(si / 3) * 175;
+    });
+    return;
+  }
+  if (modelo === 'ciclo_manutencao' && lista.length >= 4 && lista.length <= 6) {
+    var cxC = 470, cyC = 330, rxC = 330, ryC = 230;
+    lista.forEach(function (b, i) {
+      var angC = (-Math.PI / 2) + (2 * Math.PI * i) / lista.length;
+      b.w = 232; b.h = 142;
+      b.x = Math.max(24, Math.round(cxC + Math.cos(angC) * rxC - b.w / 2));
+      b.y = Math.max(24, Math.round(cyC + Math.sin(angC) * ryC - b.h / 2));
+    });
+    return;
+  }
+  var cols = modelo === 'temas_sessao' ? Math.min(3, Math.max(2, lista.length)) : (modelo === 'abc' ? 3 : 2);
+  if (modelo === 'cinco_ps' || modelo === 'hexaflex') cols = 3;
+  lista.forEach(function (b, i) {
+    var c = i % cols, r = Math.floor(i / cols);
+    b.w = cols === 3 ? 268 : 340;
+    b.h = 152;
+    b.x = 36 + c * (b.w + 36);
+    b.y = 36 + r * (b.h + 36);
+  });
+}
+
+function _qdrHigienizarDocProf_(docIn, modelo, titulo, docAnterior, padraoAutoria) {
+  var d = docIn && typeof docIn === 'object' ? docIn : {};
+  var ant = docAnterior && typeof docAnterior === 'object' ? docAnterior : null;
+  var autPadrao = padraoAutoria === 'ia' ? 'ia' : 'profissional';
+  var mapaBlocosAnt = {};
+  if (ant && Array.isArray(ant.blocos)) {
+    ant.blocos.forEach(function (b) { if (b && b.id) mapaBlocosAnt[b.id] = b; });
+  }
+  var idsUsados = {};
+  var blocosBrutos = Array.isArray(d.blocos) ? d.blocos.slice(0, 48) : [];
+  var coordenadasValidas = true;
+  var blocos = blocosBrutos.map(function (b, idx) {
+    var bi = b && typeof b === 'object' ? b : {};
+    var id = _qdrIdItemValido_(bi.id) ? String(bi.id).trim() : ('b' + (idx + 1));
+    while (idsUsados[id]) id = id + '_' + (idx + 1);
+    idsUsados[id] = true;
+    var prev = mapaBlocosAnt[id] || null;
+    var aut = (prev && prev.autoria === 'paciente' && bi.autoria === 'paciente') ? 'paciente' : (bi.autoria === 'ia' ? 'ia' : autPadrao);
+    var cor = QDR_CORES_VALIDAS[bi.cor] ? bi.cor : 'indigo';
+    var forma = QDR_FORMAS_VALIDAS[bi.forma] ? bi.forma : 'card';
+    var temRegua = bi.tem_regua === true;
+    var rMin = 0;
+    var rMax = Number(bi.regua_max) === 100 ? 100 : 10;
+    var x = Number(bi.x), y = Number(bi.y), w = Number(bi.w), h = Number(bi.h);
+    if (!isFinite(x) || !isFinite(y)) coordenadasValidas = false;
+    return {
+      id: id,
+      slot: _gasTxt_(bi.slot || '', 48, false),
+      categoria: _gasTxt_(bi.categoria || 'etapa', 40, false),
+      titulo: _gasTxt_(bi.titulo || ('Bloco ' + (idx + 1)), 140, false),
+      instrucao: _gasTxt_(bi.instrucao || '', 360, false),
+      texto_prof: _gasTxt_(bi.texto_prof !== undefined ? bi.texto_prof : (bi.texto || ''), 3000, true),
+      resposta_pac: _gasTxt_(bi.resposta_pac !== undefined ? bi.resposta_pac : (prev ? prev.resposta_pac : ''), 3000, true),
+      respondido_pac_em: String((bi.respondido_pac_em !== undefined ? bi.respondido_pac_em : (prev && prev.respondido_pac_em)) || '').slice(0, 20),
+      tem_regua: temRegua,
+      regua_rotulo: temRegua ? _gasTxt_(bi.regua_rotulo || 'Intensidade', 80, false) : '',
+      regua_min: rMin,
+      regua_max: rMax,
+      regua_prof: temRegua ? _qdrIntClamp_(bi.regua_prof, rMin, rMax) : null,
+      regua_pac: temRegua ? _qdrIntClamp_(bi.regua_pac !== undefined ? bi.regua_pac : (prev ? prev.regua_pac : null), rMin, rMax) : null,
+      cor: cor,
+      forma: forma,
+      x: isFinite(x) ? Math.max(0, Math.min(4000, Math.round(x))) : 0,
+      y: isFinite(y) ? Math.max(0, Math.min(4000, Math.round(y))) : 0,
+      w: isFinite(w) ? Math.max(160, Math.min(520, Math.round(w))) : 260,
+      h: isFinite(h) ? Math.max(100, Math.min(420, Math.round(h))) : 150,
+      autoria: aut
+    };
+  });
+
+  var arestas = (Array.isArray(d.arestas) ? d.arestas : []).slice(0, 80).map(function (a, idx) {
+    var ai = a && typeof a === 'object' ? a : {};
+    var de = String(ai.de || '').trim(), para = String(ai.para || '').trim();
+    if (!idsUsados[de] || !idsUsados[para] || de === para) return null;
+    return {
+      id: _qdrIdItemValido_(ai.id) ? String(ai.id).trim() : ('a' + (idx + 1)),
+      de: de,
+      para: para,
+      rotulo: _gasTxt_(ai.rotulo || '', 120, false)
+    };
+  }).filter(Boolean);
+
+  if (!coordenadasValidas || d.recalcular_layout === true) {
+    _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas);
+  }
+
+  var colsIds = {};
+  var colunasTabela = (Array.isArray(d.colunas_tabela) ? d.colunas_tabela : []).slice(0, 10).map(function (c, idx) {
+    var ci = c && typeof c === 'object' ? c : {};
+    var cid = _qdrIdItemValido_(ci.id) ? String(ci.id).trim() : ('c' + (idx + 1));
+    if (colsIds[cid]) return null;
+    colsIds[cid] = {
+      id: cid,
+      titulo: _gasTxt_(ci.titulo || ('Coluna ' + (idx + 1)), 90, false),
+      tipo: (ci.tipo === 'regua_10' || ci.tipo === 'regua_100') ? ci.tipo : 'texto',
+      quem: (ci.quem === 'profissional' || ci.quem === 'paciente') ? ci.quem : 'ambos'
+    };
+    return colsIds[cid];
+  }).filter(Boolean);
+
+  var mapaLinhasAnt = {};
+  if (ant && Array.isArray(ant.linhas)) {
+    ant.linhas.forEach(function (l) { if (l && l.id) mapaLinhasAnt[l.id] = l; });
+  }
+  var limparCelulas = function (obj) {
+    var src = obj && typeof obj === 'object' ? obj : {}, out = {};
+    colunasTabela.forEach(function (col) {
+      if (!(col.id in src)) return;
+      if (col.tipo === 'regua_10') out[col.id] = _qdrIntClamp_(src[col.id], 0, 10);
+      else if (col.tipo === 'regua_100') out[col.id] = _qdrIntClamp_(src[col.id], 0, 100);
+      else out[col.id] = _gasTxt_(src[col.id], 1200, true);
+    });
+    return out;
+  };
+  var linhas = (Array.isArray(d.linhas) ? d.linhas : []).slice(0, 40).map(function (l, idx) {
+    var li = l && typeof l === 'object' ? l : {};
+    var lid = _qdrIdItemValido_(li.id) ? String(li.id).trim() : ('l' + (idx + 1));
+    var prevL = mapaLinhasAnt[lid] || null;
+    var autL = (prevL && prevL.autoria === 'paciente' && li.autoria === 'paciente') ? 'paciente' : (li.autoria === 'ia' ? 'ia' : autPadrao);
+    return {
+      id: lid,
+      autoria: autL,
+      celulas_prof: limparCelulas(li.celulas_prof),
+      celulas_pac: li.celulas_pac !== undefined ? limparCelulas(li.celulas_pac) : (prevL ? limparCelulas(prevL.celulas_pac) : {}),
+      atualizado_em: String(li.atualizado_em || (prevL && prevL.atualizado_em) || '').slice(0, 20)
+    };
+  });
+
+  var mapaReguasAnt = {};
+  if (ant && Array.isArray(ant.reguas)) {
+    ant.reguas.forEach(function (r) { if (r && r.id) mapaReguasAnt[r.id] = r; });
+  }
+  var reguas = (Array.isArray(d.reguas) ? d.reguas : []).slice(0, 8).map(function (r, idx) {
+    var ri = r && typeof r === 'object' ? r : {};
+    var rid = _qdrIdItemValido_(ri.id) ? String(ri.id).trim() : ('rg' + (idx + 1));
+    var prevR = mapaReguasAnt[rid] || null;
+    var rMaxG = Number(ri.max) === 100 ? 100 : 10;
+    return {
+      id: rid,
+      rotulo: _gasTxt_(ri.rotulo || ('Escala ' + (idx + 1)), 100, false),
+      min: 0,
+      max: rMaxG,
+      valor_prof: _qdrIntClamp_(ri.valor_prof, 0, rMaxG),
+      valor_pac: ri.valor_pac !== undefined ? _qdrIntClamp_(ri.valor_pac, 0, rMaxG) : (prevR ? _qdrIntClamp_(prevR.valor_pac, 0, rMaxG) : null)
+    };
+  });
+
+  return {
+    formato_versao: 1,
+    modelo: modelo,
+    titulo: titulo,
+    foco_terapeutico: _gasTxt_(d.foco_terapeutico || '', 600, true),
+    orientacao_paciente: _gasTxt_(d.orientacao_paciente || '', 500, true),
+    blocos: blocos,
+    arestas: arestas,
+    colunas_tabela: colunasTabela,
+    linhas: linhas,
+    reguas: reguas,
+    snapshot_antes_paciente: ant && ant.snapshot_antes_paciente ? ant.snapshot_antes_paciente : null
+  };
+}
+
+/**
+ * Trava 1 — Blindagem absoluta de autoria no servidor para envio do paciente:
+ * - Salva `snapshot_antes_paciente` antes da 1ª gravação do paciente;
+ * - Mantém 100% intocados títulos, instruções, textos, posições, arestas, colunas e células de `autoria !== 'paciente'`;
+ * - Todo item/entrada gravado pelo paciente recebe `autoria: 'paciente'` carimbada pelo servidor.
+ */
+function _qdrMesclarEnvioPaciente_(docOrig, envioPac, revisaoAtual, agoraCarimbo, agoraIso) {
+  var orig = docOrig && typeof docOrig === 'object' ? docOrig : {};
+  var env = envioPac && typeof envioPac === 'object' ? envioPac : {};
+  var snapshot = orig.snapshot_antes_paciente || {
+    revisao_antes_paciente: Number(revisaoAtual) || 1,
+    capturado_em: agoraIso,
+    foco_terapeutico: orig.foco_terapeutico || '',
+    orientacao_paciente: orig.orientacao_paciente || '',
+    blocos: JSON.parse(JSON.stringify(orig.blocos || [])),
+    arestas: JSON.parse(JSON.stringify(orig.arestas || [])),
+    colunas_tabela: JSON.parse(JSON.stringify(orig.colunas_tabela || [])),
+    linhas: JSON.parse(JSON.stringify(orig.linhas || [])),
+    reguas: JSON.parse(JSON.stringify(orig.reguas || []))
+  };
+
+  var respostasPorBloco = {};
+  (Array.isArray(env.respostas_blocos) ? env.respostas_blocos : (Array.isArray(env.blocos) ? env.blocos : [])).forEach(function (rb) {
+    if (rb && typeof rb === 'object' && _qdrIdItemValido_(rb.id)) respostasPorBloco[String(rb.id).trim()] = rb;
+  });
+
+  var idsProf = {};
+  var blocosNovos = [];
+  (Array.isArray(orig.blocos) ? orig.blocos : []).forEach(function (b) {
+    if (!b || !b.id) return;
+    if (b.autoria !== 'paciente') {
+      idsProf[b.id] = true;
+      var clone = JSON.parse(JSON.stringify(b));
+      var ent = respostasPorBloco[b.id];
+      if (ent) {
+        if (ent.resposta_pac !== undefined) {
+          var txtNovo = _gasTxt_(ent.resposta_pac, 3000, true);
+          if (txtNovo !== (clone.resposta_pac || '')) clone.respondido_pac_em = agoraCarimbo;
+          clone.resposta_pac = txtNovo;
+        }
+        if (clone.tem_regua && ent.regua_pac !== undefined) {
+          var regNova = _qdrIntClamp_(ent.regua_pac, clone.regua_min || 0, clone.regua_max || 10);
+          if (regNova !== clone.regua_pac) clone.respondido_pac_em = agoraCarimbo;
+          clone.regua_pac = regNova;
+        }
+      }
+      blocosNovos.push(clone);
+    }
+  });
+
+  var blocosExtrasPac = Array.isArray(env.blocos_paciente) ? env.blocos_paciente :
+    (Array.isArray(env.blocos) ? env.blocos.filter(function (x) { return x && !idsProf[String(x.id || '').trim()]; }) : []);
+  var idsExtras = {};
+  blocosExtrasPac.slice(0, 20).forEach(function (bp, idx) {
+    if (!bp || typeof bp !== 'object') return;
+    var bid = _qdrIdItemValido_(bp.id) ? String(bp.id).trim() : ('bpac_' + (idx + 1));
+    if (idsProf[bid] || idsExtras[bid]) bid = 'bpac_' + (idx + 1) + '_' + String(agoraIso).slice(-2);
+    idsExtras[bid] = true;
+    var tituloP = _gasTxt_(bp.titulo || 'Nota do paciente', 120, false);
+    var respP = _gasTxt_(bp.resposta_pac !== undefined ? bp.resposta_pac : (bp.texto || ''), 3000, true);
+    if (!respP && !bp.manter_vazio) return;
+    blocosNovos.push({
+      id: bid,
+      slot: 'paciente_extra',
+      categoria: 'nota_paciente',
+      titulo: tituloP,
+      instrucao: '',
+      texto_prof: '',
+      resposta_pac: respP,
+      respondido_pac_em: agoraCarimbo,
+      tem_regua: false,
+      regua_rotulo: '',
+      regua_min: 0,
+      regua_max: 10,
+      regua_prof: null,
+      regua_pac: null,
+      cor: 'teal',
+      forma: 'card',
+      x: isFinite(Number(bp.x)) ? Math.max(0, Math.min(4000, Math.round(Number(bp.x)))) : (40 + (idx % 3) * 280),
+      y: isFinite(Number(bp.y)) ? Math.max(0, Math.min(4000, Math.round(Number(bp.y)))) : (520 + Math.floor(idx / 3) * 180),
+      w: 260,
+      h: 150,
+      autoria: 'paciente'
+    });
+  });
+
+  var colunasTabela = Array.isArray(orig.colunas_tabela) ? JSON.parse(JSON.stringify(orig.colunas_tabela)) : [];
+  var limparCelulasPac = function (obj) {
+    var src = obj && typeof obj === 'object' ? obj : {}, out = {};
+    colunasTabela.forEach(function (col) {
+      if (col.quem === 'profissional' || !(col.id in src)) return;
+      if (col.tipo === 'regua_10') out[col.id] = _qdrIntClamp_(src[col.id], 0, 10);
+      else if (col.tipo === 'regua_100') out[col.id] = _qdrIntClamp_(src[col.id], 0, 100);
+      else out[col.id] = _gasTxt_(src[col.id], 1200, true);
+    });
+    return out;
+  };
+
+  var linhasEnvMapa = {};
+  (Array.isArray(env.linhas) ? env.linhas : []).forEach(function (le) {
+    if (le && typeof le === 'object' && _qdrIdItemValido_(le.id)) linhasEnvMapa[String(le.id).trim()] = le;
+  });
+
+  var idsLinhasProf = {};
+  var linhasNovas = [];
+  (Array.isArray(orig.linhas) ? orig.linhas : []).forEach(function (l) {
+    if (!l || !l.id) return;
+    if (l.autoria !== 'paciente') {
+      idsLinhasProf[l.id] = true;
+      var cloneL = JSON.parse(JSON.stringify(l));
+      var envL = linhasEnvMapa[l.id];
+      if (envL && envL.celulas_pac && typeof envL.celulas_pac === 'object') {
+        cloneL.celulas_pac = Object.assign({}, cloneL.celulas_pac || {}, limparCelulasPac(envL.celulas_pac));
+        cloneL.atualizado_em = agoraCarimbo;
+      }
+      linhasNovas.push(cloneL);
+    }
+  });
+
+  var linhasPacEnv = (Array.isArray(env.linhas) ? env.linhas : []).filter(function (le) {
+    return le && typeof le === 'object' && !idsLinhasProf[String(le.id || '').trim()];
+  });
+  var idsLinhasPac = {};
+  linhasPacEnv.slice(0, 30).forEach(function (lp, idx) {
+    var lid = _qdrIdItemValido_(lp.id) ? String(lp.id).trim() : ('lpac_' + (idx + 1));
+    if (idsLinhasProf[lid] || idsLinhasPac[lid]) lid = 'lpac_' + (idx + 1) + '_' + String(agoraIso).slice(-2);
+    idsLinhasPac[lid] = true;
+    var celP = limparCelulasPac(lp.celulas_pac || lp.celulas || {});
+    if (!Object.keys(celP).some(function (k) { return celP[k] !== null && celP[k] !== ''; })) return;
+    linhasNovas.push({
+      id: lid,
+      autoria: 'paciente',
+      celulas_prof: {},
+      celulas_pac: celP,
+      atualizado_em: agoraCarimbo
+    });
+  });
+
+  var reguasEnvMapa = {};
+  (Array.isArray(env.reguas) ? env.reguas : []).forEach(function (re) {
+    if (re && typeof re === 'object' && _qdrIdItemValido_(re.id)) reguasEnvMapa[String(re.id).trim()] = re;
+  });
+  var reguasNovas = (Array.isArray(orig.reguas) ? orig.reguas : []).map(function (rg) {
+    var cloneR = JSON.parse(JSON.stringify(rg));
+    var envR = reguasEnvMapa[rg.id];
+    if (envR && envR.valor_pac !== undefined) {
+      cloneR.valor_pac = _qdrIntClamp_(envR.valor_pac, cloneR.min || 0, cloneR.max || 10);
+    }
+    return cloneR;
+  });
+
+  return {
+    formato_versao: 1,
+    modelo: orig.modelo || 'quadro_livre',
+    titulo: orig.titulo || '',
+    foco_terapeutico: orig.foco_terapeutico || '',
+    orientacao_paciente: orig.orientacao_paciente || '',
+    blocos: blocosNovos,
+    arestas: JSON.parse(JSON.stringify(orig.arestas || [])),
+    colunas_tabela: colunasTabela,
+    linhas: linhasNovas,
+    reguas: reguasNovas,
+    snapshot_antes_paciente: snapshot
+  };
+}
+
+/** 21.7 (2B): leitura do documento JSON completo de um quadro pelo profissional dono. */
+function profLerQuadro(s, siglaPaciente, id) {
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  var qid = String(id || '').trim();
+  if (!_qdrIdItemValido_(qid)) return { ok: false, erro: 'Identificador do quadro inválido.' };
+  var aba = _ageAba_(alvo.controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+  var row = aba ? _ageLer_(aba).filter(function (x) { return x.id === qid && _siglaChave_(x.sigla) === sig && !x.apagado_em; })[0] : null;
+  if (!row) return { ok: false, codigo: 'nao_encontrado', erro: 'Quadro não encontrado.' };
+  var doc = _qdrLerDocDrive_(row.arquivo_json_id);
+  if (!doc) return { ok: false, erro: 'Não foi possível carregar o conteúdo deste quadro no Drive.' };
+  return { ok: true, quadro: _qdrMontarMeta_(row), doc: doc };
+}
+
+/**
+ * 21.7 (2B): criar, salvar, revisar, mudar acesso, duplicar, arquivar/reativar ou excluir logicamente um quadro.
+ * Faz escrita no Drive fora da trava e confirma atomicamente em _comTrava_ verificando `revisao_base` + `id_envio`.
+ */
+function profSalvarQuadro(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_gasIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
+  var envioId = String(d.id_envio).trim();
+  var op = String(d.operacao || (d.id ? 'salvar' : 'criar')).trim();
+  var agora = _lemAgora_();
+
+  var abaLeitura = _ageAba_(alvo.controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+  var todasPac = abaLeitura ? _ageLer_(abaLeitura).filter(function (x) { return _siglaChave_(x.sigla) === sig; }) : [];
+
+  if (op === 'criar' || op === 'duplicar') {
+    var novoId = (op === 'criar' && _gasIdValido_(d.id)) ? String(d.id).trim() : ('qd-' + envioId);
+    var jaCriado = todasPac.filter(function (x) { return (x.id === novoId || x.ultimo_id_envio === envioId) && !x.apagado_em; })[0];
+    if (jaCriado) {
+      return {
+        ok: true, duplicado: true, quadro: _qdrMontarMeta_(jaCriado),
+        doc: _qdrLerDocDrive_(jaCriado.arquivo_json_id),
+        quadros_clinicos: _qdrDoPaciente_(alvo.controle, sig)
+      };
+    }
+
+    var modeloNovo, tituloNovo, escopoNovo, sessaoIdNovo, docParaGravar;
+    if (op === 'duplicar') {
+      var origId = String(d.origem_id || d.id || '').trim();
+      var origRow = todasPac.filter(function (x) { return x.id === origId && !x.apagado_em; })[0];
+      if (!origRow) return { ok: false, erro: 'Quadro de origem não encontrado para duplicar.' };
+      var docOrig = _qdrLerDocDrive_(origRow.arquivo_json_id);
+      if (!docOrig) return { ok: false, erro: 'Não foi possível ler o quadro de origem no Drive.' };
+      modeloNovo = Object.prototype.hasOwnProperty.call(QDR_CATALOGO_MODELOS, origRow.modelo) ? origRow.modelo : 'quadro_livre';
+      tituloNovo = _gasTxt_(d.titulo || (origRow.titulo + ' (cópia)'), 160, false);
+      escopoNovo = d.escopo === 'paciente' ? 'paciente' : (d.escopo === 'sessao' ? 'sessao' : origRow.escopo);
+      sessaoIdNovo = escopoNovo === 'sessao' ? String(d.sessao_id !== undefined ? d.sessao_id : origRow.sessao_id).trim() : '';
+      if (escopoNovo === 'sessao' && !_qdrSessaoDoPaciente_(alvo.controle, sig, sessaoIdNovo)) {
+        return { ok: false, erro: 'Sessão inválida para vincular o quadro.' };
+      }
+      var copiaBruta = JSON.parse(JSON.stringify(docOrig));
+      copiaBruta.snapshot_antes_paciente = null;
+      if (d.manter_respostas_paciente !== true) {
+        copiaBruta.blocos = (copiaBruta.blocos || []).filter(function (b) { return b && b.autoria !== 'paciente'; }).map(function (b) {
+          b.resposta_pac = ''; b.respondido_pac_em = ''; b.regua_pac = null; b.autoria = 'profissional'; return b;
+        });
+        copiaBruta.linhas = (copiaBruta.linhas || []).filter(function (l) { return l && l.autoria !== 'paciente'; }).map(function (l) {
+          l.celulas_pac = {}; l.autoria = 'profissional'; return l;
+        });
+        copiaBruta.reguas = (copiaBruta.reguas || []).map(function (r) { r.valor_pac = null; return r; });
+      }
+      docParaGravar = _qdrHigienizarDocProf_(copiaBruta, modeloNovo, tituloNovo, null, 'profissional');
+    } else {
+      modeloNovo = String(d.modelo || 'mapa_clinico').trim();
+      if (!_qdrModeloInfo_(modeloNovo)) return { ok: false, erro: 'Escolha um modelo válido da biblioteca.' };
+      tituloNovo = _gasTxt_(d.titulo || QDR_CATALOGO_MODELOS[modeloNovo].nome, 160, false);
+      escopoNovo = d.escopo === 'sessao' ? 'sessao' : 'paciente';
+      sessaoIdNovo = escopoNovo === 'sessao' ? String(d.sessao_id || '').trim() : '';
+      if (escopoNovo === 'sessao' && !_qdrSessaoDoPaciente_(alvo.controle, sig, sessaoIdNovo)) {
+        return { ok: false, erro: 'Sessão inválida para vincular o quadro.' };
+      }
+      docParaGravar = _qdrHigienizarDocProf_(d.doc || {}, modeloNovo, tituloNovo, null, 'profissional');
+    }
+
+    var acessoInicial = (op === 'criar' && QDR_ACESSOS_VALIDOS.indexOf(d.acesso_paciente) !== -1) ? d.acesso_paciente : 'privado';
+    var gravDrv = _qdrGravarDocDrive_(alvo.profissionalId, sig, novoId, 1, docParaGravar);
+    if (!gravDrv.ok) return gravDrv;
+
+    var resumoNovo = _gasTxt_(docParaGravar.foco_terapeutico || d.resumo_curto || '', 280, false);
+    var totalItensNovo = docParaGravar.blocos.length + docParaGravar.linhas.length;
+    var linhaCriada = null, duplicouNaTrava = null;
+    try {
+      _comTrava_(function () {
+        var abaW = _ageAba_(alvo.controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, true);
+        _ageEsquecer_(abaW);
+        var dup = _ageLer_(abaW).filter(function (x) { return _siglaChave_(x.sigla) === sig && (x.id === novoId || x.ultimo_id_envio === envioId) && !x.apagado_em; })[0];
+        if (dup) { duplicouNaTrava = dup; return; }
+        linhaCriada = {
+          id: novoId, sigla: sig, escopo: escopoNovo, sessao_id: sessaoIdNovo,
+          titulo: tituloNovo, modelo: modeloNovo, status: 'ativo',
+          acesso_paciente: acessoInicial, revisao_ia: 'manual', revisao: '1',
+          ultimo_id_envio: envioId, arquivo_json_id: gravDrv.arquivo_id,
+          resumo_curto: resumoNovo, total_blocos: String(totalItensNovo),
+          ultima_autoria: 'profissional', paciente_preencheu_em: '',
+          criado_em: agora.carimbo, atualizado_em: agora.carimbo, apagado_em: ''
+        };
+        _ageGravar_(abaW, COLUNAS_QUADROS_CLINICOS, 0, linhaCriada);
+      });
+    } catch (erroTravaC) {
+      try { gravDrv.arq.setTrashed(true); } catch (eT1) {}
+      if (!erroTravaC || erroTravaC.message !== ERRO_TRAVA) throw erroTravaC;
+      return { ok: false, codigo: 'ocupado', erro: MSG_OCUPADO };
+    }
+    if (duplicouNaTrava) {
+      try { gravDrv.arq.setTrashed(true); } catch (eT2) {}
+      return {
+        ok: true, duplicado: true, quadro: _qdrMontarMeta_(duplicouNaTrava),
+        doc: _qdrLerDocDrive_(duplicouNaTrava.arquivo_json_id),
+        quadros_clinicos: _qdrDoPaciente_(alvo.controle, sig)
+      };
+    }
+    return {
+      ok: true, quadro: _qdrMontarMeta_(linhaCriada), doc: docParaGravar,
+      quadros_clinicos: _qdrDoPaciente_(alvo.controle, sig)
+    };
+  }
+
+  var qid = String(d.id || '').trim();
+  if (!_qdrIdItemValido_(qid)) return { ok: false, erro: 'Identificador do quadro inválido.' };
+  var existente = todasPac.filter(function (x) { return x.id === qid && !x.apagado_em; })[0];
+  if (!existente) return { ok: false, codigo: 'nao_encontrado', erro: 'Quadro não encontrado.' };
+
+  if (existente.ultimo_id_envio === envioId) {
+    return {
+      ok: true, duplicado: true, quadro: _qdrMontarMeta_(existente),
+      doc: _qdrLerDocDrive_(existente.arquivo_json_id),
+      quadros_clinicos: _qdrDoPaciente_(alvo.controle, sig)
+    };
+  }
+
+  if (op === 'excluir' || op === 'status' || op === 'revisar' || op === 'acesso') {
+    var camposMeta = { ultimo_id_envio: envioId, atualizado_em: agora.carimbo };
+    var fechouPreenchimento = false;
+    if (op === 'excluir') {
+      camposMeta.apagado_em = agora.carimbo;
+      fechouPreenchimento = true;
+    } else if (op === 'status') {
+      var stNovo = d.status === 'arquivado' ? 'arquivado' : 'ativo';
+      camposMeta.status = stNovo;
+      if (stNovo === 'arquivado') fechouPreenchimento = true;
+    } else if (op === 'revisar') {
+      camposMeta.revisao_ia = 'revisado';
+      if (d.acesso_paciente !== undefined && QDR_ACESSOS_VALIDOS.indexOf(d.acesso_paciente) !== -1) {
+        camposMeta.acesso_paciente = d.acesso_paciente;
+        if (d.acesso_paciente !== 'preencher') fechouPreenchimento = true;
+      }
+    } else if (op === 'acesso') {
+      var acNovo = String(d.acesso_paciente || '').trim();
+      if (QDR_ACESSOS_VALIDOS.indexOf(acNovo) === -1) return { ok: false, erro: 'Modo de compartilhamento inválido.' };
+      var revIaEfetiva = (existente.revisao_ia === 'pendente' && d.confirmar_revisao === true) ? 'revisado' : existente.revisao_ia;
+      if (revIaEfetiva === 'pendente' && acNovo !== 'privado') {
+        return { ok: false, codigo: 'revisao_pendente', erro: 'Confirme a revisão profissional deste quadro gerado com IA antes de disponibilizá-lo ao paciente.' };
+      }
+      if (d.confirmar_revisao === true && existente.revisao_ia === 'pendente') camposMeta.revisao_ia = 'revisado';
+      camposMeta.acesso_paciente = acNovo;
+      if (acNovo !== 'preencher') fechouPreenchimento = true;
+    }
+
+    var rowPosMeta = null, erroNaTravaMeta = null;
+    try {
+      _comTrava_(function () {
+        var abaM = _ageAba_(alvo.controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, true);
+        _ageEsquecer_(abaM);
+        var rM = _ageLer_(abaM).filter(function (x) { return x.id === qid && _siglaChave_(x.sigla) === sig && !x.apagado_em; })[0];
+        if (!rM) { erroNaTravaMeta = { ok: false, codigo: 'nao_encontrado', erro: 'Quadro não encontrado.' }; return; }
+        if (d.revisao_base !== undefined && String(d.revisao_base) !== String(rM.revisao)) {
+          erroNaTravaMeta = { ok: false, codigo: 'conflito', erro: 'Este quadro recebeu uma atualização recente. Recarregue antes de alterar.', quadro: _qdrMontarMeta_(rM) };
+          return;
+        }
+        _ageGravar_(abaM, COLUNAS_QUADROS_CLINICOS, rM.__linha, camposMeta);
+        rowPosMeta = Object.assign({}, rM, camposMeta);
+        if (fechouPreenchimento) _qdrEncerrarLembretesSeSemAberto_(alvo.controle, sig, agora);
+      });
+    } catch (eTM) {
+      if (!eTM || eTM.message !== ERRO_TRAVA) throw eTM;
+      return { ok: false, codigo: 'ocupado', erro: MSG_OCUPADO };
+    }
+    if (erroNaTravaMeta) return erroNaTravaMeta;
+    return {
+      ok: true,
+      quadro: op === 'excluir' ? null : _qdrMontarMeta_(rowPosMeta),
+      quadros_clinicos: _qdrDoPaciente_(alvo.controle, sig)
+    };
+  }
+
+  // operacao === 'salvar' (atualização completa do documento pelo profissional com revisao_base)
+  var revBase = String(d.revisao_base === undefined || d.revisao_base === null ? '' : d.revisao_base).trim();
+  if (!revBase) return { ok: false, erro: 'Informe a revisão base do quadro para salvar com segurança.' };
+  var docAnt = _qdrLerDocDrive_(existente.arquivo_json_id);
+  if (revBase !== String(existente.revisao)) {
+    return {
+      ok: false, codigo: 'conflito',
+      erro: 'Este quadro foi atualizado em outra tela ou pelo paciente (versão ' + existente.revisao + '). Atualize antes de salvar para não sobrescrever.',
+      quadro: _qdrMontarMeta_(existente), doc: docAnt
+    };
+  }
+
+  var revIaSalvar = (existente.revisao_ia === 'pendente' && d.confirmar_revisao === true) ? 'revisado' : (existente.revisao_ia || 'manual');
+  var acessoSalvar = d.acesso_paciente !== undefined
+    ? (QDR_ACESSOS_VALIDOS.indexOf(d.acesso_paciente) !== -1 ? d.acesso_paciente : existente.acesso_paciente)
+    : existente.acesso_paciente;
+  if (revIaSalvar === 'pendente' && acessoSalvar !== 'privado') {
+    return { ok: false, codigo: 'revisao_pendente', erro: 'Confirme a revisão profissional deste quadro gerado com IA antes de disponibilizá-lo ao paciente.' };
+  }
+
+  var modeloSalvar = existente.modelo;
+  if (d.modelo && _qdrModeloInfo_(d.modelo)) modeloSalvar = String(d.modelo).trim();
+  var tituloSalvar = _gasTxt_(d.titulo || existente.titulo || QDR_CATALOGO_MODELOS[modeloSalvar].nome, 160, false);
+  var docNovo = _qdrHigienizarDocProf_(d.doc || docAnt || {}, modeloSalvar, tituloSalvar, docAnt, 'profissional');
+  var proxRevisao = (parseInt(existente.revisao, 10) || 1) + 1;
+  var gravSalvar = _qdrGravarDocDrive_(alvo.profissionalId, sig, qid, proxRevisao, docNovo);
+  if (!gravSalvar.ok) return gravSalvar;
+
+  var resumoSalvar = _gasTxt_(docNovo.foco_terapeutico || d.resumo_curto || existente.resumo_curto || '', 280, false);
+  var totalSalvar = docNovo.blocos.length + docNovo.linhas.length;
+  var antArqId = existente.arquivo_json_id;
+  var conflitoTrava = null, dupTrava = null, rowSalva = null;
+  try {
+    _comTrava_(function () {
+      var abaS = _ageAba_(alvo.controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, true);
+      _ageEsquecer_(abaS);
+      var rS = _ageLer_(abaS).filter(function (x) { return x.id === qid && _siglaChave_(x.sigla) === sig && !x.apagado_em; })[0];
+      if (!rS) { conflitoTrava = { ok: false, codigo: 'nao_encontrado', erro: 'Este quadro foi removido antes de concluir o salvamento.' }; return; }
+      if (rS.ultimo_id_envio === envioId) { dupTrava = rS; return; }
+      if (String(rS.revisao) !== revBase) {
+        conflitoTrava = {
+          ok: false, codigo: 'conflito',
+          erro: 'Este quadro foi atualizado simultaneamente (versão ' + rS.revisao + '). Atualize antes de salvar para preservar todas as respostas.',
+          quadro: _qdrMontarMeta_(rS), doc: _qdrLerDocDrive_(rS.arquivo_json_id)
+        };
+        return;
+      }
+      var patchS = {
+        titulo: tituloSalvar, modelo: modeloSalvar, acesso_paciente: acessoSalvar,
+        revisao_ia: revIaSalvar, revisao: String(proxRevisao), ultimo_id_envio: envioId,
+        arquivo_json_id: gravSalvar.arquivo_id, resumo_curto: resumoSalvar,
+        total_blocos: String(totalSalvar), ultima_autoria: 'profissional',
+        atualizado_em: agora.carimbo
+      };
+      _ageGravar_(abaS, COLUNAS_QUADROS_CLINICOS, rS.__linha, patchS);
+      rowSalva = Object.assign({}, rS, patchS);
+      if (acessoSalvar !== 'preencher') _qdrEncerrarLembretesSeSemAberto_(alvo.controle, sig, agora);
+    });
+  } catch (eTS) {
+    try { gravSalvar.arq.setTrashed(true); } catch (eD1) {}
+    if (!eTS || eTS.message !== ERRO_TRAVA) throw eTS;
+    return { ok: false, codigo: 'ocupado', erro: MSG_OCUPADO };
+  }
+
+  if (dupTrava) {
+    try { gravSalvar.arq.setTrashed(true); } catch (eD2) {}
+    return {
+      ok: true, duplicado: true, quadro: _qdrMontarMeta_(dupTrava),
+      doc: _qdrLerDocDrive_(dupTrava.arquivo_json_id),
+      quadros_clinicos: _qdrDoPaciente_(alvo.controle, sig)
+    };
+  }
+  if (conflitoTrava) {
+    try { gravSalvar.arq.setTrashed(true); } catch (eD3) {}
+    return conflitoTrava;
+  }
+  if (antArqId && antArqId !== gravSalvar.arquivo_id) {
+    try { DriveApp.getFileById(antArqId).setTrashed(true); } catch (eTrashOld) {}
+    CacheService.getScriptCache().remove(_qdrCacheChave_(antArqId));
+  }
+  return {
+    ok: true, quadro: _qdrMontarMeta_(rowSalva), doc: docNovo,
+    quadros_clinicos: _qdrDoPaciente_(alvo.controle, sig)
+  };
+}
+
+function _qdrNormalizarSaidaIa_(dadosJson, modelo, sessaoDataBR) {
+  var d = dadosJson && typeof dadosJson === 'object' ? dadosJson : {};
+  var info = QDR_CATALOGO_MODELOS[modelo] || QDR_CATALOGO_MODELOS.mapa_clinico;
+  var titulo = _gasTxt_(_gasLimparVicioChatbot_(d.titulo || (info.nome + (sessaoDataBR ? ' — ' + sessaoDataBR : ''))), 160, false);
+  var foco = _gasTxt_(_gasLimparVicioChatbot_(d.foco_terapeutico || ''), 600, true);
+  var orient = _gasTxt_(_gasLimparVicioChatbot_(d.orientacao_paciente || ''), 500, true);
+  var blocosIa = (Array.isArray(d.blocos) ? d.blocos : []).slice(0, 18).map(function (b, i) {
+    var bi = b && typeof b === 'object' ? b : {};
+    var cat = _gasTxt_(bi.categoria || 'etapa', 40, false).toLowerCase();
+    var corMap = { narrativa: 'indigo', crenca: 'teal', estrategia: 'blue', necessidade: 'green', valor: 'amber', gatilho: 'amber', pensamento: 'indigo', emocao: 'rose', comportamento: 'blue', consequencia: 'teal', problema: 'rose', predisponente: 'slate', precipitante: 'amber', perpetuador: 'indigo', protetor: 'green', antecedente: 'amber' };
+    return {
+      id: _qdrIdItemValido_(bi.id) ? String(bi.id).trim() : ('b' + (i + 1)),
+      categoria: cat,
+      titulo: _gasTxt_(_gasLimparVicioChatbot_(bi.titulo || ('Elemento ' + (i + 1))), 140, false),
+      instrucao: _gasTxt_(_gasLimparVicioChatbot_(bi.instrucao || ''), 320, false),
+      texto_prof: _gasTxt_(_gasLimparVicioChatbot_(bi.conteudo || bi.texto_prof || ''), 2400, true),
+      cor: corMap[cat] || (QDR_CORES_VALIDAS[bi.cor] ? bi.cor : 'indigo'),
+      forma: (modelo === 'mapa_clinico' && cat === 'narrativa') ? 'elipse' : 'card',
+      autoria: 'ia'
+    };
+  }).filter(function (b) { return b.titulo || b.texto_prof; });
+  if (!blocosIa.length) return null;
+  var arestasIa = (Array.isArray(d.arestas) ? d.arestas : []).slice(0, 36).map(function (a, i) {
+    var ai = a && typeof a === 'object' ? a : {};
+    return {
+      id: 'a' + (i + 1),
+      de: String(ai.de || '').trim(),
+      para: String(ai.para || '').trim(),
+      rotulo: _gasTxt_(_gasLimparVicioChatbot_(ai.rotulo || ''), 120, false)
+    };
+  });
+  return _qdrHigienizarDocProf_({
+    foco_terapeutico: foco,
+    orientacao_paciente: orient,
+    blocos: blocosIa,
+    arestas: arestasIa,
+    recalcular_layout: true
+  }, modelo, titulo, null, 'ia');
+}
+
+function _qdrPersistirNovoQuadroIa_(controle, profId, sig, sessaoId, modelo, envioId, docNorm) {
+  var novoId = 'qd-ia-' + envioId;
+  var abaLeit = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+  var ja = abaLeit ? _ageLer_(abaLeit).filter(function (x) { return _siglaChave_(x.sigla) === sig && (x.id === novoId || x.ultimo_id_envio === envioId) && !x.apagado_em; })[0] : null;
+  if (ja) {
+    return { ok: true, duplicado: true, quadro: _qdrMontarMeta_(ja), doc: _qdrLerDocDrive_(ja.arquivo_json_id) || docNorm };
+  }
+  var grav = _qdrGravarDocDrive_(profId, sig, novoId, 1, docNorm);
+  if (!grav.ok) return grav;
+  var agora = _lemAgora_();
+  var linhaIa = {
+    id: novoId, sigla: sig, escopo: 'sessao', sessao_id: sessaoId,
+    titulo: docNorm.titulo, modelo: modelo, status: 'ativo',
+    acesso_paciente: 'privado', revisao_ia: 'pendente', revisao: '1',
+    ultimo_id_envio: envioId, arquivo_json_id: grav.arquivo_id,
+    resumo_curto: _gasTxt_(docNorm.foco_terapeutico || '', 280, false),
+    total_blocos: String(docNorm.blocos.length + docNorm.linhas.length),
+    ultima_autoria: 'ia', paciente_preencheu_em: '',
+    criado_em: agora.carimbo, atualizado_em: agora.carimbo, apagado_em: ''
+  };
+  var dupT = null;
+  try {
+    _comTrava_(function () {
+      var abaW = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, true);
+      _ageEsquecer_(abaW);
+      var ex = _ageLer_(abaW).filter(function (x) { return _siglaChave_(x.sigla) === sig && (x.id === novoId || x.ultimo_id_envio === envioId) && !x.apagado_em; })[0];
+      if (ex) { dupT = ex; return; }
+      _ageGravar_(abaW, COLUNAS_QUADROS_CLINICOS, 0, linhaIa);
+    });
+  } catch (eTIa) {
+    try { grav.arq.setTrashed(true); } catch (eTr) {}
+    if (!eTIa || eTIa.message !== ERRO_TRAVA) throw eTIa;
+    return { ok: false, codigo: 'ocupado', erro: MSG_OCUPADO };
+  }
+  if (dupT) {
+    try { grav.arq.setTrashed(true); } catch (eTr2) {}
+    return { ok: true, duplicado: true, quadro: _qdrMontarMeta_(dupT), doc: _qdrLerDocDrive_(dupT.arquivo_json_id) || docNorm };
+  }
+  return { ok: true, quadro: _qdrMontarMeta_(linhaIa), doc: docNorm };
+}
+
+function _qdrPersistirBatchIa_(controle, profId, sig, jobRow, dadosJson) {
+  var modelo = _qdrModeloInfo_(jobRow.modelo) ? jobRow.modelo : 'mapa_clinico';
+  var ses = _qdrSessaoDoPaciente_(controle, sig, jobRow.sessao_id);
+  var dataBR = (ses && ses.data) ? _ageDataBR_(ses.data) : '';
+  var docNorm = _qdrNormalizarSaidaIa_(dadosJson, modelo, dataBR);
+  if (!docNorm) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da IA veio sem blocos válidos para montar o quadro.' };
+  var envioRef = String(jobRow.id || '').replace(/^ia-/, '') || jobRow.id;
+  return _qdrPersistirNovoQuadroIa_(controle, profId, sig, jobRow.sessao_id, modelo, envioRef, docNorm);
+}
+
+/**
+ * 21.7 (2B): gera um NOVO quadro clínico/terapêutico a partir da transcrição e das notas não privadas da sessão.
+ * Nasce sempre em `acesso_paciente: 'privado'` + `revisao_ia: 'pendente'` ("A revisar") e nunca sobrescreve quadros existentes.
+ */
+function profGerarQuadroIa(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_gasIdValido_(d.id_envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var envioId = String(d.id_envio).trim();
+  var sessaoId = String(d.sessao_id).trim();
+  var sessao = _qdrSessaoDoPaciente_(alvo.controle, sig, sessaoId);
+  if (!sessao) return { ok: false, erro: 'Sessão não encontrada para gerar o quadro.' };
+
+  var modelo = String(d.modelo || 'mapa_clinico').trim();
+  if (!_qdrModeloInfo_(modelo)) return { ok: false, erro: 'Escolha um modelo válido para gerar o quadro.' };
+  var infoMod = QDR_CATALOGO_MODELOS[modelo];
+
+  // Trava 2: blocos marcados como Privada NUNCA entram no payload da IA
+  var notasSalvas = _notasAtivas_(alvo.controle, sig)[sessao.id];
+  var notasPublicas = [];
+  if (notasSalvas && Array.isArray(notasSalvas.blocos)) {
+    notasSalvas.blocos.forEach(function (b) {
+      if (!b || b.p === true) return;
+      var txtPlano = _iaHtmlParaTextoPlano_(b.h);
+      if (txtPlano) notasPublicas.push({ titulo: String(b.t || ''), texto: txtPlano });
+    });
+  }
+  var fonte = _iaLerTextoSessao_(alvo.controle, sig, sessao.id, d.envio_id);
+  if (!notasPublicas.length && !fonte.ok) {
+    return fonte.codigo === 'erro_leitura'
+      ? { ok: false, erro: fonte.erro }
+      : { ok: false, codigo: 'sem_fonte', erro: 'Envie ou importe a transcrição da sessão ou salve notas não privadas antes de gerar o quadro com IA.' };
+  }
+
+  var guiaTopologia = {
+    mapa_clinico: 'Estruture de 2 a 4 blocos centrais com categoria "narrativa" (temas centrais da sessão) conectados por arestas a blocos satélites nas categorias "crenca", "estrategia", "necessidade" ou "valor".',
+    temas_sessao: 'Estruture de 3 a 5 blocos (categoria "narrativa") representando os temas trabalhados na sessão, com síntese clara e encaminhamento terapêutico de cada tema.',
+    ciclo_manutencao: 'Estruture 5 blocos encadeados em ciclo circular fechado por arestas: "gatilho" -> "pensamento" -> "emocao" (incluindo sensações corporais) -> "comportamento" -> "consequencia" -> de volta a "gatilho".',
+    cinco_ps: 'Estruture 5 blocos da formulação de caso (Weerasekera, 1996; Macneil et al., 2012): "problema", "predisponente", "precipitante", "perpetuador" e "protetor", conectados por arestas explicativas.',
+    abc: 'Estruture os blocos da Análise Funcional ABC (Skinner, 1953; Hanley et al., 2003): "antecedente" -> "comportamento" -> "consequencia" (curto e longo prazo) e um bloco "estrategia" com função identificada e resposta alternativa.'
+  }[modelo] || ('Estruture de 4 a 7 blocos clínicos conectados coerentes com o procedimento "' + infoMod.nome + '" (' + infoMod.ref + ').');
+
+  var instrucao = [
+    'Você é um assistente de formulação clínica e produção de materiais terapêuticos colaborativos do sistema COGNIATIVO.',
+    'Construa um quadro estruturado em português do Brasil seguindo o modelo "' + infoMod.nome + '" (' + infoMod.ref + ').',
+    guiaTopologia,
+    'REGRAS ÉTICAS E CLÍNICAS OBRIGATÓRIAS (CFP / LGPD):',
+    '1. Escreva em linguagem terapêutica limpa, colaborativa, respeitosa e epistemicamente cautelosa — pronta para, após revisão do psicólogo, servir como procedimento interventivo e material terapêutico junto à pessoa atendida.',
+    '2. NÃO despeje transcrições brutas nem jargão patologizante; sintetize o conteúdo clínico com clareza.',
+    '3. PROIBIDO fechar diagnóstico nosológico CID-10, CID-11 ou DSM-5-TR.',
+    '4. PROIBIDO sugerir prescrição, introdução, ajuste ou suspensão de medicação psiquiátrica (atuação exclusiva médica; mantenha 100% dentro das intervenções psicológicas do CFP).',
+    '5. PROIBIDO inventar sexo, gênero, idade ou fatos ausentes dos insumos. PROIBIDO encerrar com frases de chatbot.'
+  ].join('\n');
+
+  var esquema = {
+    type: 'object',
+    required: ['titulo', 'foco_terapeutico', 'orientacao_paciente', 'blocos', 'arestas'],
+    properties: {
+      titulo: { type: 'string' },
+      foco_terapeutico: { type: 'string' },
+      orientacao_paciente: { type: 'string' },
+      blocos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['id', 'categoria', 'titulo', 'conteudo'],
+          properties: {
+            id: { type: 'string' },
+            categoria: { type: 'string' },
+            titulo: { type: 'string' },
+            instrucao: { type: 'string' },
+            conteudo: { type: 'string' }
+          }
+        }
+      },
+      arestas: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['de', 'para', 'rotulo'],
+          properties: {
+            de: { type: 'string' },
+            para: { type: 'string' },
+            rotulo: { type: 'string' }
+          }
+        }
+      }
+    }
+  };
+
+  var dataBR = sessao.data ? _ageDataBR_(sessao.data) : '';
+  var payloadIa = {
+    modelo_solicitado: modelo,
+    nome_modelo: infoMod.nome,
+    data_sessao: dataBR,
+    notas_nao_privadas: notasPublicas,
+    transcricao_sessao: fonte.ok ? String(fonte.texto || '').slice(0, 90000) : ''
+  };
+
+  var modo = d.modo === 'segundo_plano' ? 'segundo_plano' : 'agora';
+  var inputHash = _iaSha256_([IA_VERSAO_PROMPT, 'quadro_ia', sessao.id, modelo, JSON.stringify(notasPublicas), fonte.ok ? _iaSha256_(fonte.texto) : ''].join('|'));
+
+  if (modo === 'segundo_plano') {
+    var jobIdQ = 'ia-' + envioId;
+    var subQ = _iaEnviarBatchGemini_('quadro_ia', jobIdQ, instrucao, payloadIa, esquema);
+    if (!subQ.ok) return subQ;
+    try {
+      _iaRegistrarJobBatch_(alvo.controle, {
+        id: jobIdQ, sigla: sig, sessao_id: sessao.id, alvo: 'quadro_ia', modelo: modelo,
+        tipo_sessao: '', blocos_json: '', input_hash: inputHash,
+        batch_name: subQ.batchName, estado: 'processando', arquivo_id: '', erro: '',
+        criado_em: _lemAgora_().carimbo, concluido_em: '', envio_id: '', gemini_file_name: ''
+      }, false);
+    } catch (eTQ) {
+      if (!eTQ || eTQ.message !== ERRO_TRAVA) throw eTQ;
+      return { ok: false, codigo: 'ocupado', erro: MSG_OCUPADO };
+    }
+    return { ok: true, modo: 'segundo_plano', estado: 'processando', job_id: jobIdQ, sessao_id: sessao.id };
+  }
+
+  var resp = _iaChamarGemini_(instrucao, payloadIa, esquema);
+  if (!resp.ok) return resp;
+  var docNorm = _qdrNormalizarSaidaIa_(resp.dados, modelo, dataBR);
+  if (!docNorm) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da IA veio incompleta para montar o quadro.' };
+  var pers = _qdrPersistirNovoQuadroIa_(alvo.controle, alvo.profissionalId, sig, sessao.id, modelo, envioId, docNorm);
+  if (!pers.ok) return pers;
+  return {
+    ok: true, modo: 'agora', duplicado: !!pers.duplicado,
+    quadro: pers.quadro, doc: pers.doc,
+    quadros_clinicos: _qdrDoPaciente_(alvo.controle, sig)
+  };
+}
+
+/** 21.7 (2B): lista apenas os quadros ativos, revisados e explicitamente liberados (`consultar` | `preencher`) ao paciente autenticado. */
+function lerMeusQuadros(sigla) {
+  var pac = buscarPaciente(sigla);
+  if (!pac) return { ok: false, erro: 'Paciente não encontrado.' };
+  var controle = abrirControleDoProfissional(pac.__profissional_id);
+  if (!controle) return { ok: false, erro: 'Controle do profissional não encontrada.' };
+  var sig = _siglaChave_(sigla);
+  var aba = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+  var lista = aba ? _ageLer_(aba).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && !x.apagado_em && x.status !== 'arquivado' &&
+      x.revisao_ia !== 'pendente' && (x.acesso_paciente === 'consultar' || x.acesso_paciente === 'preencher');
+  }).map(_qdrMontarMetaPaciente_).sort(function (a, b) {
+    if (a.acesso_paciente !== b.acesso_paciente) return a.acesso_paciente === 'preencher' ? -1 : 1;
+    return (a.atualizado_em || '') < (b.atualizado_em || '') ? 1 : -1;
+  }) : [];
+  return { ok: true, hoje: _lemAgora_().data, quadros: lista };
+}
+
+/** 21.7 (2B): abre o conteúdo de um quadro liberado ao paciente autenticado (sem snapshot interno nem metadados privados). */
+function lerMeuQuadro(sigla, id) {
+  var pac = buscarPaciente(sigla);
+  if (!pac) return { ok: false, erro: 'Paciente não encontrado.' };
+  var controle = abrirControleDoProfissional(pac.__profissional_id);
+  if (!controle) return { ok: false, erro: 'Controle do profissional não encontrada.' };
+  var sig = _siglaChave_(sigla), qid = String(id || '').trim();
+  if (!_qdrIdItemValido_(qid)) return { ok: false, erro: 'Identificador inválido.' };
+  var aba = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+  var row = aba ? _ageLer_(aba).filter(function (x) {
+    return x.id === qid && _siglaChave_(x.sigla) === sig && !x.apagado_em &&
+      x.status !== 'arquivado' && x.revisao_ia !== 'pendente' &&
+      (x.acesso_paciente === 'consultar' || x.acesso_paciente === 'preencher');
+  })[0] : null;
+  if (!row) return { ok: false, codigo: 'quadro_fechado', erro: 'Este material não está disponível no momento.' };
+  var doc = _qdrLerDocDrive_(row.arquivo_json_id);
+  if (!doc) return { ok: false, erro: 'Não foi possível carregar este material agora.' };
+  return { ok: true, quadro: _qdrMontarMetaPaciente_(row), doc: _qdrDocParaPaciente_(doc) };
+}
+
+/**
+ * 21.7 (2B): preenchimento do paciente autenticado em quadro com `acesso_paciente === 'preencher'`.
+ * Garante blindagem estrita de autoria, snapshot prévio à 1ª resposta, controle otimista `revisao_base` + `id_envio`
+ * e cumprimento automático do lembrete `quadros`.
+ */
+function salvarMeuQuadro(sigla, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var pac = buscarPaciente(sigla);
+  if (!pac) return { ok: false, erro: 'Paciente não encontrado.' };
+  var profId = pac.__profissional_id;
+  var controle = abrirControleDoProfissional(profId);
+  if (!controle) return { ok: false, erro: 'Controle do profissional não encontrada.' };
+  var sig = _siglaChave_(sigla);
+  var qid = String(d.id || d.quadro_id || '').trim();
+  if (!_qdrIdItemValido_(qid) || !_gasIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
+  var envioId = String(d.id_envio).trim();
+  var revBase = String(d.revisao_base === undefined || d.revisao_base === null ? '' : d.revisao_base).trim();
+  if (!revBase) return { ok: false, erro: 'Versão do quadro não informada.' };
+
+  var aba = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
+  var row = aba ? _ageLer_(aba).filter(function (x) { return x.id === qid && _siglaChave_(x.sigla) === sig && !x.apagado_em; })[0] : null;
+  if (!row || row.status === 'arquivado' || row.acesso_paciente !== 'preencher' || row.revisao_ia === 'pendente') {
+    return { ok: false, codigo: 'quadro_fechado', erro: 'Esta atividade não está aberta para preenchimento no momento.' };
+  }
+  if (row.ultimo_id_envio === envioId) {
+    var docDup = _qdrLerDocDrive_(row.arquivo_json_id);
+    return {
+      ok: true, duplicado: true, quadro: _qdrMontarMetaPaciente_(row),
+      doc: _qdrDocParaPaciente_(docDup), quadros: lerMeusQuadros(sigla).quadros
+    };
+  }
+  var docOrig = _qdrLerDocDrive_(row.arquivo_json_id);
+  if (!docOrig) return { ok: false, erro: 'Não foi possível abrir o documento desta atividade.' };
+  if (String(row.revisao) !== revBase) {
+    return {
+      ok: false, codigo: 'conflito',
+      erro: 'Seu profissional atualizou este quadro recentemente. A tela foi atualizada com a versão mais nova para você revisar e enviar.',
+      quadro: _qdrMontarMetaPaciente_(row), doc: _qdrDocParaPaciente_(docOrig)
+    };
+  }
+
+  var agora = _lemAgora_();
+  var agoraIso = _gasAgoraIso_();
+  var docMesclado = _qdrMesclarEnvioPaciente_(docOrig, d.doc || d, row.revisao, agora.carimbo, agoraIso);
+  var proxRev = (parseInt(row.revisao, 10) || 1) + 1;
+  var gravPac = _qdrGravarDocDrive_(profId, sig, qid, proxRev, docMesclado);
+  if (!gravPac.ok) return gravPac;
+
+  var antIdPac = row.arquivo_json_id;
+  var erroTravaP = null, dupTravaP = null, rowPosPac = null;
+  try {
+    _comTrava_(function () {
+      var abaP = _ageAba_(controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, true);
+      _ageEsquecer_(abaP);
+      var rP = _ageLer_(abaP).filter(function (x) { return x.id === qid && _siglaChave_(x.sigla) === sig && !x.apagado_em; })[0];
+      if (!rP || rP.status === 'arquivado' || rP.acesso_paciente !== 'preencher' || rP.revisao_ia === 'pendente') {
+        erroTravaP = { ok: false, codigo: 'quadro_fechado', erro: 'Esta atividade foi encerrada para preenchimento.' };
+        return;
+      }
+      if (rP.ultimo_id_envio === envioId) { dupTravaP = rP; return; }
+      if (String(rP.revisao) !== revBase) {
+        erroTravaP = {
+          ok: false, codigo: 'conflito',
+          erro: 'Este quadro recebeu uma atualização simultânea. Confira a versão atualizada antes de reenviar.',
+          quadro: _qdrMontarMetaPaciente_(rP), doc: _qdrDocParaPaciente_(_qdrLerDocDrive_(rP.arquivo_json_id))
+        };
+        return;
+      }
+      var patchP = {
+        revisao: String(proxRev),
+        ultimo_id_envio: envioId,
+        arquivo_json_id: gravPac.arquivo_id,
+        total_blocos: String(docMesclado.blocos.length + docMesclado.linhas.length),
+        ultima_autoria: 'paciente',
+        paciente_preencheu_em: agora.carimbo,
+        atualizado_em: agora.carimbo
+      };
+      _ageGravar_(abaP, COLUNAS_QUADROS_CLINICOS, rP.__linha, patchP);
+      rowPosPac = Object.assign({}, rP, patchP);
+      _lembretesCumprir_(profId, sig, 'quadros', '');
+    });
+  } catch (eTP) {
+    try { gravPac.arq.setTrashed(true); } catch (eTP1) {}
+    if (!eTP || eTP.message !== ERRO_TRAVA) throw eTP;
+    return { ok: false, codigo: 'ocupado', erro: MSG_OCUPADO };
+  }
+
+  if (dupTravaP) {
+    try { gravPac.arq.setTrashed(true); } catch (eTP2) {}
+    return {
+      ok: true, duplicado: true, quadro: _qdrMontarMetaPaciente_(dupTravaP),
+      doc: _qdrDocParaPaciente_(_qdrLerDocDrive_(dupTravaP.arquivo_json_id)),
+      quadros: lerMeusQuadros(sigla).quadros
+    };
+  }
+  if (erroTravaP) {
+    try { gravPac.arq.setTrashed(true); } catch (eTP3) {}
+    return erroTravaP;
+  }
+  if (antIdPac && antIdPac !== gravPac.arquivo_id) {
+    try { DriveApp.getFileById(antIdPac).setTrashed(true); } catch (eTrashP) {}
+    CacheService.getScriptCache().remove(_qdrCacheChave_(antIdPac));
+  }
+  return {
+    ok: true,
+    quadro: _qdrMontarMetaPaciente_(rowPosPac),
+    doc: _qdrDocParaPaciente_(docMesclado),
+    quadros: lerMeusQuadros(sigla).quadros
+  };
 }
 
 /**
@@ -15833,6 +17176,10 @@ function _inicioPorPaciente_(c, agora) {
     var gasIni = _gasDoInicio_(c.controle, agora.data);
     Object.keys(gasIni).forEach(function (sig) { if (c.pacs[sig] && !c.pacs[sig].excluido) de(sig).metas_gas = gasIni[sig]; });
   } catch (erroGasIni) { console.error('inicio: metas GAS nao foram junto: ' + String(erroGasIni && erroGasIni.message || erroGasIni).slice(0, 120)); }
+  try {
+    var qdrIni = _qdrDoInicio_(c.controle);
+    Object.keys(qdrIni).forEach(function (sig) { if (c.pacs[sig] && !c.pacs[sig].excluido) de(sig).quadros_clinicos = qdrIni[sig]; });
+  } catch (erroQdrIni) { console.error('inicio: quadros nao foram junto: ' + String(erroQdrIni && erroQdrIni.message || erroQdrIni).slice(0, 120)); }
   return mapa;
 }
 
@@ -15848,7 +17195,7 @@ function profLerFinanceiro(s, p) {
   if (!alvo.ok) return alvo;
   p = p && typeof p === 'object' ? p : {};
   var extrasLote = [ABA_PEDIDOS_AGENDA, ABA_LEMBRETES_AGENDA, ABA_ENVIOS_EMAIL, ABA_MENSAGENS];
-  if (p.so === 'inicio' && p.por_paciente === true) extrasLote = extrasLote.concat([ABA_PLANOS_GAS, ABA_RESPOSTAS_GAS]);
+  if (p.so === 'inicio' && p.por_paciente === true) extrasLote = extrasLote.concat([ABA_PLANOS_GAS, ABA_RESPOSTAS_GAS, ABA_QUADROS_CLINICOS]);
   return _loteCom_(alvo.controle, _loteFin_().concat(extrasLote), function () { return _finLerDe_(alvo, p); }); // 14.45 + 21.6
 }
 function _finLerDe_(alvo, p) {
