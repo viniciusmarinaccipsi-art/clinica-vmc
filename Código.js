@@ -86,7 +86,7 @@
 // higiene automatica (7 dias) dos audios brutos de colegas (preservando os do dono) (16/12/2026)
 // Pacote 21.5 — Anotacoes Complementares (texto rico + flag Privada, versionada em Controle;
 // arquivos do paciente em Arquivos_Paciente/<sigla> ate 25 MB em 5 categorias) (16/12/2026)
-var VERSAO_PACOTE = '21.5.1';
+var VERSAO_PACOTE = '21.5.2';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -9567,7 +9567,18 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
       var respTxt = { ok: true, texto: textoLido };
       if (e.linha.diarizacao_id) {
         var diarObj = _iaLerJsonBatch_(e.linha.diarizacao_id);
-        if (diarObj) respTxt.diarizacao = _iaNormalizarDiarizacao_(diarObj);
+        if (diarObj) {
+          var diarNorm = _iaNormalizarDiarizacao_(diarObj);
+          respTxt.diarizacao = diarNorm;
+          if (diarNorm.origem === 'meet') respTxt.texto = _iaSerializarTranscricaoTxt_(diarNorm);
+          if (diarNorm.resumo_meet) respTxt.resumo_meet = diarNorm.resumo_meet;
+        }
+      }
+      if (!respTxt.resumo_meet && _meetEhImportacao_(e.linha) && e.linha.arquivo_id && e.linha.arquivo_id !== e.linha.texto_id) {
+        try {
+          var repArq = _meetParseMarkdown_(DriveApp.getFileById(e.linha.arquivo_id).getBlob().getDataAsString('UTF-8'), _profNomeCompleto_(alvo.profissionalId));
+          if (repArq && repArq.resumo_meet) respTxt.resumo_meet = repArq.resumo_meet;
+        } catch (eResArq) {}
       }
       return respTxt;
     }
@@ -9578,6 +9589,7 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
         var rep = _meetParseMarkdown_(brutoTxt, _profNomeCompleto_(alvo.profissionalId));
         var respRep = { ok: true, texto: rep.texto, reparo_meet: true };
         if (rep.diarizacao && rep.diarizacao.turnos && rep.diarizacao.turnos.length) respRep.diarizacao = rep.diarizacao;
+        if (rep.resumo_meet) respRep.resumo_meet = rep.resumo_meet;
         return respRep;
       }
       return { ok: true, texto: brutoTxt };
@@ -9742,6 +9754,85 @@ function _meetPadTs_(ts) {
   return m[3] ? ('0' + m[1]).slice(-2) + ':' + m[2] + ':' + m[3] : '00:' + ('0' + m[1]).slice(-2) + ':' + m[2];
 }
 
+function _meetDesescaparMd_(s) {
+  return String(s === undefined || s === null ? '' : s).replace(/\\([$.[\]()!+\-_*#])/g, '$1');
+}
+
+function _meetLimparInterjeicao_(s) {
+  var t = String(s === undefined || s === null ? '' : s).trim();
+  if (!t) return '';
+  if (/^\u0423\u0433\u0443[\u043cm]?\.?$/i.test(t)) return 'Uhum.';
+  if (/^[\u041c\u043c]\.?$|^M\.$/.test(t)) return 'Hm.';
+  if (/^\u0422\u0430\u043a\.?$/i.test(t)) return 'Tá.';
+  if (/^[\u0410\u0430]\.?$|^A\.$/.test(t)) return 'Ah.';
+  if (/^[\u0423\u0443]\.?$/.test(t)) return 'Hum.';
+  return t;
+}
+
+function _meetLimparLinhaNota_(raw) {
+  var l = String(raw || '')
+    .replace(/\{#[^}]+\}/g, '')
+    .replace(/\(\[([0-9:]+)\]\(#[^)]+\)\)/g, '($1)')
+    .replace(/\[([0-9:]+)\]\(#[^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\(#[^)]+\)/g, '$1');
+  return _meetDesescaparMd_(l).trim();
+}
+
+function _meetExtrairResumoNotas_(linhasPre) {
+  if (!Array.isArray(linhasPre) || !linhasPre.length) return null;
+  var rxRuido = /avalie a nova guia|^Dica:\s*voc[eê] pode acessar|Revise as anota[cç][oõ]es do Gemini|As anota[cç][oõ]es do Gemini podem|Como est[aá] a qualidade|google\.qualtrics\.com|support\.google\.com/i;
+  var rxQuerMais = /Quer ver mais\?|Ver as anota[cç][oõ]es completas/i;
+  var rxTitRap = /^#{1,6}\s*\**\s*(?:Notas\s+r[aá]pidas|[^\n]*?[-—–]\s*Notas\s+r[aá]pidas)\**\s*$/i;
+  var rxTitComp = /^#{1,6}\s*\**\s*(?:Notas\s+(?:completas|complementares)|[^\n]*?[-—–]\s*Notas\s+(?:completas|complementares))\**\s*$/i;
+  var rxTitObs = /^#{1,6}\s*\**\s*(?:Observa[cç][oõ]es|[^\n]*?[-—–]\s*Observa[cç][oõ]es)\**\s*$/i;
+  var rxAnexos = /^#{1,6}\s*\**\s*Anexos\**\s*$/i;
+  var rxResumo = /^#{1,6}\s*\**\s*Resumo\**\s*$/i;
+  var rxDataIsolada = /^\d{1,2}\s+de\s+[A-Za-zç]{3,10}\.?\s+de\s+\d{4}$/i;
+
+  var temMarca3Guias = linhasPre.some(function (raw) {
+    return /avalie a nova guia|Notas\s+r[aá]pidas|Notas\s+(?:completas|complementares)|Quer ver mais\?|Ver as anota[cç][oõ]es completas/i.test(String(raw || ''));
+  });
+  var viuTitObs = false, fase = 1, viuResumo1 = false, emAnexos = false;
+  var rapidas = [], completas = [];
+
+  for (var i = 0; i < linhasPre.length; i++) {
+    var bruto = String(linhasPre[i] || '').trim();
+    if (!bruto || /^(?:---+|\*\*\*+)$/.test(bruto)) continue;
+    if (rxQuerMais.test(bruto)) { fase = 2; emAnexos = false; continue; }
+    if (rxRuido.test(bruto)) continue;
+    var limpo = _meetLimparLinhaNota_(bruto);
+    if (!limpo || /^(?:---+|\*\*\*+)$/.test(limpo) || rxDataIsolada.test(limpo)) continue;
+    if (rxTitRap.test(limpo)) { fase = 1; emAnexos = false; continue; }
+    if (rxTitComp.test(limpo)) { fase = 2; emAnexos = false; continue; }
+    if (rxTitObs.test(limpo)) {
+      viuTitObs = true;
+      if (rapidas.length) fase = 2;
+      emAnexos = false;
+      continue;
+    }
+    if (rxAnexos.test(limpo)) { emAnexos = true; continue; }
+    if (emAnexos) {
+      if (/^#{1,6}\s/.test(limpo)) { emAnexos = false; fase = 2; }
+      else continue;
+    }
+    if (fase === 1 && rxResumo.test(limpo)) {
+      if (viuResumo1) fase = 2;
+      else viuResumo1 = true;
+    }
+    if (fase === 1) rapidas.push(limpo);
+    else completas.push(limpo);
+  }
+
+  var txtRap = rapidas.join('\n').trim();
+  var txtComp = completas.join('\n').trim();
+  if (!txtComp && txtRap && (viuTitObs || !temMarca3Guias)) {
+    txtComp = txtRap;
+    txtRap = '';
+  }
+  if (!txtRap && !txtComp) return null;
+  return { notas_rapidas: txtRap.slice(0, 30000), notas_completas: txtComp.slice(0, 60000) };
+}
+
 function _meetParseMarkdown_(md, nomeProfissional) {
   var bruto = String(md === undefined || md === null ? '' : md).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   var todas = bruto.split('\n');
@@ -9753,15 +9844,19 @@ function _meetParseMarkdown_(md, nomeProfissional) {
   for (var i = 0; i < todas.length; i++) {
     if (rxTsBloco.test(todas[i]) || rxTsTurno.test(todas[i].trim())) { primeiroBloco = i; break; }
   }
-  var iniSecao = -1;
+  var iniTitTr = -1, iniSecao = -1;
   for (var j = 0; j < todas.length; j++) {
     if (primeiroBloco !== -1 && j > primeiroBloco) break;
     var ln = todas[j].trim();
-    if (!rxEnc.test(ln) && rxTitTr.test(ln)) iniSecao = j + 1;
+    if (!rxEnc.test(ln) && rxTitTr.test(ln)) { iniTitTr = j; iniSecao = j + 1; }
   }
-  if (iniSecao === -1) iniSecao = primeiroBloco !== -1 ? primeiroBloco : 0;
+  if (iniSecao === -1) {
+    iniSecao = primeiroBloco !== -1 ? primeiroBloco : 0;
+    iniTitTr = iniSecao;
+  }
+  var resumoMeet = iniTitTr > 0 ? _meetExtrairResumoNotas_(todas.slice(0, iniTitTr)) : null;
 
-  var rxRuido = /avalie a nova guia|Quer ver mais\?|^Dica:\s*voc[eê] pode acessar|Revise as anota[cç][oõ]es do Gemini|Como est[aá] a qualidade|google\.qualtrics\.com|support\.google\.com/i;
+  var rxRuido = /avalie a nova guia|Quer ver mais\?|Ver as anota[cç][oõ]es completas|^Dica:\s*voc[eê] pode acessar|Revise as anota[cç][oõ]es do Gemini|As anota[cç][oõ]es do Gemini podem|Como est[aá] a qualidade|google\.qualtrics\.com|support\.google\.com/i;
   var limpas = [], curTs = '00:00:00', turnos = [], lastTurno = null;
   var rxFala = /^\s*\*{0,2}([^*\n:]{1,80}?)\*{0,2}:\*{0,2}\s+(.+)$/;
 
@@ -9773,8 +9868,8 @@ function _meetParseMarkdown_(md, nomeProfissional) {
     var mInline = rxTsTurno.exec(l);
     if (mInline) {
       var tsIn = _meetPadTs_(mInline[1]);
-      var nomIn = mInline[2].replace(/\*/g, '').replace(/\\([-*_#])/g, '$1').trim();
-      var txtIn = mInline[3].replace(/\\([-*_#])/g, '$1').replace(/\*\*/g, '').trim();
+      var nomIn = _meetDesescaparMd_(mInline[2].replace(/\*/g, '')).trim();
+      var txtIn = _meetLimparInterjeicao_(_meetDesescaparMd_(mInline[3]).replace(/\*\*/g, '').trim());
       if (nomIn && txtIn) {
         curTs = tsIn;
         lastTurno = { ts: tsIn, falante: _meetEhFalanteProf_(nomIn, nomeProfissional) ? 'Profissional' : 'Paciente', texto: txtIn };
@@ -9784,26 +9879,26 @@ function _meetParseMarkdown_(md, nomeProfissional) {
     }
     var mF = rxFala.exec(l);
     if (mF && !/^https?$/i.test(mF[1].trim()) && !/^\d+$/.test(mF[1].trim())) {
-      var nom = mF[1].replace(/\*/g, '').replace(/\\([-*_#])/g, '$1').trim();
-      var txt = mF[2].replace(/\\([-*_#])/g, '$1').replace(/\*\*/g, '').trim();
+      var nom = _meetDesescaparMd_(mF[1].replace(/\*/g, '')).trim();
+      var txt = _meetLimparInterjeicao_(_meetDesescaparMd_(mF[2]).replace(/\*\*/g, '').trim());
       if (nom && txt) {
         lastTurno = { ts: curTs, falante: _meetEhFalanteProf_(nom, nomeProfissional) ? 'Profissional' : 'Paciente', texto: txt };
         turnos.push(lastTurno);
         continue;
       }
     }
-    var pl = l.replace(/^#{1,6}\s*/, '').replace(/\*\*/g, '').replace(/\\([-*_#])/g, '$1').trim();
+    var pl = _meetDesescaparMd_(l.replace(/^#{1,6}\s*/, '').replace(/\*\*/g, '')).trim();
     if (pl) {
       limpas.push(pl);
-      if (lastTurno && !/^#{1,6}\s/.test(l)) lastTurno.texto = (lastTurno.texto + ' ' + pl).replace(/\s+/g, ' ').trim();
+      if (lastTurno && !/^#{1,6}\s/.test(l)) lastTurno.texto = _meetLimparInterjeicao_((lastTurno.texto + ' ' + pl).replace(/\s+/g, ' ').trim());
     }
   }
 
   if (turnos.length) {
-    var diar = _iaNormalizarDiarizacao_({ turnos: turnos, origem: 'meet', estatisticas: {} });
-    return { texto: _iaSerializarTranscricaoTxt_(diar), diarizacao: diar };
+    var diar = _iaNormalizarDiarizacao_({ turnos: turnos, origem: 'meet', estatisticas: {}, resumo_meet: resumoMeet });
+    return { texto: _iaSerializarTranscricaoTxt_(diar), diarizacao: diar, resumo_meet: resumoMeet };
   }
-  return { texto: limpas.join('\n').slice(0, IA_TEXTO_MAX), diarizacao: null };
+  return { texto: limpas.join('\n').slice(0, IA_TEXTO_MAX), diarizacao: null, resumo_meet: resumoMeet };
 }
 
 function _meetEntriesParaMarkdown_(entries, nomesPorPart) {
@@ -10343,11 +10438,13 @@ function _iaInstrucaoTranscricaoAudio_(origemCaptura) {
 
 function _iaNormalizarDiarizacao_(bruto) {
   var d = bruto && typeof bruto === 'object' ? bruto : {};
+  var ehMeet = d.origem === 'meet';
   var rawTurnos = Array.isArray(d.turnos) ? d.turnos : [];
   var turnos = [];
   rawTurnos.forEach(function (t) {
     if (!t || typeof t !== 'object') return;
     var txt = String(t.texto === undefined || t.texto === null ? '' : t.texto).replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim().slice(0, 8000);
+    if (ehMeet) txt = _meetLimparInterjeicao_(_meetDesescaparMd_(txt));
     if (!txt) return;
     var falRaw = String(t.falante || '').trim().toLowerCase();
     var fal = (falRaw === 'profissional' || falRaw === 'terapeuta') ? 'Profissional' : 'Paciente';
@@ -10356,7 +10453,6 @@ function _iaNormalizarDiarizacao_(bruto) {
     turnos.push({ ts: ts, falante: fal, texto: txt });
   });
   var est = d.estatisticas && typeof d.estatisticas === 'object' ? d.estatisticas : {};
-  var ehMeet = d.origem === 'meet';
   var prof = Math.max(0, Math.min(100, Math.round(Number(est.profissional_pct) || 0)));
   var pac = Math.max(0, Math.min(100, Math.round(Number(est.paciente_pct) || 0)));
   var sil = ehMeet ? 0 : Math.max(0, Math.min(100, Math.round(Number(est.silencio_pct) || 0)));
@@ -10376,6 +10472,11 @@ function _iaNormalizarDiarizacao_(bruto) {
   }
   var out = { estatisticas: { profissional_pct: prof, paciente_pct: pac, silencio_pct: sil }, turnos: turnos };
   if (ehMeet) out.origem = 'meet';
+  if (d.resumo_meet && typeof d.resumo_meet === 'object') {
+    var nr = String(d.resumo_meet.notas_rapidas || '').trim().slice(0, 30000);
+    var nc = String(d.resumo_meet.notas_completas || '').trim().slice(0, 60000);
+    if (nr || nc) out.resumo_meet = { notas_rapidas: nr, notas_completas: nc };
+  }
   return out;
 }
 
@@ -10875,7 +10976,23 @@ function profSalvarTranscricaoEnvio(s, siglaPaciente, dados) {
   if (!_ageIdValido_(d.envio_id) || !_ageIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
   var e = _envioDoPaciente_(alvo.controle, sig, d.envio_id);
   if (!e || (!e.linha.texto_id && !_meetEhImportacao_(e.linha))) return { ok: false, erro: 'Transcrição não encontrada.' };
-  var pers = _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, e.linha, d.diarizacao || {});
+  var diarIn = d.diarizacao && typeof d.diarizacao === 'object' ? d.diarizacao : {};
+  if (e.linha.diarizacao_id && (!diarIn.origem || !diarIn.resumo_meet)) {
+    var antDiar = _iaLerJsonBatch_(e.linha.diarizacao_id);
+    if (antDiar) {
+      if (!diarIn.origem && antDiar.origem) diarIn.origem = antDiar.origem;
+      if (!diarIn.resumo_meet && antDiar.resumo_meet) diarIn.resumo_meet = antDiar.resumo_meet;
+    }
+  } else if (!e.linha.diarizacao_id && _meetEhImportacao_(e.linha) && e.linha.arquivo_id) {
+    if (!diarIn.origem) diarIn.origem = 'meet';
+    if (!diarIn.resumo_meet) {
+      try {
+        var repAnt = _meetParseMarkdown_(DriveApp.getFileById(e.linha.arquivo_id).getBlob().getDataAsString('UTF-8'), _profNomeCompleto_(alvo.profissionalId));
+        if (repAnt && repAnt.resumo_meet) diarIn.resumo_meet = repAnt.resumo_meet;
+      } catch (eResAnt) {}
+    }
+  }
+  var pers = _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, e.linha, diarIn);
   if (!pers.ok) return pers;
   return { ok: true, envio_id: e.linha.id, diarizacao: pers.diarizacao, texto: pers.texto,
     envios: _enviosSessao_(alvo.controle, sig)[e.linha.sessao_id] || [] };
