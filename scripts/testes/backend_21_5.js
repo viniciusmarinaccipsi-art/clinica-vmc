@@ -285,8 +285,8 @@ tenta('D', () => {
   ];
   ok('D3 outro profissional nao acessa, edita, baixa nem remove anotacoes/arquivos de P1', outroTentando.every(r => r.ok === false));
 
-  ok('D4 _loteProntuario_() inclui as 9 abas (com Anotacoes_Comp e Arquivos_Comp)',
-    S('_loteProntuario_()').length === 9 && S('_loteProntuario_()').indexOf('Anotacoes_Comp') !== -1 && S('_loteProntuario_()').indexOf('Arquivos_Comp') !== -1);
+  ok('D4 _loteProntuario_() inclui as 11 abas (com Anotacoes_Comp, Arquivos_Comp, Planos_GAS e Respostas_GAS)',
+    S('_loteProntuario_()').length === 11 && S('_loteProntuario_()').indexOf('Anotacoes_Comp') !== -1 && S('_loteProntuario_()').indexOf('Arquivos_Comp') !== -1);
 
   // Paciente P2 tem APENAS 1 anotacao complementar -> exclusao deve reter (fica_algo: true) e gravar em Excluidos
   const rP2 = prof('profSalvarAnotacaoComp', { siglaPaciente: P2, dados: { id_envio: uuid(), data_ref: '2026-12-16', titulo: 'Registro único', texto: '<p>Nota importante</p>', privada: false } });
@@ -303,7 +303,7 @@ console.log('T. Estrutura, sigilo e versao');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   const novas = ['profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profArqCompIniciar', 'profArqCompParte', 'profLerArqComp', 'profRemoverArqComp'];
-  ok('T1 VERSAO_PACOTE >= 21.5 e 131 casos no doPost', /^21\.(5(\.\d+)?|[6-9]|\d{2})/.test(S('VERSAO_PACOTE')) && (src.match(/\n      case '/g) || []).length === 131, (src.match(/\n      case '/g) || []).length);
+  ok('T1 VERSAO_PACOTE >= 21.5 e 137 casos no doPost', /^21\.(5(\.\d+)?|[6-9]|\d{2})/.test(S('VERSAO_PACOTE')) && (src.match(/\n      case '/g) || []).length === 137, (src.match(/\n      case '/g) || []).length);
   ok('T2 travas corretas: salvar/excluir anotacao e remover arquivo na trava; upload e leitura fora da trava; nenhum upload publico',
     novas.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1 && src.indexOf("case '" + a + "'") !== -1) &&
     ['profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp'].every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1 && S('ACOES_DA_AGENDA').indexOf(a) !== -1) &&

@@ -86,7 +86,10 @@
 // higiene automatica (7 dias) dos audios brutos de colegas (preservando os do dono) (16/12/2026)
 // Pacote 21.5 — Anotacoes Complementares (texto rico + flag Privada, versionada em Controle;
 // arquivos do paciente em Arquivos_Paciente/<sigla> ate 25 MB em 5 categorias) (16/12/2026)
-var VERSAO_PACOTE = '21.5.2';
+// Pacote 21.6 (2A) — Metas Terapeuticas (GAS - Goal Attainment Scaling, Kiresuk & Sherman, 1968; Turner-Stokes, 2009):
+// abas Planos_GAS e Respostas_GAS na Controle, motor deterministico T-Score (T inicial, T atual, ΔT, carry-forward e n dinamico),
+// dupla via paciente/profissional, lembretes ?ir=metas e assistentes Gemini SMART/Longitudinal (17/12/2026)
+var VERSAO_PACOTE = '21.6';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -591,6 +594,24 @@ function _despachar_(acao, payload, s) {
       case 'profRemoverArqComp': // 21.5: remover da lista (mantem o arquivo no Drive)
         resposta = profRemoverArqComp(s, payload.siglaPaciente, payload.id);
         break;
+      case 'profSalvarPlanoGas': // 21.6 (2A): criar/editar/duplicar/concluir/arquivar/excluir logicamente plano GAS
+        resposta = profSalvarPlanoGas(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profRegistrarRespostaGas': // 21.6 (2A): avaliacao em sessao pelo profissional ou exclusao logica de resposta
+        resposta = profRegistrarRespostaGas(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profSugerirMetasGas': // 21.6 (2A): rascunho IA SMART (3-5 metas ou 5 niveis de 1 meta, fora da trava)
+        resposta = profSugerirMetasGas(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'profAnalisarGasIa': // 21.6 (2A): analise longitudinal GAS (Agora ou Batch -50%, fora da trava, grava analise_json na trava)
+        resposta = profAnalisarGasIa(s, payload.siglaPaciente, payload.dados);
+        break;
+      case 'lerMinhasMetas': // 21.6 (2A): leitura do paciente estritamente higienizada (sem objetivos, problemas ou analise_ia)
+        resposta = _exigir_(s, 'paciente') || lerMinhasMetas(s.sigla);
+        break;
+      case 'salvarRespostaGas': // 21.6 (2A): autoavaliacao do paciente (trava plano != ativo e cumpre lembrete metas)
+        resposta = _exigir_(s, 'paciente') || salvarRespostaGas(s.sigla, payload.dados);
+        break;
 
       case 'profDecidirPedido':
         resposta = profDecidirPedido(s, payload.id, payload.aprovar, payload.periodo, payload.quando);
@@ -879,7 +900,8 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
   'profLerHistoricoSessao', // 14.27
   'profLerMensagens', // 14.30
   'profLerArqComp', // 21.5
-  'profGerarNotasIA', 'profGerarEvolucaoIA']; // 21.4.3 (1C.1)
+  'profGerarNotasIA', 'profGerarEvolucaoIA', // 21.4.3 (1C.1)
+  'lerMinhasMetas', 'profSugerirMetasGas']; // 21.6 (2A)
 
 // 14.12: gravacoes da Agenda — nenhuma delas muda a aba Profissionais, entao o cadastro do profissional e lido uma vez por chamada
 var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessao', 'profApagarSessao', 'profMarcarSituacao', 'profSalvarBloqueio', 'profApagarBloqueio',
@@ -887,6 +909,7 @@ var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessa
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
   'profRemoverEnvio', // 21.4 (`profSalvarConsentimento` fica de fora desde 21.4.5: grava na trava por dentro e sincroniza Meet fora)
   'profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp', // 21.5
+  'profSalvarPlanoGas', 'profRegistrarRespostaGas', // 21.6 (2A)
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -1060,6 +1083,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
   'profRemoverEnvio', // 21.4 (`profSalvarConsentimento` fica de fora desde 21.4.5: grava na trava por dentro e sincroniza Meet fora)
   'profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp', // 21.5 (`profArqCompIniciar`/`profArqCompParte` ficam de fora, gravam no fim por _comTrava_)
+  'profSalvarPlanoGas', 'profRegistrarRespostaGas', 'salvarRespostaGas', // 21.6 (`profAnalisarGasIa` fica fora: chama Gemini fora e grava na trava)
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
   'profSalvarMensagem', // 14.30
@@ -2825,12 +2849,17 @@ function listarPacientesDoProfissional(s, enxuta) {
     console.error('listarPacientes: lembretes nao foram junto: ' + String(erroLem && erroLem.message || erroLem).slice(0, 120));
   }
   // 14.3: pedidos pendentes de remarcacao e de reposicao vao junto (bloco do Inicio), como os lembretes
-  var pedidosPorSigla = {}, eventosPorSigla = {};
+  var pedidosPorSigla = {}, eventosPorSigla = {}, gasPorSigla = {};
   try {
     var agendaDoInicio = enxuta ? { pedidos: {}, eventos: {} } : _ageInicio_(controle);
     pedidosPorSigla = agendaDoInicio.pedidos; eventosPorSigla = agendaDoInicio.eventos; // 14.4: os eventos da agenda tambem
   } catch (erroPed) {
     console.error('listarPacientes: pedidos da agenda nao foram junto: ' + String(erroPed && erroPed.message || erroPed).slice(0, 120));
+  }
+  try {
+    if (!enxuta) gasPorSigla = _gasDoInicio_(controle, _lemAgora_().data);
+  } catch (erroGas) {
+    console.error('listarPacientes: metas GAS nao foram junto: ' + String(erroGas && erroGas.message || erroGas).slice(0, 120));
   }
   var idxEmailCad = col('email'), idxTelCad = col('telefone');
   var idxValorSessao = col('valor_sessao'); // 14.6
@@ -2884,6 +2913,7 @@ function listarPacientesDoProfissional(s, enxuta) {
     // 19.2.1: so paciente ativo e com lembrete de hoje ou atrasado leva os itens e o contato do botao WhatsApp
     if (pedidosPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].pedidos_agenda = pedidosPorSigla[_siglaChave_(siglaPac)]; // 14.3
     if (eventosPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].eventos_agenda = eventosPorSigla[_siglaChave_(siglaPac)]; // 14.4
+    if (gasPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].metas_gas = gasPorSigla[_siglaChave_(siglaPac)]; // 21.6 (2A)
     var lemDoPac = lembretesPorSigla[_siglaChave_(siglaPac)];
     if (lemDoPac && lista[lista.length - 1].ativo === 'Sim') {
       lista[lista.length - 1].lembretes = lemDoPac;
@@ -3143,7 +3173,8 @@ function lerDadosPaciente(s, siglaPaciente) {
     nome_cadastro: String(paciente.nome || ''),
     cpf_cadastro: String(paciente.cpf === undefined || paciente.cpf === null ? '' : paciente.cpf).replace(/\D/g, ''), // 19.6: Dados Cadastrais nascem com o cadastro
     escalas_liberadas: _escalasLiberadasLista_(paciente.escalas_liberadas), // 17.1.2: BSS liberada por paciente
-    lembretes: _lembretesDoPaciente_(abrirControleDoProfissional(profissionalId), siglaPaciente, _lemAgora_().data) // 19.2.1: plano de lembretes
+    lembretes: _lembretesDoPaciente_(abrirControleDoProfissional(profissionalId), siglaPaciente, _lemAgora_().data), // 19.2.1: plano de lembretes
+    planos_gas: _gasDoPaciente_(abrirControleDoProfissional(profissionalId), siglaPaciente, _lemAgora_().data) // 21.6 (2A): metas terapeuticas GAS
   };
 }
 
@@ -5291,8 +5322,9 @@ function _excluirPlano_(controle, paciente) {
       envios: Object.keys(ler(ABA_ENVIOS_SESSAO).reduce(function (m, e) { if (e.sessao_id) m[e.sessao_id] = 1; return m; }, {})).length, // 21.4: sessoes com arquivo enviado (ficam no Drive)
       consentimento: ler(ABA_CONSENTIMENTO).length ? 1 : 0, // 21.4: o registro do consentimento de gravacao fica
       anotacoes_comp: _anotCompAtivas_(controle, sig).length, // 21.5: anotacoes complementares ativas ficam preservadas
-      arquivos_comp: _arqCompLista_(controle, sig).length } }; // 21.5: arquivos complementares do paciente ficam no Drive
-  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos + p.ficam.evolucoes + p.ficam.notas + p.ficam.envios + p.ficam.consentimento + p.ficam.anotacoes_comp + p.ficam.arquivos_comp > 0; // com algo guardado, a sigla nao volta a ser usada (ninguem herda as evolucoes)
+      arquivos_comp: _arqCompLista_(controle, sig).length, // 21.5: arquivos complementares do paciente ficam no Drive
+      metas_gas: _gasContarRetencao_(controle, sig) } }; // 21.6 (2A): planos de metas GAS ficam preservados na Controle (CFP)
+  p.fica_algo = p.ficam.sessoes + p.ficam.pagamentos + p.ficam.recibos + p.ficam.evolucoes + p.ficam.notas + p.ficam.envios + p.ficam.consentimento + p.ficam.anotacoes_comp + p.ficam.arquivos_comp + p.ficam.metas_gas > 0; // com algo guardado, a sigla nao volta a ser usada (ninguem herda as evolucoes)
   return { plano: p, guardar: guardar, semValor: sessoes.filter(function (x) { return guardar[x.id] && !_finCent_(x.valor); }) };
 }
 
@@ -6651,6 +6683,9 @@ var EMAIL_LEMBRETE = {
   escala: { assunto: 'Há uma escala para você no COGNIATIVO', titulo: 'Uma escala para responder', previa: 'Quando puder, responda à escala combinada.',
     paragrafo: 'Este é o lembrete que combinamos para hoje. Há uma escala aberta para você em Escalas e Inventários; quando puder, responda.',
     botao: 'Abrir o COGNIATIVO' },
+  metas: { assunto: 'Suas metas no COGNIATIVO', titulo: 'Atualizar suas metas', previa: 'Quando puder, registre como você está nas metas combinadas.',
+    paragrafo: 'Este é o lembrete que combinamos para hoje. Quando puder, atualize como você está em relação às metas combinadas nas sessões.',
+    botao: 'Atualizar metas' },
   outro: { assunto: 'Lembrete do COGNIATIVO', titulo: 'Lembrete de hoje', previa: 'Há um combinado para hoje.',
     paragrafo: 'Este é o lembrete que combinamos para hoje. O que foi combinado está no Início do COGNIATIVO.',
     botao: 'Abrir o COGNIATIVO' }
@@ -6812,7 +6847,7 @@ function _lembreteValidar_(dados, comPlano) {
   } else if (tipo === 'outro') {
     campos.texto = String(d.texto === undefined || d.texto === null ? '' : d.texto).replace(/\s+/g, ' ').trim().slice(0, LEMBRETE_TEXTO_MAX);
     if (!campos.texto) return { ok: false, erro: 'Escreva o que foi combinado.' };
-  } else if (tipo !== 'auto') {
+  } else if (tipo !== 'auto' && tipo !== 'metas') {
     return { ok: false, erro: 'Escolha o que lembrar.' };
   }
   if (!comPlano) return { ok: true, id: id, campos: campos };
@@ -7085,9 +7120,12 @@ function lerMeusLembretes(sigla) {
     return x < y ? -1 : (x > y ? 1 : 0);
   });
   // 14.3: a proxima sessao agendada vai junto (faixa do Inicio do paciente, sem chamada nova)
-  var proxima = null;
+  var proxima = null, metasResumo = null;
   try { proxima = _ageProxima_(controle, sigla, _lemAgora_()); } catch (erroSes) { console.error('lerMeusLembretes: proxima sessao nao foi junto: ' + String(erroSes && erroSes.message || erroSes).slice(0, 120)); }
-  return { ok: true, hoje: hoje, lembretes: lista, proxima_sessao: proxima };
+  try { metasResumo = _gasResumoInicioPaciente_(controle, sigla, hoje); } catch (erroGasP) { console.error('lerMeusLembretes: metas nao foram junto: ' + String(erroGasP && erroGasP.message || erroGasP).slice(0, 120)); }
+  var saidaLem = { ok: true, hoje: hoje, lembretes: lista, proxima_sessao: proxima };
+  if (metasResumo) saidaLem.metas_gas = metasResumo;
+  return saidaLem;
 }
 
 // ---------- o paciente respondeu ----------
@@ -7152,13 +7190,14 @@ function _lembreteDetalhe_(item) {
 function _lembreteDestino_(item) {
   if (!item) return '';
   if (item.tipo === 'auto') return 'auto';
+  if (item.tipo === 'metas') return 'metas';
   if (item.tipo === 'escala' && _idDaEscala_(item.instrumento)) return 'escala.' + encodeURIComponent(String(item.instrumento).trim());
   return '';
 }
 /** Link do site com o destino (so aceita o formato de _lembreteDestino_; qualquer outra coisa vira o link simples). */
 function _lembreteLink_(destino) {
   var d = String(destino === undefined || destino === null ? '' : destino);
-  return /^(auto|escala\.[A-Za-z0-9%._~-]{1,60})$/.test(d) ? SITE_URL + '?ir=' + d : SITE_URL;
+  return /^(auto|metas|escala\.[A-Za-z0-9%._~-]{1,60})$/.test(d) ? SITE_URL + '?ir=' + d : SITE_URL;
 }
 
 /**
@@ -9072,7 +9111,7 @@ function profLerAgenda(s, de, ate, siglaPaciente) {
 /** 21.4.2 (debito 8.106): as abas que _ageHistorico_ le por _ageAba_ + _ageLer_ (o lote as entrega por _loteTomar_). Fora: `Pacientes`
  *  (lerAbaComoObjetos, valores com datas) e `Excluidos` (lida por getSheetByName, que o lote nao alcanca). Medido em 09/12/2026 na
  *  conta descartavel (2 x 30 amostras alternadas, respostas iguais): mediana de 2,17-2,52 s aba por aba para 0,72-0,81 s com o lote. */
-function _loteProntuario_() { return [ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_MODELOS_NOTAS, ABA_CONSENTIMENTO, ABA_ENVIOS_SESSAO, ABA_FILA_IA, ABA_ANOTACOES_COMP, ABA_ARQUIVOS_COMP]; }
+function _loteProntuario_() { return [ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_MODELOS_NOTAS, ABA_CONSENTIMENTO, ABA_ENVIOS_SESSAO, ABA_FILA_IA, ABA_ANOTACOES_COMP, ABA_ARQUIVOS_COMP, ABA_PLANOS_GAS, ABA_RESPOSTAS_GAS]; }
 
 /**
  * 19.8: todas as sessoes de UM paciente do profissional, da mais recente para a mais antiga — so a aba de sessoes e a de pacientes.
@@ -9098,7 +9137,8 @@ function _ageHistorico_(controle, siglaPaciente) {
   return { ok: true, historico: lista, hoje: agora.data, hora: agora.hora, evolucoes: _evoAtivas_(controle, sig), notas: _notasAtivas_(controle, sig), modelos_notas: _modelosNotas_(controle, true),
     envios: _enviosSessao_(controle, sig), consentimento: _consentimento_(controle, sig),
     consentimento_salas_pendentes: pendNao, fila_ia: _iaFilaDoPaciente_(controle, sig),
-    anotacoes_comp: _anotCompAtivas_(controle, sig), arquivos_comp: _arqCompLista_(controle, sig) }; // 21.1..21.5
+    anotacoes_comp: _anotCompAtivas_(controle, sig), arquivos_comp: _arqCompLista_(controle, sig),
+    planos_gas: _gasDoPaciente_(controle, sig, agora.data) }; // 21.1..21.6
 }
 
 /** 21.1: as evolucoes ativas de um paciente, por sessao: { id da sessao: {id, salvo_em, tipo, registro, ...} }. */
@@ -10651,7 +10691,7 @@ function _iaFilaDoPaciente_(controle, sig) {
   _ageLer_(aba).forEach(function (x) {
     if (_siglaChave_(x.sigla) !== sig || !x.sessao_id || (x.estado !== 'processando' && x.estado !== 'pronto')) return;
     if (!mapa[x.sessao_id]) mapa[x.sessao_id] = {};
-    var alvo = x.alvo === 'evo' ? 'evo' : (x.alvo === 'transcricao' ? 'transcricao' : 'notas');
+    var alvo = x.alvo === 'evo' ? 'evo' : (x.alvo === 'transcricao' ? 'transcricao' : (x.alvo === 'gas_analise' ? 'gas_analise' : 'notas'));
     mapa[x.sessao_id][alvo] = { job_id: x.id, estado: x.estado, modelo: x.modelo || '', envio_id: x.envio_id || '', criado_em: x.criado_em || '' };
   });
   return mapa;
@@ -10686,7 +10726,7 @@ function _iaLerJsonBatch_(arquivoId) {
 
 function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
   if (!jobRow) return { ok: false, codigo: 'nao_encontrado', erro: 'Rascunho em segundo plano não encontrado.' };
-  var sig = _siglaChave_(jobRow.sigla), alvo = jobRow.alvo === 'evo' ? 'evo' : (jobRow.alvo === 'transcricao' ? 'transcricao' : 'notas');
+  var sig = _siglaChave_(jobRow.sigla), alvo = jobRow.alvo === 'evo' ? 'evo' : (jobRow.alvo === 'transcricao' ? 'transcricao' : (jobRow.alvo === 'gas_analise' ? 'gas_analise' : 'notas'));
   var abaFila = _ageAba_(controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
   var colId = abaFila ? _garantirColunas_(abaFila, COLUNAS_FILA_IA).indexOf('id') + 1 : 0;
   var gravarJob = function (campos) {
@@ -10716,6 +10756,10 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
     if (alvo === 'transcricao') {
       return { ok: true, estado: 'pronto', job_id: jobRow.id, envio_id: jobRow.envio_id || '', diarizacao: salvo.diarizacao, texto: salvo.texto || '',
         envios: _enviosSessao_(controle, sig)[jobRow.sessao_id] || [] };
+    }
+    if (alvo === 'gas_analise') {
+      return { ok: true, estado: 'pronto', job_id: jobRow.id, plano_id: jobRow.sessao_id, analise: salvo.analise,
+        planos_gas: _gasDoPaciente_(controle, sig, _lemAgora_().data) };
     }
     return alvo === 'evo'
       ? { ok: true, estado: 'pronto', job_id: jobRow.id, campos: salvo.campos, requer_revisao: true }
@@ -10816,6 +10860,14 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
     var ses = _envioSessaoRealizada_(controle, sig, jobRow.sessao_id) || { data: '', hora_inicio: '', modalidade: 'presencial' };
     var dataBR = ses.data ? _ageDataBR_(ses.data) : '', hora = _lemHora_(ses.hora_inicio) || '', mod = ses.modalidade === 'online' ? 'on-line' : 'presencial';
     pacote = { campos: _iaEvoFormatar_(jobRow.tipo_sessao || 'Acompanhamento', dataBR, hora, mod, dadosJson) };
+  } else if (alvo === 'gas_analise') {
+    var persGas = _gasPersistirAnaliseBatch_(controle, sig, jobRow.sessao_id, jobRow.envio_id || '', dadosJson);
+    if (!persGas.ok) {
+      gravarJob({ estado: 'falhou', erro: persGas.erro || 'Erro ao salvar análise longitudinal.', concluido_em: _lemAgora_().carimbo });
+      apagarRemoto();
+      return persGas;
+    }
+    pacote = { analise: persGas.analise };
   } else {
     var blocosAlvo = [];
     try { blocosAlvo = JSON.parse(jobRow.blocos_json || '[]'); } catch (eBl) { blocosAlvo = []; }
@@ -10841,6 +10893,10 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
     return { ok: true, estado: 'pronto', job_id: jobRow.id, envio_id: jobRow.envio_id || '', diarizacao: pacote.diarizacao, texto: pacote.texto,
       envios: _enviosSessao_(controle, sig)[jobRow.sessao_id] || [] };
   }
+  if (alvo === 'gas_analise') {
+    return { ok: true, estado: 'pronto', job_id: jobRow.id, plano_id: jobRow.sessao_id, analise: pacote.analise,
+      planos_gas: _gasDoPaciente_(controle, sig, _lemAgora_().data) };
+  }
   return alvo === 'evo'
     ? { ok: true, estado: 'pronto', job_id: jobRow.id, campos: pacote.campos, requer_revisao: true }
     : { ok: true, estado: 'pronto', job_id: jobRow.id, modelo: pacote.modelo, detalhe: 'DETALHADO', blocos: pacote.blocos };
@@ -10854,7 +10910,7 @@ function profConsultarBatchIA(s, siglaPaciente, dados) {
   if (!_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
   var aba = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
   if (!aba) return { ok: false, codigo: 'nao_encontrado', erro: 'Nenhum rascunho em segundo plano para esta sessão.' };
-  var alvoTipo = d.alvo === 'evo' ? 'evo' : (d.alvo === 'transcricao' ? 'transcricao' : 'notas');
+  var alvoTipo = d.alvo === 'evo' ? 'evo' : (d.alvo === 'transcricao' ? 'transcricao' : (d.alvo === 'gas_analise' ? 'gas_analise' : 'notas'));
   var linhas = _ageLer_(aba).filter(function (x) { return _siglaChave_(x.sigla) === sig && x.sessao_id === String(d.sessao_id).trim(); });
   var jobRow = d.job_id
     ? linhas.filter(function (x) { return x.id === String(d.job_id).trim(); })[0]
@@ -11608,6 +11664,1224 @@ function profGerarEvolucaoIA(s, siglaPaciente, dados) {
   _iaCacheGuardar_(chaveEnvio, pacote);
   _iaCacheGuardar_(chaveHash, pacote);
   return { ok: true, campos: campos, requer_revisao: true };
+}
+
+/* ============================================================
+   PACOTE 21.6 (ONDA 2A) — METAS TERAPÊUTICAS (GAS — Goal Attainment Scaling)
+   Kiresuk & Sherman (1968); Turner-Stokes (2009); Bard-Pondarré et al. (2023)
+   ============================================================ */
+var ABA_PLANOS_GAS = 'Planos_GAS';
+var COLUNAS_PLANOS_GAS = ['id', 'sigla', 'titulo', 'status', 'data_inicio', 'data_alvo', 'objetivos', 'problemas', 'metas_json', 'analise_json', 'criado_em', 'atualizado_em', 'concluido_em', 'apagado_em'];
+var ABA_RESPOSTAS_GAS = 'Respostas_GAS';
+var COLUNAS_RESPOSTAS_GAS = ['id', 'plano_id', 'sigla', 'data', 'respondido_em', 'origem', 'sessao_id', 'notas_json', 'observacao_prof', 'apagado_em', 'apagado_por'];
+
+var GAS_NIVEIS_ROTULO = {
+  '-2': 'Muito abaixo do esperado',
+  '-1': 'Abaixo do esperado',
+  '0': 'No nível esperado (meta atingida)',
+  '1': 'Acima do esperado',
+  '2': 'Muito acima do esperado'
+};
+var GAS_STATUS_VALIDOS = ['ativo', 'concluido', 'arquivado'];
+
+function _gasIdValido_(id) {
+  return /^[A-Za-z0-9_-]{8,64}$/.test(String(id === undefined || id === null ? '' : id).trim());
+}
+
+function _gasMetaIdValido_(id) {
+  return /^[A-Za-z0-9_-]{2,64}$/.test(String(id === undefined || id === null ? '' : id).trim());
+}
+
+function _gasTxt_(v, max, multi) {
+  var s = String(v === undefined || v === null ? '' : v).replace(/\r\n?/g, '\n');
+  s = multi ? s.replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim() : s.replace(/\s+/g, ' ').trim();
+  return s.slice(0, max);
+}
+
+function _gasAgoraIso_(quando) {
+  var d = quando instanceof Date ? quando : new Date();
+  return Utilities.formatDate(d, 'America/Sao_Paulo', 'yyyy-MM-dd') + 'T' + Utilities.formatDate(d, 'America/Sao_Paulo', 'HH:mm:ss');
+}
+
+/** Fórmula oficial não ponderada (Kiresuk & Sherman, 1968; Turner-Stokes, 2009, w_i = 1, rho = 0.3). */
+function _gasTScore_(soma, n) {
+  if (!n || n <= 0) return null;
+  return Math.round(50 + (10 * Number(soma)) / Math.sqrt(0.7 * n + 0.3 * n * n));
+}
+
+function _gasMovimento_(atual, ref) {
+  if (atual === null || atual === undefined || ref === null || ref === undefined) return '';
+  var diff = Number(atual) - Number(ref);
+  return diff > 0 ? 'Avançou' : (diff < 0 ? 'Regrediu' : 'Manteve');
+}
+
+function _gasFaixaContextual_(t, deltaInicial, dataAlvo, hojeIso) {
+  if (t === null || t === undefined) return { codigo: 'sem_avaliacao', rotulo: 'Aguardando primeira avaliação' };
+  if (t > 60) return { codigo: 'acima', rotulo: 'Acima do esperado (+1 DP)' };
+  if (t >= 50) return { codigo: 'esperado', rotulo: t === 50 ? 'Resultado esperado (50)' : 'Meta atingida / faixa esperada' };
+  if (t >= 40) return { codigo: 'progresso', rotulo: 'Em progresso / abaixo da meta final' };
+  var antesDoPrazo = !dataAlvo || !hojeIso || String(hojeIso) < String(dataAlvo);
+  if (typeof deltaInicial === 'number' && deltaInicial > 0 && antesDoPrazo) {
+    return { codigo: 'evolucao_inicial', rotulo: 'Em evolução (+' + deltaInicial + ' pts desde a partida)' };
+  }
+  return { codigo: 'atencao', rotulo: 'Atenção: avaliar ajuste do plano' };
+}
+
+function _gasParseMetas_(metasRaw) {
+  var arr = [];
+  if (Array.isArray(metasRaw)) arr = metasRaw;
+  else {
+    try { arr = JSON.parse(String(metasRaw || '[]')); } catch (e) { arr = []; }
+    if (!Array.isArray(arr)) arr = [];
+  }
+  return arr.filter(function (m) { return m && typeof m === 'object' && m.id; }).map(function (m, idx) {
+    var ni = parseInt(m.nivel_inicial, 10);
+    if ([-2, -1, 0].indexOf(ni) === -1) ni = -2;
+    return {
+      id: String(m.id).trim(),
+      ordem: parseInt(m.ordem, 10) > 0 ? parseInt(m.ordem, 10) : (idx + 1),
+      titulo: String(m.titulo || '').trim(),
+      nivel_inicial: ni,
+      n_m2: String(m.n_m2 || '').trim(),
+      n_m1: String(m.n_m1 || '').trim(),
+      n_0: String(m.n_0 || '').trim(),
+      n_p1: String(m.n_p1 || '').trim(),
+      n_p2: String(m.n_p2 || '').trim(),
+      ativa: m.ativa !== false && !m.apagado_em,
+      criada_em: String(m.criada_em || ''),
+      atualizado_em: String(m.atualizado_em || ''),
+      apagado_em: String(m.apagado_em || ''),
+      versao_atual: parseInt(m.versao_atual, 10) > 0 ? parseInt(m.versao_atual, 10) : 1,
+      versoes: Array.isArray(m.versoes) ? m.versoes : []
+    };
+  }).sort(function (a, b) {
+    if (a.ativa !== b.ativa) return a.ativa ? -1 : 1;
+    return a.ordem - b.ordem;
+  });
+}
+
+function _gasDeduplicarNotas_(notasRaw) {
+  var arr = [];
+  if (Array.isArray(notasRaw)) arr = notasRaw;
+  else {
+    try { arr = JSON.parse(String(notasRaw || '[]')); } catch (e) { arr = []; }
+    if (!Array.isArray(arr)) arr = [];
+  }
+  var mapa = {}, ordemIds = [];
+  arr.forEach(function (item) {
+    if (!item || typeof item !== 'object') return;
+    var mid = String(item.meta_id || '').trim();
+    if (!mid) return;
+    var notaNum = null;
+    if (item.nota !== undefined && item.nota !== null && String(item.nota).trim() !== '') {
+      var nParsed = Number(item.nota);
+      if (Number.isInteger(nParsed) && nParsed >= -2 && nParsed <= 2) notaNum = nParsed;
+    } else if (item.opcao !== undefined && item.opcao !== null && String(item.opcao).trim() !== '') {
+      var opParsed = Number(item.opcao);
+      if (Number.isInteger(opParsed) && opParsed >= 0 && opParsed <= 4) notaNum = opParsed - 2;
+    }
+    if (notaNum === null) return;
+    if (ordemIds.indexOf(mid) === -1) ordemIds.push(mid);
+    mapa[mid] = { meta_id: mid, nota: notaNum, versao_meta: parseInt(item.versao_meta, 10) > 0 ? parseInt(item.versao_meta, 10) : 1 };
+  });
+  return ordemIds.map(function (mid) { return mapa[mid]; });
+}
+
+/**
+ * Motor determinístico GAS (servidor + espelhado no cliente).
+ * - T_inicial: calculado sobre as metas ativas usando nivel_inicial (-2, -1 ou 0).
+ * - Denominador n na data t: metas ativas que já receberam >= 1 resposta até t.
+ *   Meta criada depois ou nunca respondida até t fica fora do n (nivel_inicial NÃO entra como resposta falsa).
+ *   Meta já iniciada e pulada em t entra com ultimaNotaConhecida (repetida_anterior: true, parcial: true).
+ */
+function _gasCalcularSerie_(planoRow, respostasRows, hojeIso) {
+  var metasTodas = _gasParseMetas_(planoRow.metas_json);
+  var metasAtivas = metasTodas.filter(function (m) { return m.ativa; });
+  var k = metasAtivas.length;
+  var somaIni = metasAtivas.reduce(function (acc, m) { return acc + m.nivel_inicial; }, 0);
+  var tInicial = k > 0 ? _gasTScore_(somaIni, k) : null;
+
+  var listaResp = Array.isArray(respostasRows) ? respostasRows : [];
+  var excluidasCount = listaResp.filter(function (r) { return !!r.apagado_em; }).length;
+  var ativasResp = listaResp.filter(function (r) { return !r.apagado_em; }).slice().sort(function (a, b) {
+    var ka = String(a.respondido_em || a.data || '') + '|' + String(a.id || '');
+    var kb = String(b.respondido_em || b.data || '') + '|' + String(b.id || '');
+    return ka < kb ? -1 : (ka > kb ? 1 : 0);
+  });
+
+  var ultimaNota = {};
+  var primeiraVezRespondida = {};
+  var pontos = [];
+  var tAnterior = null;
+
+  ativasResp.forEach(function (r) {
+    var dedup = _gasDeduplicarNotas_(r.notas_json);
+    var noEnvio = {}, versaoNoEnvio = {};
+    dedup.forEach(function (d) {
+      noEnvio[d.meta_id] = d.nota;
+      versaoNoEnvio[d.meta_id] = d.versao_meta;
+    });
+    var antesEnvio = {};
+    metasAtivas.forEach(function (m) {
+      if (ultimaNota[m.id] !== undefined) antesEnvio[m.id] = ultimaNota[m.id];
+    });
+    metasAtivas.forEach(function (m) {
+      if (Object.prototype.hasOwnProperty.call(noEnvio, m.id)) {
+        ultimaNota[m.id] = noEnvio[m.id];
+        primeiraVezRespondida[m.id] = true;
+      }
+    });
+
+    var soma = 0, n = 0, respondidasAtivas = 0, temCarry = false, detalhes = [];
+    metasAtivas.forEach(function (m) {
+      var veio = Object.prototype.hasOwnProperty.call(noEnvio, m.id);
+      if (veio) {
+        respondidasAtivas++;
+        var nota = noEnvio[m.id];
+        soma += nota;
+        n++;
+        var refAnt = antesEnvio[m.id] !== undefined ? antesEnvio[m.id] : m.nivel_inicial;
+        detalhes.push({
+          meta_id: m.id, ordem: m.ordem, nota: nota, respondida: true, repetida_anterior: false,
+          versao_meta: versaoNoEnvio[m.id] || m.versao_atual || 1,
+          nivel_rotulo: GAS_NIVEIS_ROTULO[String(nota)] || '',
+          diff_inicio: nota - m.nivel_inicial,
+          movimento_inicio: _gasMovimento_(nota, m.nivel_inicial),
+          diff_anterior: nota - refAnt,
+          movimento_anterior: _gasMovimento_(nota, refAnt)
+        });
+      } else if (ultimaNota[m.id] !== undefined) {
+        temCarry = true;
+        var notaAnt = ultimaNota[m.id];
+        soma += notaAnt;
+        n++;
+        detalhes.push({
+          meta_id: m.id, ordem: m.ordem, nota: notaAnt, respondida: false, repetida_anterior: true,
+          versao_meta: m.versao_atual || 1,
+          nivel_rotulo: GAS_NIVEIS_ROTULO[String(notaAnt)] || '',
+          diff_inicio: notaAnt - m.nivel_inicial,
+          movimento_inicio: _gasMovimento_(notaAnt, m.nivel_inicial),
+          diff_anterior: 0,
+          movimento_anterior: 'Manteve'
+        });
+      }
+    });
+
+    if (n <= 0) return;
+    var t = _gasTScore_(soma, n);
+    var parcial = temCarry || (respondidasAtivas < k);
+    var deltaIni = tInicial !== null ? (t - tInicial) : null;
+    var deltaAnt = tAnterior !== null ? (t - tAnterior) : null;
+    tAnterior = t;
+    pontos.push({
+      id: String(r.id || ''),
+      data: String(r.data || '').slice(0, 10),
+      respondido_em: String(r.respondido_em || ''),
+      origem: r.origem === 'profissional' ? 'profissional' : 'paciente',
+      sessao_id: String(r.sessao_id || ''),
+      observacao_prof: String(r.observacao_prof || ''),
+      n: n,
+      soma: soma,
+      t_score: t,
+      delta_inicial: deltaIni,
+      delta_anterior: deltaAnt,
+      parcial: parcial,
+      tem_carry_forward: temCarry,
+      respondidas_count: respondidasAtivas,
+      metas: detalhes
+    });
+  });
+
+  var ultimo = pontos.length ? pontos[pontos.length - 1] : null;
+  var tAtual = ultimo ? ultimo.t_score : null;
+  var deltaT = (tAtual !== null && tInicial !== null) ? (tAtual - tInicial) : null;
+  var faixa = _gasFaixaContextual_(tAtual, deltaT, planoRow.data_alvo, hojeIso);
+
+  var qualquerRespostaPorMeta = {};
+  ativasResp.forEach(function (r) {
+    _gasDeduplicarNotas_(r.notas_json).forEach(function (d) { qualquerRespostaPorMeta[d.meta_id] = true; });
+  });
+
+  var estadoMetas = metasAtivas.map(function (m) {
+    var tem = ultimaNota[m.id] !== undefined;
+    var notaAtual = tem ? ultimaNota[m.id] : null;
+    var detUlt = ultimo ? (ultimo.metas.filter(function (x) { return x.meta_id === m.id; })[0] || null) : null;
+    return {
+      id: m.id,
+      ordem: m.ordem,
+      titulo: m.titulo,
+      nivel_inicial: m.nivel_inicial,
+      tem_respostas: !!qualquerRespostaPorMeta[m.id],
+      nota_atual: notaAtual,
+      nivel_rotulo: tem ? (GAS_NIVEIS_ROTULO[String(notaAtual)] || '') : 'Sem avaliação',
+      diff_inicio: tem ? (notaAtual - m.nivel_inicial) : null,
+      movimento_inicio: tem ? _gasMovimento_(notaAtual, m.nivel_inicial) : '',
+      movimento_anterior: detUlt ? detUlt.movimento_anterior : '',
+      repetida_anterior: detUlt ? detUlt.repetida_anterior : false
+    };
+  });
+
+  var analise = null;
+  if (planoRow.analise_json) {
+    try {
+      var aj = typeof planoRow.analise_json === 'object' ? planoRow.analise_json : JSON.parse(String(planoRow.analise_json));
+      if (aj && typeof aj === 'object' && aj.sintese_geral) analise = aj;
+    } catch (eA) { analise = null; }
+  }
+  var analiseDesatualizada = !!(analise && ultimo && String(analise.ultimo_envio_id || '') !== String(ultimo.id));
+
+  return {
+    t_inicial: tInicial,
+    t_atual: tAtual,
+    delta_t: deltaT,
+    faixa_codigo: faixa.codigo,
+    faixa_rotulo: faixa.rotulo,
+    total_avaliacoes: pontos.length,
+    respostas_excluidas_count: excluidasCount,
+    ultima_data: ultimo ? ultimo.data : '',
+    ultimo_envio_id: ultimo ? ultimo.id : '',
+    respondido_hoje: !!(hojeIso && pontos.some(function (pt) { return pt.data === hojeIso; })),
+    metas_todas: metasTodas,
+    metas_ativas: metasAtivas,
+    estado_metas: estadoMetas,
+    avaliacoes: pontos,
+    analise: analise,
+    analise_desatualizada: analiseDesatualizada,
+    qualquer_resposta_por_meta: qualquerRespostaPorMeta
+  };
+}
+
+function _gasContarRetencao_(controle, sig) {
+  if (!controle) return 0;
+  var alvo = _siglaChave_(sig);
+  var aba = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  if (!aba) return 0;
+  return _ageLer_(aba).filter(function (p) { return _siglaChave_(p.sigla) === alvo; }).length;
+}
+
+function _gasMontarPlanoProf_(planoRow, respsDoPlano, hojeIso) {
+  var serie = _gasCalcularSerie_(planoRow, respsDoPlano, hojeIso);
+  var metasOut = serie.metas_todas.map(function (m) {
+    return {
+      id: m.id, ordem: m.ordem, titulo: m.titulo, nivel_inicial: m.nivel_inicial,
+      n_m2: m.n_m2, n_m1: m.n_m1, n_0: m.n_0, n_p1: m.n_p1, n_p2: m.n_p2,
+      ativa: m.ativa, criada_em: m.criada_em, atualizado_em: m.atualizado_em, apagado_em: m.apagado_em,
+      versao_atual: m.versao_atual, versoes: m.versoes,
+      tem_respostas: !!serie.qualquer_resposta_por_meta[m.id]
+    };
+  });
+  return {
+    id: planoRow.id,
+    titulo: planoRow.titulo,
+    status: GAS_STATUS_VALIDOS.indexOf(planoRow.status) !== -1 ? planoRow.status : 'ativo',
+    data_inicio: planoRow.data_inicio || '',
+    data_alvo: planoRow.data_alvo || '',
+    objetivos: planoRow.objetivos || '',
+    problemas: planoRow.problemas || '',
+    criado_em: planoRow.criado_em || '',
+    atualizado_em: planoRow.atualizado_em || '',
+    concluido_em: planoRow.concluido_em || '',
+    metas: metasOut,
+    t_inicial: serie.t_inicial,
+    t_atual: serie.t_atual,
+    delta_t: serie.delta_t,
+    faixa_codigo: serie.faixa_codigo,
+    faixa_rotulo: serie.faixa_rotulo,
+    total_avaliacoes: serie.total_avaliacoes,
+    respostas_excluidas_count: serie.respostas_excluidas_count,
+    ultima_data: serie.ultima_data,
+    ultimo_envio_id: serie.ultimo_envio_id,
+    respondido_hoje: serie.respondido_hoje,
+    estado_metas: serie.estado_metas,
+    avaliacoes: serie.avaliacoes,
+    analise: serie.analise,
+    analise_desatualizada: serie.analise_desatualizada
+  };
+}
+
+function _gasDoPaciente_(controle, sigla, hojeIso) {
+  if (!controle) return [];
+  var alvo = _siglaChave_(sigla);
+  var abaP = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  if (!abaP) return [];
+  var planos = _ageLer_(abaP).filter(function (p) { return _siglaChave_(p.sigla) === alvo && !p.apagado_em; });
+  if (!planos.length) return [];
+  var abaR = _ageAba_(controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
+  var respsPorPlano = {};
+  if (abaR) {
+    _ageLer_(abaR).forEach(function (r) {
+      if (_siglaChave_(r.sigla) !== alvo) return;
+      (respsPorPlano[r.plano_id] = respsPorPlano[r.plano_id] || []).push(r);
+    });
+  }
+  return planos.map(function (p) {
+    return _gasMontarPlanoProf_(p, respsPorPlano[p.id] || [], hojeIso);
+  }).sort(function (a, b) {
+    var oa = a.status === 'ativo' ? 0 : (a.status === 'concluido' ? 1 : 2);
+    var ob = b.status === 'ativo' ? 0 : (b.status === 'concluido' ? 1 : 2);
+    if (oa !== ob) return oa - ob;
+    return String(b.atualizado_em || b.criado_em).localeCompare(String(a.atualizado_em || a.criado_em));
+  });
+}
+
+/** Resumo leve por sigla para o atalho global "Metas Terapêuticas" no Início do profissional (zero chamada extra). */
+function _gasDoInicio_(controle, hojeIso) {
+  var mapa = {};
+  if (!controle) return mapa;
+  var abaP = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  if (!abaP) return mapa;
+  var planos = _ageLer_(abaP).filter(function (p) { return !p.apagado_em; });
+  if (!planos.length) return mapa;
+  var abaR = _ageAba_(controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
+  var respsPorPlano = {};
+  if (abaR) {
+    _ageLer_(abaR).forEach(function (r) {
+      (respsPorPlano[r.plano_id] = respsPorPlano[r.plano_id] || []).push(r);
+    });
+  }
+  planos.forEach(function (p) {
+    var sig = _siglaChave_(p.sigla);
+    if (!sig) return;
+    var serie = _gasCalcularSerie_(p, respsPorPlano[p.id] || [], hojeIso);
+    var ultimos5 = serie.avaliacoes.slice(-5).map(function (pt) { return { data: pt.data, t_score: pt.t_score, parcial: pt.parcial }; });
+    (mapa[sig] = mapa[sig] || []).push({
+      id: p.id,
+      titulo: p.titulo,
+      status: GAS_STATUS_VALIDOS.indexOf(p.status) !== -1 ? p.status : 'ativo',
+      data_inicio: p.data_inicio || '',
+      data_alvo: p.data_alvo || '',
+      metas_ativas_count: serie.metas_ativas.length,
+      t_inicial: serie.t_inicial,
+      t_atual: serie.t_atual,
+      delta_t: serie.delta_t,
+      faixa_codigo: serie.faixa_codigo,
+      faixa_rotulo: serie.faixa_rotulo,
+      total_avaliacoes: serie.total_avaliacoes,
+      ultima_data: serie.ultima_data,
+      ultimos_t: ultimos5
+    });
+  });
+  return mapa;
+}
+
+/** Resumo higienizado para o cartão no Início do paciente (zero objetivos/problemas/análise/T-Score). */
+function _gasResumoInicioPaciente_(controle, sigla, hojeIso) {
+  if (!controle) return null;
+  var alvo = _siglaChave_(sigla);
+  var abaP = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  if (!abaP) return null;
+  var ativos = _ageLer_(abaP).filter(function (p) { return _siglaChave_(p.sigla) === alvo && !p.apagado_em && p.status === 'ativo'; });
+  if (!ativos.length) return null;
+  var abaR = _ageAba_(controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
+  var respHoje = {};
+  if (abaR) {
+    _ageLer_(abaR).forEach(function (r) {
+      if (_siglaChave_(r.sigla) === alvo && !r.apagado_em && String(r.data || '').slice(0, 10) === hojeIso) respHoje[r.plano_id] = true;
+    });
+  }
+  var totalMetas = 0;
+  ativos.forEach(function (p) { totalMetas += _gasParseMetas_(p.metas_json).filter(function (m) { return m.ativa; }).length; });
+  return {
+    planos_ativos: ativos.length,
+    total_metas: totalMetas,
+    titulo_principal: String(ativos[0].titulo || '').trim(),
+    respondido_hoje: ativos.every(function (p) { return !!respHoje[p.id]; })
+  };
+}
+
+/** Se o paciente não tiver mais nenhum plano GAS ativo, encerra lembretes ativos do tipo `metas`. */
+function _gasEncerrarLembretesSeSemAtivo_(controle, sigla, agoraCarimbo) {
+  var alvo = _siglaChave_(sigla);
+  var abaP = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  var aindaTemAtivo = abaP ? _ageLer_(abaP).some(function (p) {
+    return _siglaChave_(p.sigla) === alvo && !p.apagado_em && p.status === 'ativo';
+  }) : false;
+  if (aindaTemAtivo) return false;
+  var abaL = _lembretesAba_(controle, false);
+  if (!abaL) return false;
+  var encerrou = false;
+  _lembretesLer_(abaL).forEach(function (item) {
+    if (_siglaChave_(item.sigla) === alvo && item.tipo === 'metas' && _lemAtivo_(item)) {
+      _lembreteGravar_(abaL, item.__linha, { ativo: 'Nao', encerrado_em: agoraCarimbo, atualizado_em: agoraCarimbo });
+      encerrou = true;
+    }
+  });
+  return encerrou;
+}
+
+function _gasFecharRespostaProf_(alvo, agora, extra) {
+  var resp = {
+    ok: true,
+    planos_gas: _gasDoPaciente_(alvo.controle, alvo.sigla, agora.data),
+    resumo_inicio: _gasDoInicio_(alvo.controle, agora.data)[_siglaChave_(alvo.sigla)] || [],
+    lembretes: _lembretesDoPaciente_(alvo.controle, alvo.sigla, agora.data)
+  };
+  if (extra) { for (var k in extra) resp[k] = extra[k]; }
+  return resp;
+}
+
+/**
+ * 21.6 (2A): cria, edita, duplica, altera status (ativo | concluido | arquivado) ou exclui logicamente um plano GAS.
+ * - Exige 1..5 metas ativas com título (1..255), nivel_inicial in {-2,-1,0} e os 5 níveis descritivos preenchidos.
+ * - Preserva ordem explícita 1..5, trava nivel_inicial após a meta receber respostas e grava histórico em `versoes`
+ *   quando o texto de uma meta já respondida é alterado.
+ * - Bloqueia edição de plano concluído/arquivado e encerra lembretes `metas` quando não resta plano ativo.
+ */
+function profSalvarPlanoGas(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  var agora = _lemAgora_();
+  var operacao = String(d.operacao || 'salvar').trim();
+  var abaP = _ageAba_(alvo.controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, true);
+  var todosPlanos = _ageLer_(abaP);
+
+  if (operacao === 'duplicar') {
+    if (!_gasIdValido_(d.origem_id) || !_gasIdValido_(d.id)) return { ok: false, erro: 'Parametros incompletos' };
+    var dupJa = todosPlanos.filter(function (x) { return x.id === String(d.id).trim(); })[0];
+    if (dupJa) {
+      if (_siglaChave_(dupJa.sigla) !== sig) return { ok: false, erro: 'Identificador inválido.' };
+      return _gasFecharRespostaProf_(alvo, agora, { duplicado: true, plano_id: dupJa.id });
+    }
+    var orig = todosPlanos.filter(function (x) { return x.id === String(d.origem_id).trim() && _siglaChave_(x.sigla) === sig && !x.apagado_em; })[0];
+    if (!orig) return { ok: false, erro: 'Plano original não encontrado.' };
+    var metasOrig = _gasParseMetas_(orig.metas_json).filter(function (m) { return m.ativa; });
+    var inicioDup = String(d.data_inicio || agora.data).trim();
+    if (_lemDia_(inicioDup) === null) inicioDup = agora.data;
+    var alvoDup = String(d.data_alvo || '').trim();
+    if (alvoDup && (_lemDia_(alvoDup) === null || _lemDia_(alvoDup) < _lemDia_(inicioDup))) alvoDup = '';
+    var metasClonadas = metasOrig.slice(0, 5).map(function (m, idx) {
+      return {
+        id: String(d.id).trim().slice(0, 48) + '-m' + (idx + 1),
+        ordem: idx + 1,
+        titulo: m.titulo,
+        nivel_inicial: m.nivel_inicial,
+        n_m2: m.n_m2, n_m1: m.n_m1, n_0: m.n_0, n_p1: m.n_p1, n_p2: m.n_p2,
+        ativa: true,
+        criada_em: agora.carimbo,
+        atualizado_em: agora.carimbo,
+        apagado_em: '',
+        versao_atual: 1,
+        versoes: []
+      };
+    });
+    var titDup = _gasTxt_(d.titulo || (orig.titulo + ' (cópia)'), 255, false);
+    _ageGravar_(abaP, COLUNAS_PLANOS_GAS, 0, {
+      id: String(d.id).trim(),
+      sigla: alvo.sigla,
+      titulo: titDup,
+      status: 'ativo',
+      data_inicio: inicioDup,
+      data_alvo: alvoDup,
+      objetivos: orig.objetivos || '',
+      problemas: orig.problemas || '',
+      metas_json: JSON.stringify(metasClonadas),
+      analise_json: '',
+      criado_em: agora.carimbo,
+      atualizado_em: agora.carimbo,
+      concluido_em: '',
+      apagado_em: ''
+    });
+    return _gasFecharRespostaProf_(alvo, agora, { plano_id: String(d.id).trim() });
+  }
+
+  if (!_gasIdValido_(d.id)) return { ok: false, erro: 'Parametros incompletos' };
+  var idPlano = String(d.id).trim();
+  var existente = todosPlanos.filter(function (x) { return x.id === idPlano; })[0] || null;
+  if (existente && (_siglaChave_(existente.sigla) !== sig || existente.apagado_em)) {
+    return { ok: false, erro: 'Plano de metas não encontrado.' };
+  }
+
+  if (operacao === 'excluir') {
+    if (!existente) return { ok: false, erro: 'Plano de metas não encontrado.' };
+    _ageGravar_(abaP, COLUNAS_PLANOS_GAS, existente.__linha, { apagado_em: agora.carimbo, atualizado_em: agora.carimbo });
+    var lemEncEx = _gasEncerrarLembretesSeSemAtivo_(alvo.controle, alvo.sigla, agora.carimbo);
+    return _gasFecharRespostaProf_(alvo, agora, { lembretes_encerrados: lemEncEx });
+  }
+
+  if (operacao === 'status') {
+    if (!existente) return { ok: false, erro: 'Plano de metas não encontrado.' };
+    var novoSt = String(d.status || '').trim();
+    if (GAS_STATUS_VALIDOS.indexOf(novoSt) === -1) return { ok: false, erro: 'Status do plano inválido.' };
+    var camposSt = {
+      status: novoSt,
+      atualizado_em: agora.carimbo,
+      concluido_em: novoSt === 'ativo' ? '' : (existente.concluido_em || agora.carimbo)
+    };
+    _ageGravar_(abaP, COLUNAS_PLANOS_GAS, existente.__linha, camposSt);
+    var lemEncSt = novoSt !== 'ativo' ? _gasEncerrarLembretesSeSemAtivo_(alvo.controle, alvo.sigla, agora.carimbo) : false;
+    return _gasFecharRespostaProf_(alvo, agora, { plano_id: idPlano, lembretes_encerrados: lemEncSt });
+  }
+
+  // operacao === 'salvar' (criar ou editar plano ativo)
+  if (existente && existente.status && existente.status !== 'ativo') {
+    return { ok: false, erro: 'Este plano já foi concluído ou arquivado e não pode ser editado.' };
+  }
+
+  var titulo = _gasTxt_(d.titulo, 255, false);
+  if (!titulo) return { ok: false, erro: 'Informe o título do plano de metas.' };
+  var dataInicio = String(d.data_inicio || '').trim();
+  if (_lemDia_(dataInicio) === null) return { ok: false, erro: 'Informe uma data de início válida.' };
+  var dataAlvo = String(d.data_alvo || '').trim();
+  if (dataAlvo) {
+    if (_lemDia_(dataAlvo) === null || _lemDia_(dataAlvo) < _lemDia_(dataInicio)) {
+      return { ok: false, erro: 'A data-alvo prevista não pode ser anterior à data de início.' };
+    }
+  }
+  var objetivos = _gasTxt_(d.objetivos, 4000, true);
+  var problemas = _gasTxt_(d.problemas, 4000, true);
+
+  var metasIn = Array.isArray(d.metas) ? d.metas : [];
+  if (metasIn.length < 1 || metasIn.length > 5) {
+    return { ok: false, erro: 'O plano deve ter entre 1 e 5 metas ativas.' };
+  }
+
+  var metasAntigas = existente ? _gasParseMetas_(existente.metas_json) : [];
+  var mapaAntigas = {};
+  metasAntigas.forEach(function (m) { mapaAntigas[m.id] = m; });
+
+  var respondidasMap = {};
+  if (existente) {
+    var abaR = _ageAba_(alvo.controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
+    if (abaR) {
+      _ageLer_(abaR).forEach(function (r) {
+        if (r.plano_id !== idPlano || r.apagado_em) return;
+        _gasDeduplicarNotas_(r.notas_json).forEach(function (n) { respondidasMap[n.meta_id] = true; });
+      });
+    }
+  }
+
+  var idsVistos = {}, metasFinais = [];
+  for (var i = 0; i < metasIn.length; i++) {
+    var mIn = metasIn[i] && typeof metasIn[i] === 'object' ? metasIn[i] : {};
+    var mid = String(mIn.id || (idPlano.slice(0, 48) + '-m' + (i + 1))).trim();
+    if (!_gasMetaIdValido_(mid) || idsVistos[mid]) return { ok: false, erro: 'Identificador de meta inválido ou duplicado.' };
+    idsVistos[mid] = true;
+
+    var mTit = _gasTxt_(mIn.titulo, 255, false);
+    var nm2 = _gasTxt_(mIn.n_m2, 500, false);
+    var nm1 = _gasTxt_(mIn.n_m1, 500, false);
+    var n0 = _gasTxt_(mIn.n_0, 500, false);
+    var np1 = _gasTxt_(mIn.n_p1, 500, false);
+    var np2 = _gasTxt_(mIn.n_p2, 500, false);
+    if (!mTit || !nm2 || !nm1 || !n0 || !np1 || !np2) {
+      return { ok: false, erro: 'Preencha o título e os 5 níveis descritivos de todas as metas.' };
+    }
+    var niRaw = mIn.nivel_inicial;
+    if (niRaw === '' || niRaw === null || niRaw === undefined || !Number.isInteger(Number(niRaw)) || [-2, -1, 0].indexOf(Number(niRaw)) === -1) {
+      return { ok: false, erro: 'O nível de partida deve ser -2, -1 ou 0.' };
+    }
+    var ni = Number(niRaw);
+    var mOld = mapaAntigas[mid] || null;
+    var versaoAtual = mOld ? (mOld.versao_atual || 1) : 1;
+    var versoes = mOld && Array.isArray(mOld.versoes) ? mOld.versoes.slice() : [];
+
+    if (mOld && respondidasMap[mid]) {
+      if (ni !== mOld.nivel_inicial) {
+        return { ok: false, erro: 'O nível de partida de uma meta já avaliada não pode ser alterado.' };
+      }
+      var textoMudou = mTit !== mOld.titulo || nm2 !== mOld.n_m2 || nm1 !== mOld.n_m1 || n0 !== mOld.n_0 || np1 !== mOld.n_p1 || np2 !== mOld.n_p2;
+      if (textoMudou) {
+        versoes.push({
+          versao: versaoAtual,
+          alterado_em: agora.carimbo,
+          titulo: mOld.titulo,
+          n_m2: mOld.n_m2, n_m1: mOld.n_m1, n_0: mOld.n_0, n_p1: mOld.n_p1, n_p2: mOld.n_p2
+        });
+        versaoAtual++;
+      }
+    }
+
+    metasFinais.push({
+      id: mid,
+      ordem: i + 1,
+      titulo: mTit,
+      nivel_inicial: ni,
+      n_m2: nm2, n_m1: nm1, n_0: n0, n_p1: np1, n_p2: np2,
+      ativa: true,
+      criada_em: mOld ? (mOld.criada_em || agora.carimbo) : agora.carimbo,
+      atualizado_em: agora.carimbo,
+      apagado_em: '',
+      versao_atual: versaoAtual,
+      versoes: versoes
+    });
+  }
+
+  // Metas anteriores removidas na edição recebem exclusão lógica (preservando rastro CFP e recalculando leituras ativas)
+  metasAntigas.forEach(function (mOld) {
+    if (idsVistos[mOld.id]) return;
+    metasFinais.push({
+      id: mOld.id,
+      ordem: mOld.ordem,
+      titulo: mOld.titulo,
+      nivel_inicial: mOld.nivel_inicial,
+      n_m2: mOld.n_m2, n_m1: mOld.n_m1, n_0: mOld.n_0, n_p1: mOld.n_p1, n_p2: mOld.n_p2,
+      ativa: false,
+      criada_em: mOld.criada_em || agora.carimbo,
+      atualizado_em: agora.carimbo,
+      apagado_em: mOld.apagado_em || agora.carimbo,
+      versao_atual: mOld.versao_atual || 1,
+      versoes: mOld.versoes || []
+    });
+  });
+
+  if (existente) {
+    _ageGravar_(abaP, COLUNAS_PLANOS_GAS, existente.__linha, {
+      titulo: titulo,
+      data_inicio: dataInicio,
+      data_alvo: dataAlvo,
+      objetivos: objetivos,
+      problemas: problemas,
+      metas_json: JSON.stringify(metasFinais),
+      atualizado_em: agora.carimbo
+    });
+  } else {
+    _ageGravar_(abaP, COLUNAS_PLANOS_GAS, 0, {
+      id: idPlano,
+      sigla: alvo.sigla,
+      titulo: titulo,
+      status: 'ativo',
+      data_inicio: dataInicio,
+      data_alvo: dataAlvo,
+      objetivos: objetivos,
+      problemas: problemas,
+      metas_json: JSON.stringify(metasFinais),
+      analise_json: '',
+      criado_em: agora.carimbo,
+      atualizado_em: agora.carimbo,
+      concluido_em: '',
+      apagado_em: ''
+    });
+  }
+  return _gasFecharRespostaProf_(alvo, agora, { plano_id: idPlano });
+}
+
+/**
+ * 21.6 (2A): registra avaliação colaborativa em sessão pelo profissional (`origem: 'profissional'`)
+ * ou realiza exclusão lógica auditada de uma resposta (`apagar_id`).
+ */
+function profRegistrarRespostaGas(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  var agora = _lemAgora_();
+  var abaP = _ageAba_(alvo.controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  if (!abaP) return { ok: false, erro: 'Plano de metas não encontrado.' };
+
+  if (d.apagar_id) {
+    if (!_gasIdValido_(d.apagar_id)) return { ok: false, erro: 'Parametros incompletos' };
+    var abaRDel = _ageAba_(alvo.controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
+    var rowDel = abaRDel ? _ageLer_(abaRDel).filter(function (r) { return r.id === String(d.apagar_id).trim() && _siglaChave_(r.sigla) === sig; })[0] : null;
+    if (!rowDel) return { ok: false, erro: 'Avaliação não encontrada.' };
+    if (!rowDel.apagado_em) {
+      _ageGravar_(abaRDel, COLUNAS_RESPOSTAS_GAS, rowDel.__linha, { apagado_em: agora.carimbo, apagado_por: 'profissional' });
+    }
+    return _gasFecharRespostaProf_(alvo, agora, { apagado_id: rowDel.id });
+  }
+
+  var idEnvio = String(d.id || d.id_envio || '').trim();
+  if (!_gasIdValido_(idEnvio) || !_gasIdValido_(d.plano_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var plano = _ageLer_(abaP).filter(function (p) { return p.id === String(d.plano_id).trim() && _siglaChave_(p.sigla) === sig && !p.apagado_em; })[0];
+  if (!plano) return { ok: false, erro: 'Plano de metas não encontrado.' };
+  if (plano.status !== 'ativo') return { ok: false, codigo: 'plano_encerrado', erro: 'Este plano de metas já foi concluído.' };
+
+  var abaR = _ageAba_(alvo.controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, true);
+  var ja = _ageLer_(abaR).filter(function (r) { return r.id === idEnvio; })[0];
+  if (ja) {
+    if (_siglaChave_(ja.sigla) !== sig) return { ok: false, erro: 'Identificador inválido.' };
+    return _gasFecharRespostaProf_(alvo, agora, { duplicado: true, envio_id: idEnvio });
+  }
+
+  var metasAtivas = _gasParseMetas_(plano.metas_json).filter(function (m) { return m.ativa; });
+  var mapaMetas = {};
+  metasAtivas.forEach(function (m) { mapaMetas[m.id] = m; });
+
+  var dedup = _gasDeduplicarNotas_(d.respostas).filter(function (x) { return !!mapaMetas[x.meta_id]; }).map(function (x) {
+    return { meta_id: x.meta_id, nota: x.nota, versao_meta: mapaMetas[x.meta_id].versao_atual || 1 };
+  });
+  if (!dedup.length) return { ok: false, erro: 'Responda pelo menos uma meta para registrar.' };
+
+  var dataAval = String(d.data || agora.data).trim();
+  if (_lemDia_(dataAval) === null) dataAval = agora.data;
+  var isoResp = dataAval === agora.data ? _gasAgoraIso_() : (dataAval + 'T12:00:00');
+  var sessaoId = d.sessao_id && _ageIdValido_(d.sessao_id) ? String(d.sessao_id).trim() : '';
+  var obsProf = _gasTxt_(d.observacao_prof, 1000, true);
+
+  _ageGravar_(abaR, COLUNAS_RESPOSTAS_GAS, 0, {
+    id: idEnvio,
+    plano_id: plano.id,
+    sigla: alvo.sigla,
+    data: dataAval,
+    respondido_em: isoResp,
+    origem: 'profissional',
+    sessao_id: sessaoId,
+    notas_json: JSON.stringify(dedup),
+    observacao_prof: obsProf,
+    apagado_em: '',
+    apagado_por: ''
+  });
+  _ageGravar_(abaP, COLUNAS_PLANOS_GAS, plano.__linha, { atualizado_em: agora.carimbo });
+  if (dataAval === agora.data) _lembretesCumprir_(alvo.profissionalId, alvo.sigla, 'metas', '');
+  return _gasFecharRespostaProf_(alvo, agora, { envio_id: idEnvio, plano_id: plano.id });
+}
+
+/**
+ * 21.6 (2A): leitura higienizada para o paciente autenticado (blindagem LGPD).
+ * JAMAIS serializa `objetivos`, `problemas`, `analise_json`, `observacao_prof` nem números de T-Score/alertas clínicos.
+ */
+function lerMinhasMetas(sigla) {
+  var paciente = buscarPaciente(sigla);
+  if (!paciente || !_estaAtivo_(paciente.ativo)) return { ok: false, erro: 'Paciente nao encontrado' };
+  var controle = abrirControleDoProfissional(paciente.__profissional_id);
+  var hoje = _lemAgora_().data;
+  if (!controle) return { ok: true, hoje: hoje, planos: [] };
+  var alvo = _siglaChave_(sigla);
+  var abaP = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  if (!abaP) return { ok: true, hoje: hoje, planos: [] };
+  var ativos = _ageLer_(abaP).filter(function (p) { return _siglaChave_(p.sigla) === alvo && !p.apagado_em && p.status === 'ativo'; });
+  if (!ativos.length) return { ok: true, hoje: hoje, planos: [] };
+
+  var abaR = _ageAba_(controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
+  var respsPorPlano = {};
+  if (abaR) {
+    _ageLer_(abaR).forEach(function (r) {
+      if (_siglaChave_(r.sigla) !== alvo || r.apagado_em) return;
+      (respsPorPlano[r.plano_id] = respsPorPlano[r.plano_id] || []).push(r);
+    });
+  }
+
+  var planosPac = ativos.map(function (p) {
+    var metasAtivas = _gasParseMetas_(p.metas_json).filter(function (m) { return m.ativa; });
+    var resps = (respsPorPlano[p.id] || []).slice().sort(function (a, b) {
+      var ka = String(a.respondido_em || a.data || '') + '|' + String(a.id || '');
+      var kb = String(b.respondido_em || b.data || '') + '|' + String(b.id || '');
+      return ka < kb ? -1 : (ka > kb ? 1 : 0);
+    });
+    var respondidoHoje = resps.some(function (r) { return String(r.data || '').slice(0, 10) === hoje; });
+
+    var metasOut = metasAtivas.map(function (m) {
+      var textosNiveis = [m.n_m2, m.n_m1, m.n_0, m.n_p1, m.n_p2];
+      var pontosDegrau = [];
+      resps.forEach(function (r) {
+        var achou = _gasDeduplicarNotas_(r.notas_json).filter(function (x) { return x.meta_id === m.id; })[0];
+        if (!achou) return;
+        var idxOpcao = achou.nota + 2; // 0..4 (degrau 1..5 sem expor números -2..+2)
+        pontosDegrau.push({
+          data: String(r.data || '').slice(0, 10),
+          degrau: idxOpcao + 1,
+          texto: textosNiveis[idxOpcao] || ''
+        });
+      });
+      return {
+        id: m.id,
+        ordem: m.ordem,
+        titulo: m.titulo,
+        degrau_partida: m.nivel_inicial + 3, // 1..3 (onde 3 = meta combinada)
+        degrau_meta: 3,
+        opcoes: textosNiveis.map(function (txt, idx) { return { opcao: idx, texto: txt }; }),
+        evolucao: pontosDegrau
+      };
+    });
+
+    return {
+      id: p.id,
+      titulo: p.titulo,
+      data_inicio: p.data_inicio || '',
+      data_alvo: p.data_alvo || '',
+      respondido_hoje: respondidoHoje,
+      total_registros: resps.length,
+      metas: metasOut
+    };
+  });
+
+  return { ok: true, hoje: hoje, planos: planosPac };
+}
+
+/**
+ * 21.6 (2A): grava autoavaliação do paciente autenticado (`origem: 'paciente'`).
+ * Bloqueia envio em plano concluído/arquivado, exige >= 1 meta respondida, deduplica por meta_id e cumpre lembrete `metas`.
+ */
+function salvarRespostaGas(sigla, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var paciente = buscarPaciente(sigla);
+  if (!paciente || !_estaAtivo_(paciente.ativo)) return { ok: false, erro: 'Paciente nao encontrado' };
+  var controle = abrirControleDoProfissional(paciente.__profissional_id);
+  if (!controle) return { ok: false, erro: 'Controle do profissional não encontrada.' };
+  var alvo = _siglaChave_(sigla);
+  var idEnvio = String(d.id_envio || d.id || '').trim();
+  if (!_gasIdValido_(idEnvio) || !_gasIdValido_(d.plano_id)) return { ok: false, erro: 'Parametros incompletos' };
+
+  var abaP = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  var plano = abaP ? _ageLer_(abaP).filter(function (p) { return p.id === String(d.plano_id).trim() && _siglaChave_(p.sigla) === alvo && !p.apagado_em; })[0] : null;
+  if (!plano) return { ok: false, erro: 'Plano de metas não encontrado.' };
+  if (plano.status !== 'ativo') return { ok: false, codigo: 'plano_encerrado', erro: 'Este plano de metas já foi concluído.' };
+
+  var abaR = _ageAba_(controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, true);
+  var ja = _ageLer_(abaR).filter(function (r) { return r.id === idEnvio; })[0];
+  if (ja) {
+    if (_siglaChave_(ja.sigla) !== alvo) return { ok: false, erro: 'Identificador inválido.' };
+    var lidoDup = lerMinhasMetas(sigla);
+    lidoDup.duplicado = true;
+    return lidoDup;
+  }
+
+  var metasAtivas = _gasParseMetas_(plano.metas_json).filter(function (m) { return m.ativa; });
+  var mapaMetas = {};
+  metasAtivas.forEach(function (m) { mapaMetas[m.id] = m; });
+
+  var dedup = _gasDeduplicarNotas_(d.respostas).filter(function (x) { return !!mapaMetas[x.meta_id]; }).map(function (x) {
+    return { meta_id: x.meta_id, nota: x.nota, versao_meta: mapaMetas[x.meta_id].versao_atual || 1 };
+  });
+  if (!dedup.length) return { ok: false, erro: 'Responda pelo menos uma meta para registrar.' };
+
+  var agora = _lemAgora_();
+  _ageGravar_(abaR, COLUNAS_RESPOSTAS_GAS, 0, {
+    id: idEnvio,
+    plano_id: plano.id,
+    sigla: String(paciente.sigla).trim(),
+    data: agora.data,
+    respondido_em: _gasAgoraIso_(),
+    origem: 'paciente',
+    sessao_id: '',
+    notas_json: JSON.stringify(dedup),
+    observacao_prof: '',
+    apagado_em: '',
+    apagado_por: ''
+  });
+  _ageGravar_(abaP, COLUNAS_PLANOS_GAS, plano.__linha, { atualizado_em: agora.carimbo });
+  _lembretesCumprir_(paciente.__profissional_id, sigla, 'metas', '');
+
+  var atualizado = lerMinhasMetas(sigla);
+  atualizado.envio_id = idEnvio;
+  return atualizado;
+}
+
+/**
+ * 21.6 (2A): assistente IA SMART (`⚡`, gemini-3.5-flash-lite + responseJsonSchema) para sugerir
+ * 3 a 5 metas do plano (`escopo: 'plano'`) ou os 5 níveis de 1 meta (`escopo: 'niveis'`).
+ * Segue Bard-Pondarré et al. (2023, Tabela II): 1ª pessoa observável e variação de 1 única dimensão mensurável.
+ * Devolve apenas rascunho para revisão humana obrigatória (nunca grava na planilha).
+ */
+function profSugerirMetasGas(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var escopo = d.escopo === 'niveis' ? 'niveis' : 'plano';
+  var objetivos = _gasTxt_(d.objetivos, 3000, true);
+  var problemas = _gasTxt_(d.problemas, 3000, true);
+  var tituloPlano = _gasTxt_(d.titulo_plano, 255, false);
+  var tituloMeta = _gasTxt_(d.titulo_meta, 255, false);
+  var dataInicio = String(d.data_inicio || '').trim();
+  var dataAlvo = String(d.data_alvo || '').trim();
+
+  if (escopo === 'niveis' && !tituloMeta) {
+    return { ok: false, erro: 'Informe o título da meta antes de sugerir os 5 níveis com IA.' };
+  }
+  if (escopo === 'plano' && !objetivos && !problemas && !tituloPlano) {
+    return { ok: false, erro: 'Preencha os objetivos gerais ou a lista de problemas para sugerir metas com IA.' };
+  }
+
+  var niSug = [-2, -1, 0].indexOf(Number(d.nivel_inicial)) !== -1 ? Number(d.nivel_inicial) : -2;
+  var instrucao = [
+    'Você é um psicólogo clínico especialista em Terapia Cognitivo-Comportamental (TCC) e Goal Attainment Scaling (GAS — Kiresuk & Sherman, 1968; Turner-Stokes, 2009; Bard-Pondarré et al., 2023).',
+    escopo === 'niveis'
+      ? 'Elabore os 5 níveis descritivos (-2, -1, 0, +1, +2) em português do Brasil para a meta informada.'
+      : 'Sugira entre 3 e 5 metas terapêuticas SMART em português do Brasil, cada uma com seus 5 níveis descritivos (-2, -1, 0, +1, +2).',
+    'Regras metodológicas estritas (Tabela II de Bard-Pondarré et al., 2023):',
+    '1. Escreva TODAS as descrições dos níveis em 1ª pessoa do singular, de forma concreta, comportamental e diretamente observável pelo paciente no cotidiano (ex.: "Consigo...", "Realizo...", "Não consigo...").',
+    '2. REGRA DE UMA ÚNICA DIMENSÃO POR META: entre os níveis -2 e +2 de uma mesma meta, varie APENAS UMA variável mensurável (somente frequência semanal, OU somente duração, OU somente grau de autonomia/suporte). PROIBIDO misturar duas variáveis mudando ao mesmo tempo.',
+    '3. Garanta progressão estritamente crescente e monotônica de -2 (pior desempenho) até +2 (melhor desempenho), SEM lacunas numéricas e SEM sobreposição entre faixas vizinhas.',
+    '4. Calibre o nível 0 como o resultado realista esperado ao final do prazo do plano, e o nível +2 como o cenário ideal/aspiracional. Se nivel_inicial for -2, descreva a linha de base atual em -2 e um avanço intermediário em -1; se nivel_inicial for -1, descreva a linha de base atual em -1 e eventual piora/recaída em -2; se nivel_inicial for 0 (meta de manutenção / prevenção de recaída), descreva a manutenção atual em 0, sinais de recaída em -1/-2 e expansão de repertório em +1/+2.',
+    '5. Nunca mencione prescrição ou ajuste de medicamentos nem termos diagnósticos estigmatizantes nos textos que o paciente lerá.'
+  ].join('\n');
+
+  var itemMetaSchema = {
+    type: 'object',
+    required: ['titulo', 'nivel_inicial', 'dimensao_variada', 'n_m2', 'n_m1', 'n_0', 'n_p1', 'n_p2'],
+    properties: {
+      titulo: { type: 'string' },
+      nivel_inicial: { type: 'integer' },
+      dimensao_variada: { type: 'string' },
+      n_m2: { type: 'string' },
+      n_m1: { type: 'string' },
+      n_0: { type: 'string' },
+      n_p1: { type: 'string' },
+      n_p2: { type: 'string' }
+    }
+  };
+  var esquema = escopo === 'niveis'
+    ? itemMetaSchema
+    : { type: 'object', required: ['metas'], properties: { metas: { type: 'array', items: itemMetaSchema } } };
+
+  var entrada = {
+    escopo: escopo,
+    titulo_plano: tituloPlano,
+    data_inicio: dataInicio,
+    data_alvo: dataAlvo,
+    objetivos_gerais: objetivos,
+    lista_problemas: problemas,
+    titulo_meta: tituloMeta,
+    nivel_inicial_solicitado: niSug
+  };
+
+  var resp = _iaChamarGemini_(instrucao, entrada, esquema);
+  if (!resp.ok) return resp;
+
+  var validarItem = function (m) {
+    if (!m || typeof m !== 'object') return null;
+    var tit = _gasTxt_(m.titulo || tituloMeta, 255, false);
+    var nm2 = _gasTxt_(m.n_m2, 500, false);
+    var nm1 = _gasTxt_(m.n_m1, 500, false);
+    var n0 = _gasTxt_(m.n_0, 500, false);
+    var np1 = _gasTxt_(m.n_p1, 500, false);
+    var np2 = _gasTxt_(m.n_p2, 500, false);
+    if (!tit || !nm2 || !nm1 || !n0 || !np1 || !np2) return null;
+    var unicos = {};
+    [nm2, nm1, n0, np1, np2].forEach(function (t) { unicos[t.toLowerCase()] = true; });
+    if (Object.keys(unicos).length < 5) return null; // rejeita níveis duplicados/ambíguos
+    var ni = [-2, -1, 0].indexOf(Number(m.nivel_inicial)) !== -1 ? Number(m.nivel_inicial) : niSug;
+    return {
+      titulo: tit,
+      nivel_inicial: escopo === 'niveis' ? niSug : ni,
+      dimensao_variada: _gasTxt_(m.dimensao_variada, 120, false),
+      n_m2: nm2, n_m1: nm1, n_0: n0, n_p1: np1, n_p2: np2
+    };
+  };
+
+  if (escopo === 'niveis') {
+    var um = validarItem(resp.dados);
+    if (!um) return { ok: false, codigo: 'falha_ia', erro: 'A sugestão da IA veio incompleta. Tente novamente.' };
+    return { ok: true, escopo: 'niveis', meta: um, requer_revisao: true };
+  }
+
+  var listaBruta = Array.isArray(resp.dados.metas) ? resp.dados.metas : [];
+  var metasValidas = listaBruta.map(validarItem).filter(Boolean).slice(0, 5);
+  if (!metasValidas.length) return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível gerar sugestões válidas agora. Tente novamente.' };
+  return { ok: true, escopo: 'plano', metas: metasValidas, requer_revisao: true };
+}
+
+function _gasLimparVicioChatbot_(txt) {
+  return String(txt || '')
+    .replace(/\n*\s*(Se desejar,?\s*posso|Caso queira,?\s*posso|Estou à disposição|Fico à disposição|Posso elaborar)[^\n]*$/gi, '')
+    .trim();
+}
+
+function _gasNormalizarAnaliseIa_(bruto, ultimoEnvioId, serie, agoraCarimbo) {
+  var d = bruto && typeof bruto === 'object' ? bruto : {};
+  var sintese = _gasLimparVicioChatbot_(_gasTxt_(d.sintese_geral, 3500, true));
+  var tendencias = _gasLimparVicioChatbot_(_gasTxt_(d.tendencias_padroes, 3500, true));
+  if (!sintese) return null;
+  var porMeta = (Array.isArray(d.analise_por_meta) ? d.analise_por_meta : []).slice(0, 5).map(function (m, idx) {
+    return {
+      ordem: parseInt(m && m.ordem, 10) || (idx + 1),
+      titulo: _gasTxt_(m && m.titulo, 255, false),
+      analise: _gasLimparVicioChatbot_(_gasTxt_(m && m.analise, 2000, true))
+    };
+  }).filter(function (m) { return m.titulo || m.analise; });
+  var recs = (Array.isArray(d.recomendacoes_clinicas) ? d.recomendacoes_clinicas : []).slice(0, 6).map(function (r) {
+    var ev = String((r && r.nivel_evidencia) || 'A').trim().toUpperCase();
+    if (ev !== 'A' && ev !== 'B') ev = 'B';
+    return {
+      titulo: _gasTxt_(r && r.titulo, 160, false),
+      intervencao: _gasLimparVicioChatbot_(_gasTxt_(r && r.intervencao, 1500, true)),
+      nivel_evidencia: ev
+    };
+  }).filter(function (r) { return r.titulo && r.intervencao; });
+
+  return {
+    sintese_geral: sintese,
+    analise_por_meta: porMeta,
+    tendencias_padroes: tendencias,
+    recomendacoes_clinicas: recs,
+    t_inicial_na_analise: serie ? serie.t_inicial : null,
+    t_atual_na_analise: serie ? serie.t_atual : null,
+    delta_t_na_analise: serie ? serie.delta_t : null,
+    ultimo_envio_id: String(ultimoEnvioId || ''),
+    gerada_em: agoraCarimbo
+  };
+}
+
+function _gasPersistirAnaliseBatch_(controle, sig, planoId, ultimoEnvioId, dadosJson) {
+  var abaP = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  if (!abaP) return { ok: false, erro: 'Plano de metas não encontrado.' };
+  var plano = _ageLer_(abaP).filter(function (p) { return p.id === planoId && _siglaChave_(p.sigla) === sig && !p.apagado_em; })[0];
+  if (!plano) return { ok: false, erro: 'Plano de metas não encontrado.' };
+  var abaR = _ageAba_(controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
+  var resps = abaR ? _ageLer_(abaR).filter(function (r) { return r.plano_id === planoId && _siglaChave_(r.sigla) === sig; }) : [];
+  var agora = _lemAgora_();
+  var serie = _gasCalcularSerie_(plano, resps, agora.data);
+  var analise = _gasNormalizarAnaliseIa_(dadosJson, ultimoEnvioId || serie.ultimo_envio_id, serie, agora.carimbo);
+  if (!analise) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da análise longitudinal veio incompleta.' };
+  try {
+    _comTrava_(function () {
+      var abaW = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, true);
+      _ageEsquecer_(abaW);
+      var rowW = _ageLer_(abaW).filter(function (x) { return x.id === planoId && !x.apagado_em; })[0];
+      if (rowW) _ageGravar_(abaW, COLUNAS_PLANOS_GAS, rowW.__linha, { analise_json: JSON.stringify(analise), atualizado_em: agora.carimbo });
+    });
+  } catch (erroTrava) {
+    if (!erroTrava || erroTrava.message !== ERRO_TRAVA) throw erroTrava;
+    return { ok: false, erro: MSG_OCUPADO };
+  }
+  return { ok: true, analise: analise };
+}
+
+/**
+ * 21.6 (2A): Análise Longitudinal GAS (`⚡ Gerar agora` ou `🌙 Em segundo plano -50%` via Batch API).
+ * Entrega todos os T-Scores, deltas, faixas e flags `repetida_anterior` pré-calculados ao modelo,
+ * com trava estrita CFP (proibido prescrever/ajustar medicação, inventar sexo/idade ou recalcular T-Score).
+ */
+function profAnalisarGasIa(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  if (!_gasIdValido_(d.id_envio) || !_gasIdValido_(d.plano_id)) return { ok: false, erro: 'Parametros incompletos' };
+  var planoId = String(d.plano_id).trim();
+
+  var abaP = _ageAba_(alvo.controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
+  var plano = abaP ? _ageLer_(abaP).filter(function (p) { return p.id === planoId && _siglaChave_(p.sigla) === sig && !p.apagado_em; })[0] : null;
+  if (!plano) return { ok: false, erro: 'Plano de metas não encontrado.' };
+
+  var abaR = _ageAba_(alvo.controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
+  var resps = abaR ? _ageLer_(abaR).filter(function (r) { return r.plano_id === planoId && _siglaChave_(r.sigla) === sig; }) : [];
+  var agora = _lemAgora_();
+  var serie = _gasCalcularSerie_(plano, resps, agora.data);
+  if (!serie.avaliacoes.length) {
+    return { ok: false, codigo: 'sem_avaliacoes', erro: 'Registre pelo menos uma avaliação antes de gerar a análise longitudinal.' };
+  }
+
+  var instrucao = [
+    'Você é um assistente clínico de Psicologia Baseada em Evidências do sistema COGNIATIVO, especializado em Monitoramento Baseado em Medidas (MBC) e Goal Attainment Scaling (GAS — Kiresuk & Sherman, 1968; Turner-Stokes, 2009).',
+    'Elabore uma análise longitudinal clínica, técnica e objetiva em português do Brasil sobre a evolução do plano de metas.',
+    'PROIBIÇÕES E REGRAS ESTRITAS:',
+    '1. PROIBIDO recalcular T-Score ou contradizer os valores pré-calculados pelo servidor (`t_inicial`, `t_atual`, `delta_t_inicial`, `faixa_rotulo` e `t_score` de cada data). Cite exatamente os números fornecidos.',
+    '2. PROIBIDO tratar meta com `repetida_anterior: true` como resposta nova daquela data: quando `repetida_anterior` for `true`, explicite que a meta não foi respondida naquele envio e manteve a última nota conhecida por carry-forward.',
+    '3. PROIBIDO inferir ou inventar sexo, gênero ou idade não informados (use "a pessoa atendida" ou "o(a) paciente").',
+    '4. PROIBIDO sugerir prescrição, introdução, suspensão ou ajuste de medicação psiquiátrica. Mantenha 100% das recomendações dentro do escopo legal do psicólogo (CFP): intervenções psicológicas com evidência nível A ou B (TCC, Ativação Comportamental, Exposição Gradual, Reestruturação Cognitiva, ACT, DBT, treino de habilidades, higiene comportamental) e ajustes metodológicos SMART na calibração da própria GAS.',
+    '5. PROIBIDO encerrar textos com frases conversacionais de chatbot (como "Se desejar, posso...", "Estou à disposição"). Escreva em registro documental clínico em 3ª pessoa.'
+  ].join('\n');
+
+  var esquema = {
+    type: 'object',
+    required: ['sintese_geral', 'analise_por_meta', 'tendencias_padroes', 'recomendacoes_clinicas'],
+    properties: {
+      sintese_geral: { type: 'string' },
+      analise_por_meta: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['ordem', 'titulo', 'analise'],
+          properties: {
+            ordem: { type: 'integer' },
+            titulo: { type: 'string' },
+            analise: { type: 'string' }
+          }
+        }
+      },
+      tendencias_padroes: { type: 'string' },
+      recomendacoes_clinicas: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['titulo', 'intervencao', 'nivel_evidencia'],
+          properties: {
+            titulo: { type: 'string' },
+            intervencao: { type: 'string' },
+            nivel_evidencia: { type: 'string', enum: ['A', 'B'] }
+          }
+        }
+      }
+    }
+  };
+
+  var payloadIa = {
+    plano: {
+      titulo: plano.titulo,
+      status: plano.status,
+      data_inicio: plano.data_inicio,
+      data_alvo: plano.data_alvo || null,
+      objetivos_gerais: plano.objetivos || null,
+      lista_problemas: plano.problemas || null
+    },
+    metricas_autoritativas: {
+      t_inicial: serie.t_inicial,
+      t_atual: serie.t_atual,
+      delta_t_inicial: serie.delta_t,
+      faixa_atual: serie.faixa_rotulo,
+      total_avaliacoes: serie.total_avaliacoes
+    },
+    metas: serie.metas_ativas.map(function (m) {
+      var est = serie.estado_metas.filter(function (e) { return e.id === m.id; })[0] || {};
+      return {
+        ordem: m.ordem,
+        titulo: m.titulo,
+        nivel_inicial: m.nivel_inicial,
+        niveis: { '-2': m.n_m2, '-1': m.n_m1, '0': m.n_0, '+1': m.n_p1, '+2': m.n_p2 },
+        nota_atual: est.nota_atual,
+        posicao_atual: est.nivel_rotulo,
+        movimento_desde_inicio: est.movimento_inicio
+      };
+    }),
+    serie_temporal: serie.avaliacoes.map(function (av) {
+      return {
+        data: av.data,
+        origem: av.origem,
+        t_score: av.t_score,
+        delta_desde_inicio: av.delta_inicial,
+        delta_desde_anterior: av.delta_anterior,
+        envio_parcial: av.parcial,
+        observacao_profissional: av.observacao_prof || null,
+        metas_no_envio: av.metas.map(function (mm) {
+          return {
+            ordem: mm.ordem,
+            nota: mm.nota,
+            posicao: mm.nivel_rotulo,
+            movimento_anterior: mm.movimento_anterior,
+            repetida_anterior: mm.repetida_anterior
+          };
+        })
+      };
+    })
+  };
+
+  var inputHash = _iaSha256_([IA_VERSAO_PROMPT, 'gas_analise', plano.id, plano.atualizado_em, serie.ultimo_envio_id, String(serie.total_avaliacoes)].join('|'));
+
+  if (d.modo === 'segundo_plano') {
+    var jobIdG = 'ia-' + String(d.id_envio).trim();
+    var abaFilaG = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+    if (abaFilaG) {
+      var filasG = _ageLer_(abaFilaG);
+      var dupG = filasG.filter(function (x) { return x.id === jobIdG; })[0];
+      if (dupG) return dupG.estado === 'processando' ? { ok: true, estado: 'processando', job_id: dupG.id, plano_id: planoId } : _iaConsultarUmBatch_(alvo.controle, alvo.profissionalId, dupG, false);
+      if (d.forcar !== true) {
+        var ativoG = filasG.filter(function (x) { return _siglaChave_(x.sigla) === sig && x.sessao_id === planoId && x.alvo === 'gas_analise' && x.estado === 'processando'; })[0];
+        if (ativoG) return { ok: true, estado: 'processando', job_id: ativoG.id, plano_id: planoId };
+      }
+    }
+    var subG = _iaEnviarBatchGemini_('gas_analise', jobIdG, instrucao, payloadIa, esquema);
+    if (!subG.ok) return subG;
+    try {
+      _iaRegistrarJobBatch_(alvo.controle, {
+        id: jobIdG, sigla: sig, sessao_id: planoId, alvo: 'gas_analise', modelo: '',
+        blocos_json: '', tipo_sessao: '', input_hash: inputHash,
+        batch_name: subG.batchName, estado: 'processando', arquivo_id: '', erro: '',
+        criado_em: agora.carimbo, concluido_em: '', envio_id: serie.ultimo_envio_id, gemini_file_name: ''
+      }, true);
+    } catch (erroTravaG) {
+      if (!erroTravaG || erroTravaG.message !== ERRO_TRAVA) throw erroTravaG;
+      return { ok: false, erro: MSG_OCUPADO };
+    }
+    return { ok: true, modo: 'segundo_plano', estado: 'processando', job_id: jobIdG, plano_id: planoId };
+  }
+
+  var resp = _iaChamarGemini_(instrucao, payloadIa, esquema);
+  if (!resp.ok) return resp;
+  var pers = _gasPersistirAnaliseBatch_(alvo.controle, sig, planoId, serie.ultimo_envio_id, resp.dados);
+  if (!pers.ok) return pers;
+  return _gasFecharRespostaProf_(alvo, _lemAgora_(), { plano_id: planoId, analise: pers.analise });
 }
 
 /**
@@ -14555,6 +15829,10 @@ function _inicioPorPaciente_(c, agora) {
     Object.keys(age.pedidos).forEach(function (sig) { if (c.pacs[sig] && !c.pacs[sig].excluido) de(sig).pedidos_agenda = age.pedidos[sig]; });
     Object.keys(age.eventos).forEach(function (sig) { if (c.pacs[sig] && !c.pacs[sig].excluido) de(sig).eventos_agenda = age.eventos[sig]; });
   } catch (erroAge) { console.error('inicio: pedidos da agenda nao foram junto: ' + String(erroAge && erroAge.message || erroAge).slice(0, 120)); }
+  try {
+    var gasIni = _gasDoInicio_(c.controle, agora.data);
+    Object.keys(gasIni).forEach(function (sig) { if (c.pacs[sig] && !c.pacs[sig].excluido) de(sig).metas_gas = gasIni[sig]; });
+  } catch (erroGasIni) { console.error('inicio: metas GAS nao foram junto: ' + String(erroGasIni && erroGasIni.message || erroGasIni).slice(0, 120)); }
   return mapa;
 }
 
@@ -14569,7 +15847,9 @@ function profLerFinanceiro(s, p) {
   var alvo = _ageProf_(s);
   if (!alvo.ok) return alvo;
   p = p && typeof p === 'object' ? p : {};
-  return _loteCom_(alvo.controle, _loteFin_().concat([ABA_PEDIDOS_AGENDA, ABA_LEMBRETES_AGENDA, ABA_ENVIOS_EMAIL, ABA_MENSAGENS]), function () { return _finLerDe_(alvo, p); }); // 14.45
+  var extrasLote = [ABA_PEDIDOS_AGENDA, ABA_LEMBRETES_AGENDA, ABA_ENVIOS_EMAIL, ABA_MENSAGENS];
+  if (p.so === 'inicio' && p.por_paciente === true) extrasLote = extrasLote.concat([ABA_PLANOS_GAS, ABA_RESPOSTAS_GAS]);
+  return _loteCom_(alvo.controle, _loteFin_().concat(extrasLote), function () { return _finLerDe_(alvo, p); }); // 14.45 + 21.6
 }
 function _finLerDe_(alvo, p) {
   var c = _finCtx_(alvo.controle), agora = _lemAgora_();

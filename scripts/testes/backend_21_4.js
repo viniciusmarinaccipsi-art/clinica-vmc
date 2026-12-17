@@ -237,7 +237,7 @@ tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   ok('T1 VERSAO_PACOTE = 21.4 ou posterior', /^21\.([4-9]|\d{2})/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
   const novas = ['profSalvarConsentimento', 'profEnvioIniciar', 'profEnvioParte', 'profLerEnvio', 'profRemoverEnvio'];
-  ok('T2 cinco ações novas, todas com crachá; 123 no doPost (117 até o 21.4; 21.4.1 trouxe profExtrairEnvio; 21.4.3 +2; 21.4.5 +3)', novas.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1 && src.indexOf("case '" + a + "'") !== -1) && (src.match(/\n      case '/g) || []).length === 131);
+  ok('T2 cinco ações novas, todas com crachá; 123 no doPost (117 até o 21.4; 21.4.1 trouxe profExtrairEnvio; 21.4.3 +2; 21.4.5 +3)', novas.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1 && src.indexOf("case '" + a + "'") !== -1) && (src.match(/\n      case '/g) || []).length === 137);
   ok('T3 na trava: remover entra na lista; consentimento (21.4.5) e partes entram na trava so para gravar na planilha (Meet e arquivos fora da trava)', S('ACOES_COM_TRAVA').indexOf('profSalvarConsentimento') === -1 && S('ACOES_COM_TRAVA').indexOf('profRemoverEnvio') !== -1 && S('ACOES_COM_TRAVA').indexOf('profEnvioParte') === -1 && S('ACOES_COM_TRAVA').indexOf('profEnvioIniciar') === -1);
   ok('T4 colunas das abas novas e os limites', S('COLUNAS_CONSENTIMENTO').join() === 'id,sigla,resposta,data,salvo_em,salvo_por' && S('COLUNAS_ENVIOS_SESSAO').slice(0, 14).join() === 'id,sigla,sessao_id,tipo,nome,mime,tamanho,arquivo_id,estado,consentimento_de,enviado_em,removido_em,texto_id,texto_paginas' && // 21.4.1+21.4.7: colunas estendidas no fim
 
