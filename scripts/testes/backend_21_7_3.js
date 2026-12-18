@@ -142,14 +142,17 @@ av(`(function () {
   });
 })()`);
 
-console.log('A. Baseline Pacote 21.7.3');
+console.log('A. Baseline Pacote 21.7.3 / 21.7.3.1');
 tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
-  ok('A1 VERSAO_PACOTE === 21.7.3, IA_VERSAO_PROMPT === 1c1-v3, 143 acoes e 12 abas',
-    S('VERSAO_PACOTE') === '21.7.3' &&
-    S('IA_VERSAO_PROMPT') === '1c1-v3' &&
+  const vp = S('VERSAO_PACOTE');
+  const ip = S('IA_VERSAO_PROMPT');
+  ok('A1 VERSAO_PACOTE >= 21.7.3 (21.7.3.1), IA_VERSAO_PROMPT >= 1c1-v3 (1c1-v4), 143 acoes e 12 abas',
+    /^21\.7\.3(\.\d+)?$/.test(vp) &&
+    /^1c1-v([3-9]|\d{2,})$/.test(ip) &&
     (src.match(/\n      case '/g) || []).length === 143 &&
-    S('_loteProntuario_()').length === 12);
+    S('_loteProntuario_()').length === 12,
+    { vp, ip });
 });
 
 console.log('B. Heuristica Profissional vs Paciente em _meetParseMarkdown_ (ERR-10)');
@@ -259,6 +262,42 @@ tenta('C', () => {
     /nextSessionThemes/.test(ULTIMA_CHAMADA_IA.instrucao) &&
     /PROIBIDO preencher com frases burocr/.test(ULTIMA_CHAMADA_IA.instrucao),
     { rIa, instr: ULTIMA_CHAMADA_IA && ULTIMA_CHAMADA_IA.instrucao.slice(-360) });
+});
+
+console.log('D. Hotfix 21.7.3.1 — nextSteps alinhado a Regra 6 (1c1-v4) e fallback legado _iaLerTextoSessao_');
+tenta('D', () => {
+  const papelNext = S("_iaPapelBlocoNota_('nextSteps', 'Tarefa de casa')");
+  ok('D1 IA_VERSAO_PROMPT === 1c1-v4 e nextSteps pede string vazia sem frase burocratica',
+    S('VERSAO_PACOTE') === '21.7.3.1' &&
+    S('IA_VERSAO_PROMPT') === '1c1-v4' &&
+    /retorne string vazia \(""\)/.test(papelNext) &&
+    !/declare em 1 frase objetiva/i.test(papelNext),
+    { papelNext });
+
+  const SES2 = uuid();
+  prof('profSalvarSessao', { periodo: PER, dados: { id: SES2, sigla: PAC, data: '2026-12-18', hora: '14:00', duracao_min: 50, modalidade: 'online', valor: '250', notas: '', avisos: [] } });
+  const mdLegado = [
+    '## Transcrição',
+    '### 00:00:05',
+    '**João Silva:** Comecei a semana bem cansado e ansioso.',
+    '**Psi. Vinícius Cardim:** Vamos olhar juntos o que mais pesou nessa semana.'
+  ].join('\n');
+  av(`(function () {
+    var pasta = _envioPasta_('PROF_NP', '${PAC}');
+    var arq = pasta.createFile('Transcrição do Meet (18/12/2026).txt', ${JSON.stringify(mdLegado)}, MimeType.PLAIN_TEXT);
+    var abaE = _ageAba_(ctrl, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, true);
+    _ageGravar_(abaE, COLUNAS_ENVIOS_SESSAO, 0, {
+      id: 'en-legado-21731', sigla: '${PAC}', sessao_id: '${SES2}', tipo: 'txt', nome: 'Transcrição do Meet (18/12/2026).txt',
+      mime: 'text/plain', tamanho: String(${mdLegado.length}), arquivo_id: arq.getId(), estado: 'texto',
+      consentimento_de: '', enviado_em: '2026-12-18 14:55', removido_em: '', texto_id: ''
+    });
+  })()`);
+  const lido = av(`_iaLerTextoSessao_(ctrl, '${PAC}', '${SES2}', '', 'Vinicius Marinacci Cardim')`);
+  ok('D2 _iaLerTextoSessao_ fallback legado passa nomeProf e resolve nomePac sem inverter falantes',
+    lido && lido.ok &&
+    /Paciente:\s*Comecei a semana/.test(lido.texto) &&
+    /Profissional:\s*Vamos olhar juntos/.test(lido.texto),
+    { lido });
 });
 
 console.log('\nResultado: ' + passou + ' ok, ' + falhas + ' falha(s)');

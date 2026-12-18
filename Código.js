@@ -97,7 +97,7 @@
 // Google Meet 3 guias (cirilico/tailandes inline e isolado, limpeza retroativa em _iaNormalizarDiarizacao_ e preservacao do Markdown bruto) (17/12/2026)
 // Pacote 21.7.2 — Ingestao nativa de transcricoes externas (.md Noa Notes, HumanTrack e Google Meet presencial sem falantes),
 // parser deterministico com alertas de integridade, sanitizacao e diarizacao IA paralela (UrlFetchApp.fetchAll em Agora + Batch -50%) e mascara completa (18/12/2026)
-var VERSAO_PACOTE = '21.7.3';
+var VERSAO_PACOTE = '21.7.3.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -7427,7 +7427,7 @@ var NOTAS_MODELOS_BLOCOS = {
 var NOTAS_BLOCO_MAX = 10000, NOTAS_TOTAL_MAX = 45000, NOTAS_BLOCOS_MAX = 30;
 var IA_MODELO_PADRAO = 'gemini-3.5-flash-lite';
 var IA_MODELO_SANITIZACAO = 'gemini-3-flash-preview'; // 21.7.2: calibrado na Fase 0 (12,2 s, 99,3% retencao, 86/14 vs 88/12 gabarito); fallback IA_MODELO_PADRAO
-var IA_VERSAO_PROMPT = '1c1-v3';
+var IA_VERSAO_PROMPT = '1c1-v4';
 var IA_CACHE_SEG = 1800;
 var IA_TEXTO_MAX = 180000;
 var ABA_FILA_IA = 'Fila_IA';
@@ -9888,9 +9888,16 @@ function _profNomeCompleto_(profissionalId) {
   return String((p && (p.nome_completo || p.nome)) || '').trim();
 }
 
-function _pacienteNomeParaDiar_(paciente) {
-  if (!paciente || typeof paciente !== 'object') return '';
-  return String(paciente.ind_nome || paciente.nome_completo || paciente.nome || '').trim();
+function _pacienteNomeParaDiar_(pacienteOuControle, sigOpt) {
+  var p = pacienteOuControle;
+  if (sigOpt !== undefined && sigOpt !== null && pacienteOuControle) {
+    try {
+      var mapa = _agePacientes_(pacienteOuControle);
+      p = (mapa && mapa[_siglaChave_(sigOpt)]) || null;
+    } catch (ePac) { p = null; }
+  }
+  if (!p || typeof p !== 'object') return '';
+  return String(p.ind_nome || p.nome_completo || p.nome || '').trim();
 }
 
 function _meetEhImportacao_(linha) {
@@ -10531,7 +10538,7 @@ function _iaDetectarFonte_(texto) {
   return /(?:^|\n)\s*#*\s*(?:Notas\s+r[aá]pidas|Notas\s+completas|Observa[cç][oõ]es|Resumo)\b[\s\S]{1,40000}(?:^|\n)\s*#*\s*Transcri[cç][aã]o\b/i.test(s) && /\b\d{1,2}:\d{2}:\d{2}\b/.test(s) ? 'MEET_EXPORT_FULL' : 'SESSION_TEXT';
 }
 
-function _iaLerTextoSessao_(controle, sig, sessaoId, envioId) {
+function _iaLerTextoSessao_(controle, sig, sessaoId, envioId, nomeProfissional, nomePaciente) {
   var lista = _ageLer_(_ageAba_(controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false)).filter(function (x) {
     return _siglaChave_(x.sigla) === sig && !x.removido_em && x.sessao_id === sessaoId && (x.tipo === 'txt' || !!x.texto_id);
   });
@@ -10549,7 +10556,9 @@ function _iaLerTextoSessao_(controle, sig, sessaoId, envioId) {
   try {
     var txt = String(DriveApp.getFileById(arqId).getBlob().getDataAsString('UTF-8') || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
     if (!esc.texto_id && _meetEhImportacao_(esc)) {
-      var rep = _meetParseMarkdown_(txt, '');
+      var nomeProf = String(nomeProfissional || '').trim();
+      var nomePac = String(nomePaciente || '').trim() || _pacienteNomeParaDiar_(controle, sig);
+      var rep = _meetParseMarkdown_(txt, nomeProf, nomePac);
       if (rep && rep.texto) txt = rep.texto;
     }
     if (!txt) return { ok: false, codigo: 'sem_texto' };
@@ -12146,7 +12155,7 @@ function _iaPapelBlocoNota_(k, t) {
     return '3 a 6 itens em lista Markdown ("- **<Técnica, processo ou manejo aplicado>:** ...") descrevendo perguntas, psicoeducação, validações, exercícios ou intervenções conduzidos pelo profissional junto com a reação observada na pessoa atendida (sem usar o rótulo fixo "Relato da pessoa atendida:").';
   }
   if (k === 'nextSteps') {
-    return 'Lista objetiva apenas com acordos, tarefas, automonitoramentos e encaminhamentos concretos combinados na sessão, usando "- **Paciente:** ..." e/ou "- **Profissional:** ...". Não inclua despedidas ou votos sociais; se não houve combinado formal, declare em 1 frase objetiva.';
+    return 'Lista objetiva apenas com acordos, tarefas, automonitoramentos e encaminhamentos concretos combinados na sessão, usando "- **Paciente:** ..." e/ou "- **Profissional:** ...". Não inclua despedidas ou votos sociais; se não houve combinado, tarefa ou encaminhamento concreto na transcrição, retorne string vazia ("").';
   }
   if (k === 'nextSessionThemes') {
     return '3 a 5 fios clínicos em aberto derivados da sessão ("- **<Tema para retomar>:** por que ficou em aberto e o que investigar ou acompanhar na próxima sessão"), mesmo quando a pessoa atendida não pautou explicitamente a sessão seguinte.';
@@ -12323,7 +12332,7 @@ function profGerarNotasIA(s, siglaPaciente, dados) {
     if (!blocosAlvo.length) return { ok: false, erro: 'Todos os blocos desta sessão já têm texto ou estão marcados como privados.' };
   }
 
-  var fonte = _iaLerTextoSessao_(alvo.controle, sig, sessao.id, d.envio_id);
+  var fonte = _iaLerTextoSessao_(alvo.controle, sig, sessao.id, d.envio_id, _profNomeCompleto_(alvo.profissionalId), _pacienteNomeParaDiar_(alvo.paciente));
   if (!fonte.ok) {
     return fonte.codigo === 'sem_texto'
       ? { ok: false, codigo: 'sem_texto', erro: 'Envie o texto da sessão (TXT, Word ou PDF) na aba Envio da sessão antes de gerar as notas.' }
@@ -12454,7 +12463,7 @@ function profGerarEvolucaoIA(s, siglaPaciente, dados) {
       if (plano) notasPublicas.push({ titulo: String(b.t || ''), texto: plano });
     });
   }
-  var fonte = _iaLerTextoSessao_(alvo.controle, sig, sessao.id, d.envio_id);
+  var fonte = _iaLerTextoSessao_(alvo.controle, sig, sessao.id, d.envio_id, _profNomeCompleto_(alvo.profissionalId), _pacienteNomeParaDiar_(alvo.paciente));
   if (!notasPublicas.length && !fonte.ok) {
     return fonte.codigo === 'erro_leitura'
       ? { ok: false, erro: fonte.erro }
@@ -14805,7 +14814,7 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
       if (txtPlano) notasPublicas.push({ titulo: String(b.t || ''), texto: txtPlano });
     });
   }
-  var fonte = _iaLerTextoSessao_(alvo.controle, sig, sessao.id, d.envio_id);
+  var fonte = _iaLerTextoSessao_(alvo.controle, sig, sessao.id, d.envio_id, _profNomeCompleto_(alvo.profissionalId), _pacienteNomeParaDiar_(alvo.paciente));
   if (!notasPublicas.length && !fonte.ok) {
     return fonte.codigo === 'erro_leitura'
       ? { ok: false, erro: fonte.erro }
