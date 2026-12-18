@@ -175,8 +175,8 @@ av(`(function () {
 console.log('A. Baseline e marcadores do Pacote 21.7.1');
 tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
-  ok('A1 VERSAO_PACOTE === 21.7.1, IA_VERSAO_PROMPT === 1c1-v2, 143 ações no doPost e 12 abas em _loteProntuario_',
-    S('VERSAO_PACOTE') === '21.7.1' &&
+  ok('A1 VERSAO_PACOTE >= 21.7.1, IA_VERSAO_PROMPT === 1c1-v2, 143 ações no doPost e 12 abas em _loteProntuario_',
+    /^21\.(7\.[1-9]|[89]|\d{2})/.test(S('VERSAO_PACOTE')) &&
     S('IA_VERSAO_PROMPT') === '1c1-v2' &&
     (src.match(/\n      case '/g) || []).length === 143 &&
     S('_loteProntuario_()').length === 12);

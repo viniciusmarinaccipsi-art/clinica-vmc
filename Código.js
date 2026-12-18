@@ -95,7 +95,9 @@
 // Pacote 21.7.1 — Notas da sessao com lente clinica por abordagem e guia por chave k (IA_VERSAO_PROMPT 1c1-v2 + bypass cacheEnvio com forcar),
 // Evolucao CFP com Registro formal (2-4 frases) + medidas objetivas (Escalas/GAS da janela sem observacao_prof) e higienizacao final do
 // Google Meet 3 guias (cirilico/tailandes inline e isolado, limpeza retroativa em _iaNormalizarDiarizacao_ e preservacao do Markdown bruto) (17/12/2026)
-var VERSAO_PACOTE = '21.7.1';
+// Pacote 21.7.2 — Ingestao nativa de transcricoes externas (.md Noa Notes, HumanTrack e Google Meet presencial sem falantes),
+// parser deterministico com alertas de integridade, sanitizacao e diarizacao IA paralela (UrlFetchApp.fetchAll em Agora + Batch -50%) e mascara completa (18/12/2026)
+var VERSAO_PACOTE = '21.7.2';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -7424,6 +7426,7 @@ var NOTAS_MODELOS_BLOCOS = {
 };
 var NOTAS_BLOCO_MAX = 10000, NOTAS_TOTAL_MAX = 45000, NOTAS_BLOCOS_MAX = 30;
 var IA_MODELO_PADRAO = 'gemini-3.5-flash-lite';
+var IA_MODELO_SANITIZACAO = 'gemini-3-flash-preview'; // 21.7.2: calibrado na Fase 0 (12,2 s, 99,3% retencao, 86/14 vs 88/12 gabarito); fallback IA_MODELO_PADRAO
 var IA_VERSAO_PROMPT = '1c1-v2';
 var IA_CACHE_SEG = 1800;
 var IA_TEXTO_MAX = 180000;
@@ -7452,7 +7455,7 @@ var ENVIO_AUDIO_MAX = 120 * 1024 * 1024;  // decisao dele (08/12/2026), medido c
 var ENVIO_TEXTO_MAX = 10 * 1024 * 1024;   // txt, Word e PDF (o padrao do mercado: HumanTrack, 10 MB)
 var ENVIO_PARTE = 8 * 1024 * 1024;        // cada pedido leva ate 8 MiB (o teto medido de um pedido ao doPost e ~50 MiB em base64)
 var ENVIO_TIPOS = { mp3: ['audio', 'audio/mpeg'], m4a: ['audio', 'audio/mp4'], wav: ['audio', 'audio/wav'], ogg: ['audio', 'audio/ogg'], webm: ['audio', 'audio/webm'],
-  txt: ['txt', 'text/plain'], doc: ['word', 'application/msword'], docx: ['word', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], pdf: ['pdf', 'application/pdf'] };
+  md: ['txt', 'text/markdown'], txt: ['txt', 'text/plain'], doc: ['word', 'application/msword'], docx: ['word', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], pdf: ['pdf', 'application/pdf'] };
 // 21.5: Anotacoes Complementares (livres por paciente, fora de sessao; texto rico + Privada) e Arquivos do paciente
 var ABA_ANOTACOES_COMP = 'Anotacoes_Comp';
 var COLUNAS_ANOTACOES_COMP = ['id', 'sigla', 'substitui', 'data_ref', 'titulo', 'texto', 'privada', 'criado_em', 'salvo_em', 'salvo_por', 'apagado_em'];
@@ -9536,7 +9539,7 @@ function profEnvioIniciar(s, siglaPaciente, dados) {
   var sessao = _envioSessaoRealizada_(alvo.controle, sig, d.sessao_id);
   if (!sessao) return { ok: false, erro: 'O envio só pode ser feito em sessão com status Realizada.' };
   var tipo = _envioTipo_(d.nome);
-  if (!tipo) return { ok: false, erro: 'Formato não aceito. Use MP3, M4A, WAV, OGG ou WebM para áudio, ou TXT, Word ou PDF para texto.' };
+  if (!tipo) return { ok: false, erro: 'Formato não aceito. Use MP3, M4A, WAV, OGG ou WebM para áudio, ou MD, TXT, Word ou PDF para texto.' };
   var total = parseInt(d.tamanho, 10);
   if (!(total > 0)) return { ok: false, erro: 'O arquivo está vazio. Escolha outro.' };
   if (tipo[0] === 'audio' && total > ENVIO_AUDIO_MAX) return { ok: false, erro: 'O áudio passa de 120 MB. Escolha um arquivo menor.' };
@@ -9608,18 +9611,62 @@ function profEnvioParte(s, siglaPaciente, dados) {
       return { ok: false, codigo: 'falhou', erro: 'A conexão falhou no meio do envio.', recebido: st.rec };
     }
   }
+  var linhaGravada = null;
   try { // o arquivo esta no Drive: a linha que o liga a sessao
     _comTrava_(function () {
       var aba = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, true);
       _ageEsquecer_(aba);
       if (_ageLer_(aba).some(function (x) { return x.id === 'en-' + envio; })) return;
-      _ageGravar_(aba, COLUNAS_ENVIOS_SESSAO, 0, { id: 'en-' + envio, sigla: sig, sessao_id: st.sessao, tipo: st.tipo, nome: st.nome, mime: st.mime, tamanho: String(st.total),
+      linhaGravada = { id: 'en-' + envio, sigla: sig, sessao_id: st.sessao, tipo: st.tipo, nome: st.nome, mime: st.mime, tamanho: String(st.total),
         arquivo_id: st.arq, estado: st.tipo === 'audio' ? 'aguardando_transcricao' : (st.tipo === 'txt' ? 'texto' : 'anexo'),
-        consentimento_de: st.tipo === 'audio' ? st.cons : '', enviado_em: _lemAgora_().carimbo, removido_em: '' });
+        consentimento_de: st.tipo === 'audio' ? st.cons : '', enviado_em: _lemAgora_().carimbo, removido_em: '' };
+      _ageGravar_(aba, COLUNAS_ENVIOS_SESSAO, 0, linhaGravada);
     });
   } catch (erroTrava) {
     if (!erroTrava || erroTrava.message !== ERRO_TRAVA) throw erroTrava;
     return { ok: false, codigo: 'falhou', erro: MSG_OCUPADO, recebido: st.rec };
+  }
+  if (linhaGravada && st.tipo === 'txt' && st.arq) {
+    try {
+      var brutoExt = String(DriveApp.getFileById(st.arq).getBlob().getDataAsString('UTF-8') || '');
+      var parsedExt = _envioParseTextoExterno_(brutoExt, st.nome, _profNomeCompleto_(alvo.profissionalId));
+      if (parsedExt && parsedExt.diarizacao && parsedExt.diarizacao.turnos && parsedExt.diarizacao.turnos.length) {
+        var persExt = _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, linhaGravada, parsedExt.diarizacao);
+        if (persExt && persExt.ok) {
+          return {
+            ok: true, concluido: true, envio_id: linhaGravada.id, texto: persExt.texto, diarizacao: persExt.diarizacao,
+            resumo_meet: (persExt.diarizacao && persExt.diarizacao.resumo_meet) || parsedExt.resumo_meet || null,
+            alerta_integridade: parsedExt.alerta_integridade || '',
+            envios: _enviosSessao_(alvo.controle, sig)[st.sessao] || []
+          };
+        }
+      } else if (parsedExt && parsedExt.precisa_diarizacao && parsedExt.texto) {
+        var txtLimpoId = '';
+        if (parsedExt.texto !== brutoExt.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()) {
+          var pastaExt = _envioPasta_(alvo.profissionalId, sig);
+          if (pastaExt) {
+            var baseExt = sig + '_' + String(linhaGravada.enviado_em || '').slice(0, 10) + '_' + String(st.nome || 'texto').replace(/\.[A-Za-z0-9]{2,5}$/, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(-60);
+            var arqTxtExt = pastaExt.createFile(baseExt + '_texto.txt', parsedExt.texto, MimeType.PLAIN_TEXT);
+            txtLimpoId = arqTxtExt.getId();
+            _comTravaSeDer_(function () {
+              var abaE2 = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false);
+              if (!abaE2) return;
+              _ageEsquecer_(abaE2);
+              var rowE2 = _ageLer_(abaE2).filter(function (y) { return y.id === linhaGravada.id && !y.removido_em; })[0];
+              if (rowE2 && !rowE2.texto_id) _ageGravar_(abaE2, COLUNAS_ENVIOS_SESSAO, rowE2.__linha, { texto_id: txtLimpoId });
+            });
+          }
+        }
+        return {
+          ok: true, concluido: true, envio_id: linhaGravada.id, texto: parsedExt.texto, precisa_diarizacao: true,
+          alerta_integridade: parsedExt.alerta_integridade || '',
+          resumo_meet: parsedExt.resumo_meet || null,
+          envios: _enviosSessao_(alvo.controle, sig)[st.sessao] || []
+        };
+      }
+    } catch (erroParseExt) {
+      console.error('profEnvioParte (parse externo): ' + _envioLogSeguro_(erroParseExt));
+    }
   }
   return { ok: true, concluido: true, envios: _enviosSessao_(alvo.controle, sig)[st.sessao] || [] };
 }
@@ -9649,8 +9696,21 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
         if (diarObj) {
           var diarNorm = _iaNormalizarDiarizacao_(diarObj);
           respTxt.diarizacao = diarNorm;
-          if (diarNorm.origem === 'meet') respTxt.texto = _iaSerializarTranscricaoTxt_(diarNorm);
+          if (diarNorm.origem && diarNorm.origem !== 'audio') respTxt.texto = _iaSerializarTranscricaoTxt_(diarNorm);
           if (diarNorm.resumo_meet) respTxt.resumo_meet = diarNorm.resumo_meet;
+          if (diarNorm.alerta_integridade) respTxt.alerta_integridade = diarNorm.alerta_integridade;
+        }
+      } else {
+        respTxt.precisa_diarizacao = true;
+        if (e.linha.tipo === 'txt' && e.linha.arquivo_id && e.linha.arquivo_id !== e.linha.texto_id) {
+          try {
+            var brutoRef = DriveApp.getFileById(e.linha.arquivo_id).getBlob().getDataAsString('UTF-8');
+            var infoExt = _envioParseTextoExterno_(brutoRef, e.linha.nome, _profNomeCompleto_(alvo.profissionalId));
+            if (infoExt) {
+              if (infoExt.alerta_integridade) respTxt.alerta_integridade = infoExt.alerta_integridade;
+              if (infoExt.resumo_meet && !respTxt.resumo_meet) respTxt.resumo_meet = infoExt.resumo_meet;
+            }
+          } catch (eInfoExt) {}
         }
       }
       if (!respTxt.resumo_meet && _meetEhImportacao_(e.linha) && e.linha.arquivo_id && e.linha.arquivo_id !== e.linha.texto_id) {
@@ -9668,8 +9728,20 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
         var rep = _meetParseMarkdown_(brutoTxt, _profNomeCompleto_(alvo.profissionalId));
         var respRep = { ok: true, texto: rep.texto, reparo_meet: true };
         if (rep.diarizacao && rep.diarizacao.turnos && rep.diarizacao.turnos.length) respRep.diarizacao = rep.diarizacao;
+        else respRep.precisa_diarizacao = true;
         if (rep.resumo_meet) respRep.resumo_meet = rep.resumo_meet;
         return respRep;
+      }
+      if (modo === 'texto') {
+        var repExt = _envioParseTextoExterno_(brutoTxt, e.linha.nome, _profNomeCompleto_(alvo.profissionalId));
+        if (repExt && (repExt.diarizacao || repExt.precisa_diarizacao)) {
+          var outExt = { ok: true, texto: repExt.texto || brutoTxt };
+          if (repExt.diarizacao && repExt.diarizacao.turnos && repExt.diarizacao.turnos.length) outExt.diarizacao = repExt.diarizacao;
+          else outExt.precisa_diarizacao = true;
+          if (repExt.resumo_meet) outExt.resumo_meet = repExt.resumo_meet;
+          if (repExt.alerta_integridade) outExt.alerta_integridade = repExt.alerta_integridade;
+          return outExt;
+        }
       }
       return { ok: true, texto: brutoTxt };
     }
@@ -9755,8 +9827,10 @@ function profExtrairEnvio(s, siglaPaciente, id) {
   _envioLimparTemporarios_(pasta);
   var texto = _envioExtrairTexto_(e.linha.arquivo_id, pasta.getId());
   if (!texto || !String(texto).trim()) return falhou();
+  var parsedDoc = _envioParseTextoExterno_(texto, original.getName(), _profNomeCompleto_(alvo.profissionalId));
+  var textoSalvar = (parsedDoc && parsedDoc.texto) ? parsedDoc.texto : texto;
   var txt;
-  try { txt = pasta.createFile(String(original.getName()).replace(/\.[A-Za-z0-9]{2,5}$/, '') + '_texto.txt', texto, MimeType.PLAIN_TEXT); }
+  try { txt = pasta.createFile(String(original.getName()).replace(/\.[A-Za-z0-9]{2,5}$/, '') + '_texto.txt', textoSalvar, MimeType.PLAIN_TEXT); }
   catch (erroTxt) { console.error('profExtrairEnvio: ' + _envioLogSeguro_(erroTxt)); return falhou(); }
   var ligou = false;
   try {
@@ -9774,6 +9848,10 @@ function profExtrairEnvio(s, siglaPaciente, id) {
     return { ok: false, erro: MSG_OCUPADO };
   }
   if (!ligou) { try { txt.setTrashed(true); } catch (e2) { /* idem */ } }
+  else if (parsedDoc && parsedDoc.diarizacao && parsedDoc.diarizacao.turnos && parsedDoc.diarizacao.turnos.length) {
+    var rowDoc = _envioDoPaciente_(alvo.controle, sig, e.linha.id);
+    if (rowDoc) _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, rowDoc.linha, parsedDoc.diarizacao);
+  }
   return { ok: true, envios: lista() };
 }
 
@@ -9962,6 +10040,16 @@ function _meetExtrairResumoNotas_(linhasPre) {
   return { notas_rapidas: txtRap.slice(0, 30000), notas_completas: txtComp.slice(0, 60000) };
 }
 
+function _meetNomeFalanteValido_(nom, resto) {
+  var n = String(nom || '').trim();
+  if (!n || n.length > 48) return false;
+  if (n.split(/\s+/).length > 6) return false;
+  if (/["'“”«»?!;,0-9/]/.test(n)) return false;
+  if (/^["'“«]/.test(String(resto || '').trim())) return false;
+  if (/^(?:a[ií]|e\s+a[ií]|ent[aã]o|mas|tipo|porque|quando|como|ele|ela|eu|voc[eê]|a\s+gente|falei|falou|disse|pensei|perguntou|respondeu|exemplo|obs|observa[cç][aã]o|nota|resumo|inicio|fim|origem|estado|fonte|minutos|audio_minutos|documento_meet|copiado_em|lido_em|transcrito_por|vozes|episodeid|titulo_no_noa|sessao_humantrack|inicio_no_meet|inicio_no_humantrack|fim_no_humantrack)\b/i.test(n)) return false;
+  return true;
+}
+
 function _meetParseMarkdown_(md, nomeProfissional) {
   var bruto = String(md === undefined || md === null ? '' : md).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   var todas = bruto.split('\n');
@@ -9986,20 +10074,24 @@ function _meetParseMarkdown_(md, nomeProfissional) {
   var resumoMeet = iniTitTr > 0 ? _meetExtrairResumoNotas_(todas.slice(0, iniTitTr)) : null;
 
   var rxRuido = /avalie a nova guia|Quer ver mais\?|Ver as anota[cç][oõ]es completas|^Dica:\s*voc[eê] pode acessar|Revise as anota[cç][oõ]es do Gemini|As anota[cç][oõ]es do Gemini podem|Como est[aá] a qualidade|google\.qualtrics\.com|support\.google\.com/i;
-  var limpas = [], curTs = '00:00:00', turnos = [], lastTurno = null;
+  var limpas = [], limpasComTs = [], curTs = '00:00:00', turnos = [], lastTurno = null, blocosTs = 0, lastTsEmitido = '';
   var rxFala = /^\s*\*{0,2}([^*\n:]{1,80}?)\*{0,2}:\*{0,2}\s+(.+)$/;
 
   for (var k = iniSecao; k < todas.length; k++) {
     var l = todas[k].replace(/\{#\d{1,2}:\d{2}:\d{2}\}/g, '').replace(/\(\[\d{1,2}:\d{2}:\d{2}\]\(#\d{1,2}:\d{2}:\d{2}\)\)/g, '').trim();
     if (!l || /^\s*---+\s*$/.test(l) || rxEnc.test(l) || rxRuido.test(l)) continue;
     var mTs = rxTsBloco.exec(l);
-    if (mTs) { curTs = _meetPadTs_(mTs[1]); continue; }
+    if (mTs) {
+      curTs = _meetPadTs_(mTs[1]);
+      blocosTs++;
+      continue;
+    }
     var mInline = rxTsTurno.exec(l);
     if (mInline) {
       var tsIn = _meetPadTs_(mInline[1]);
       var nomIn = _meetDesescaparMd_(mInline[2].replace(/\*/g, '')).trim();
       var txtIn = _meetLimparInterjeicao_(_meetDesescaparMd_(mInline[3]).replace(/\*\*/g, '').trim());
-      if (nomIn) {
+      if (nomIn && _meetNomeFalanteValido_(nomIn, mInline[3])) {
         if (txtIn) {
           curTs = tsIn;
           lastTurno = { ts: tsIn, falante: _meetEhFalanteProf_(nomIn, nomeProfissional) ? 'Profissional' : 'Paciente', texto: txtIn };
@@ -10008,30 +10100,186 @@ function _meetParseMarkdown_(md, nomeProfissional) {
         continue;
       }
     }
-    var mF = rxFala.exec(l);
-    if (mF && !/^https?$/i.test(mF[1].trim()) && !/^\d+$/.test(mF[1].trim())) {
-      var nom = _meetDesescaparMd_(mF[1].replace(/\*/g, '')).trim();
-      var txt = _meetLimparInterjeicao_(_meetDesescaparMd_(mF[2]).replace(/\*\*/g, '').trim());
-      if (nom) {
-        if (txt) {
-          lastTurno = { ts: curTs, falante: _meetEhFalanteProf_(nom, nomeProfissional) ? 'Profissional' : 'Paciente', texto: txt };
-          turnos.push(lastTurno);
+    if (!/^[-*•]\s+/.test(l)) {
+      var mF = rxFala.exec(l);
+      if (mF && !/^https?$/i.test(mF[1].trim()) && !/^\d+$/.test(mF[1].trim())) {
+        var nom = _meetDesescaparMd_(mF[1].replace(/\*/g, '')).trim();
+        var txt = _meetLimparInterjeicao_(_meetDesescaparMd_(mF[2]).replace(/\*\*/g, '').trim());
+        if (nom && _meetNomeFalanteValido_(nom, mF[2])) {
+          if (txt) {
+            lastTurno = { ts: curTs, falante: _meetEhFalanteProf_(nom, nomeProfissional) ? 'Profissional' : 'Paciente', texto: txt };
+            turnos.push(lastTurno);
+          }
+          continue;
         }
-        continue;
       }
     }
+    var ehHeading = /^#{1,6}\s/.test(l);
     var pl = _meetLimparInterjeicao_(_meetDesescaparMd_(l.replace(/^#{1,6}\s*/, '').replace(/\*\*/g, '')).trim());
     if (pl) {
       limpas.push(pl);
-      if (lastTurno && !/^#{1,6}\s/.test(l)) lastTurno.texto = _meetLimparInterjeicao_((lastTurno.texto + ' ' + pl).replace(/\s+/g, ' ').trim());
+      if (!ehHeading) {
+        if (curTs && curTs !== lastTsEmitido) { limpasComTs.push('[' + curTs + ']'); lastTsEmitido = curTs; }
+        limpasComTs.push(pl);
+        if (lastTurno) lastTurno.texto = _meetLimparInterjeicao_((lastTurno.texto + ' ' + pl).replace(/\s+/g, ' ').trim());
+      }
     }
   }
 
+  if (turnos.length <= 2 && blocosTs >= 10) {
+    turnos = [];
+  }
   if (turnos.length) {
     var diar = _iaNormalizarDiarizacao_({ turnos: turnos, origem: 'meet', estatisticas: {}, resumo_meet: resumoMeet });
-    return { texto: _iaSerializarTranscricaoTxt_(diar), diarizacao: diar, resumo_meet: resumoMeet };
+    return { texto: _iaSerializarTranscricaoTxt_(diar), diarizacao: diar, resumo_meet: resumoMeet, precisa_diarizacao: false };
   }
-  return { texto: limpas.join('\n').slice(0, IA_TEXTO_MAX), diarizacao: null, resumo_meet: resumoMeet };
+  var textoSemDiar = (limpasComTs.length ? limpasComTs : limpas).join('\n').slice(0, IA_TEXTO_MAX);
+  return { texto: textoSemDiar, diarizacao: null, resumo_meet: resumoMeet, precisa_diarizacao: !!textoSemDiar };
+}
+
+function _envioPadTsExt_(ts) {
+  var m = /^(\d{1,3}):(\d{2})(?::(\d{2}))?$/.exec(String(ts || '').trim());
+  if (!m) return '00:00:00';
+  if (m[3] !== undefined) return ('0' + m[1]).slice(-2) + ':' + m[2] + ':' + m[3];
+  var mins = parseInt(m[1], 10) || 0, hh = Math.floor(mins / 60), mm = mins % 60;
+  return ('0' + hh).slice(-2) + ':' + ('0' + mm).slice(-2) + ':' + m[2];
+}
+
+function _envioTsParaSeg_(ts) {
+  var p = _envioPadTsExt_(ts).split(':');
+  return (parseInt(p[0], 10) || 0) * 3600 + (parseInt(p[1], 10) || 0) * 60 + (parseInt(p[2], 10) || 0);
+}
+
+/** 21.7.2: parser deterministico (0 tokens IA) para .md/.txt externos (HumanTrack, Noa Notes legado/bruto e Google Meet). */
+function _envioParseTextoExterno_(bruto, nomeArq, nomeProfissional) {
+  var s = String(bruto === undefined || bruto === null ? '' : bruto).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  if (!s.trim()) return { formato: 'texto_puro_inalterado', texto: '', diarizacao: null, precisa_diarizacao: false, alerta_integridade: '' };
+  var linhas = s.split('\n').filter(function (l) {
+    return !/^\s*[A-Z0-9]{2,8}\s*·\s*\d{2}\/\d{2}\/\d{4}.*documento\s+sigiloso/i.test(l);
+  });
+  var meta = {}, fimCab = 0, viuTitMeta = false;
+  for (var i = 0; i < Math.min(28, linhas.length); i++) {
+    var lt = linhas[i].trim();
+    if (!lt) { if (viuTitMeta || Object.keys(meta).length) fimCab = i + 1; continue; }
+    if (i === 0 && /^#\s+Transcri[cç][aã]o\b/i.test(lt)) { viuTitMeta = true; fimCab = i + 1; continue; }
+    var mm = /^-\s*([A-Za-z0-9_çãõáéíóúÁÉÍÓÚ]+):\s*(.+)$/.exec(lt);
+    if (mm) { meta[mm[1].toLowerCase()] = mm[2].trim(); fimCab = i + 1; continue; }
+    break;
+  }
+  var corpoLinhas = fimCab > 0 ? linhas.slice(fimCab) : linhas;
+  var corpo = corpoLinhas.join('\n').trim();
+  var fonteMeta = String(meta.fonte || meta.origem || '').toLowerCase();
+  var estadoMeta = String(meta.estado || '').toLowerCase();
+
+  // 1. HumanTrack .md: "## MM:SS · Voz A" ou "**Voz A:** (MM:SS)"
+  var rxHtBloco = /^##\s+(\d{1,3}:\d{2}(?::\d{2})?)\s*[·•-]\s*(Voz\s+[A-Z0-9]+|Profissional|Terapeuta|Paciente)\s*$/i;
+  var rxHtInline = /^\*\*(Voz\s+[A-Z0-9]+|Profissional|Terapeuta|Paciente):\*\*\s*\(?(\d{1,3}:\d{2}(?::\d{2})?)\)?\s*(.*)$/i;
+  var turnosHt = [], curHt = null;
+  for (var h = 0; h < corpoLinhas.length; h++) {
+    var lh = corpoLinhas[h].trim();
+    if (!lh) continue;
+    var mHb = rxHtBloco.exec(lh);
+    if (mHb) {
+      var spHb = mHb[2].trim();
+      var falHb = /^(?:voz\s+a|profissional|terapeuta)$/i.test(spHb) ? 'Profissional' : 'Paciente';
+      curHt = { ts: _envioPadTsExt_(mHb[1]), falante: falHb, texto: '' };
+      turnosHt.push(curHt);
+      continue;
+    }
+    var mHi = rxHtInline.exec(lh);
+    if (mHi) {
+      var spHi = mHi[1].trim();
+      var falHi = /^(?:voz\s+a|profissional|terapeuta)$/i.test(spHi) ? 'Profissional' : 'Paciente';
+      curHt = { ts: _envioPadTsExt_(mHi[2]), falante: falHi, texto: String(mHi[3] || '').trim() };
+      turnosHt.push(curHt);
+      continue;
+    }
+    if (curHt && !/^#{1,6}\s/.test(lh)) {
+      curHt.texto = (curHt.texto ? curHt.texto + ' ' : '') + lh;
+    }
+  }
+  turnosHt = turnosHt.filter(function (t) { return !!String(t.texto || '').trim(); });
+  if (turnosHt.length >= 2) {
+    var diarHt = _iaNormalizarDiarizacao_({ origem: 'humantrack', turnos: turnosHt, estatisticas: {} });
+    return { formato: 'humantrack', texto: _iaSerializarTranscricaoTxt_(diarHt), diarizacao: diarHt, precisa_diarizacao: false, alerta_integridade: '' };
+  }
+
+  // 2. Noa Notes legado diarizado: [Doctor] / [Patient] / [Unknown Speaker]
+  var rxNoaLeg = /^\[(Doctor|Patient|Unknown Speaker)\]:?\s*(.*)$/i;
+  var turnosLeg = [], curLeg = null, tsLeg = '00:00:00';
+  for (var g = 0; g < corpoLinhas.length; g++) {
+    var lg = corpoLinhas[g].trim();
+    if (!lg) continue;
+    var mTsLeg = /^##\s+(\d{1,2}:\d{2}:\d{2})\s*$/.exec(lg);
+    if (mTsLeg) { tsLeg = _envioPadTsExt_(mTsLeg[1]); continue; }
+    var mLeg = rxNoaLeg.exec(lg);
+    if (mLeg) {
+      var tag = mLeg[1].toLowerCase();
+      curLeg = { ts: tsLeg, falante: tag === 'doctor' ? 'Profissional' : 'Paciente', texto: String(mLeg[2] || '').trim() };
+      if (tag === 'unknown speaker') curLeg.incerto = true;
+      turnosLeg.push(curLeg);
+    } else if (curLeg && !/^#{1,6}\s/.test(lg)) {
+      curLeg.texto = (curLeg.texto ? curLeg.texto + ' ' : '') + lg;
+    }
+  }
+  turnosLeg = turnosLeg.filter(function (t) { return !!String(t.texto || '').trim(); });
+  if (turnosLeg.length >= 2) {
+    var diarLeg = _iaNormalizarDiarizacao_({ origem: 'noa', turnos: turnosLeg, estatisticas: {} });
+    return { formato: 'noa_diarizado', texto: _iaSerializarTranscricaoTxt_(diarLeg), diarizacao: diarLeg, precisa_diarizacao: false, alerta_integridade: '' };
+  }
+
+  // 3. Google Meet (.md copiado ou exportacao direta)
+  var ehMeetExt = !!meta.documento_meet || /google\s+meet/i.test(fonteMeta) || /_meet\.(?:md|txt)$/i.test(String(nomeArq || '')) ||
+    (/^##\s+Transcri[cç][aã]o\b/im.test(corpo) && /^###\s+\*{0,2}\d{1,2}:\d{2}:\d{2}\*{0,2}/m.test(corpo));
+  if (ehMeetExt) {
+    var repM = _meetParseMarkdown_(corpo, nomeProfissional || '');
+    return {
+      formato: 'meet',
+      texto: repM.texto || corpo.slice(0, IA_TEXTO_MAX),
+      diarizacao: repM.diarizacao || null,
+      resumo_meet: repM.resumo_meet || null,
+      precisa_diarizacao: !(repM.diarizacao && repM.diarizacao.turnos && repM.diarizacao.turnos.length),
+      alerta_integridade: ''
+    };
+  }
+
+  // 4. Noa Notes bruto (blocos ## HH:MM:SS sem falantes) ou texto corrido externo
+  var tsBlocosNoa = [], saidaNoa = [];
+  for (var n = 0; n < corpoLinhas.length; n++) {
+    var lnN = corpoLinhas[n].trim();
+    if (!lnN) continue;
+    var mTsN = /^##\s+(\d{1,2}:\d{2}:\d{2})\s*$/.exec(lnN);
+    if (mTsN) {
+      var tsPad = _envioPadTsExt_(mTsN[1]);
+      tsBlocosNoa.push(tsPad);
+      saidaNoa.push('[' + tsPad + ']');
+      continue;
+    }
+    saidaNoa.push(_meetDesescaparMd_(lnN));
+  }
+  var ehNoaBruto = /noa\s+notes/i.test(fonteMeta) || /bruta/i.test(estadoMeta) || tsBlocosNoa.length >= 2;
+  if (ehNoaBruto) {
+    var corpoNoa = saidaNoa.join('\n').slice(0, IA_TEXTO_MAX);
+    var palavrasNoa = corpoNoa.replace(/\[\d{2}:\d{2}:\d{2}\]/g, '').split(/\s+/).filter(Boolean).length;
+    var audioMin = parseInt(meta.audio_minutos || meta.minutos || '0', 10) || 0;
+    var cobMin = 0;
+    if (tsBlocosNoa.length >= 2) {
+      var segIni = _envioTsParaSeg_(tsBlocosNoa[0]), segFim = _envioTsParaSeg_(tsBlocosNoa[tsBlocosNoa.length - 1]);
+      if (segFim < segIni) segFim += 86400;
+      cobMin = Math.max(1, Math.round((segFim - segIni) / 60));
+    }
+    var alerta = '';
+    if (audioMin >= 45 && cobMin > 0 && (audioMin - cobMin) >= 25) {
+      alerta = 'O cabeçalho registra ' + audioMin + ' min de áudio, mas há falas transcritas apenas até ' + cobMin + ' min (cauda final em silêncio).';
+    } else if (cobMin > 0 && cobMin < 22 && palavrasNoa < 2200) {
+      alerta = 'Transcrição curta (' + cobMin + ' min · ' + palavrasNoa + ' palavras). Confira se a gravação original foi interrompida.';
+    }
+    return { formato: 'noa_bruto', texto: corpoNoa, diarizacao: null, precisa_diarizacao: true, alerta_integridade: alerta };
+  }
+
+  // 5. Texto simples sem estrutura conhecida (ainda elegivel a sanitizacao/diarizacao IA se o profissional quiser)
+  var temDiarTxt = /^\[(?:\d{1,2}:)?\d{2}:\d{2}\]\s+(?:Profissional|Paciente):/m.test(corpo);
+  return { formato: 'texto_puro_inalterado', texto: corpo.slice(0, IA_TEXTO_MAX), diarizacao: null, precisa_diarizacao: !temDiarTxt && corpo.length >= 120, alerta_integridade: '' };
 }
 
 function _meetEntriesParaMarkdown_(entries, nomesPorPart) {
@@ -10188,7 +10436,7 @@ function profBuscarMeetSessao(s, siglaPaciente, dados) {
   }
   return {
     ok: true, importado: true, mensagem: 'Transcrição do Meet importada como texto da sessão.',
-    envio_id: idLinha, texto: textoFinal, diarizacao: diarFinal,
+    envio_id: idLinha, texto: textoFinal, diarizacao: diarFinal, precisa_diarizacao: !temDiar,
     resumo_meet: (diarFinal && diarFinal.resumo_meet) || parsed.resumo_meet || null,
     envios: _enviosSessao_(alvo.controle, sig)[sessao.id] || []
   };
@@ -10220,7 +10468,8 @@ function _iaCacheGuardar_(chave, obj) {
 
 function _iaDetectarFonte_(texto) {
   var s = String(texto || '');
-  return /\b\d{1,2}:\d{2}:\d{2}\b/.test(s) && /transcri[cç][aã]o/i.test(s) ? 'MEET_EXPORT_FULL' : 'SESSION_TEXT';
+  if (/^\s*#*\s*Transcri[cç][aã]o\s+da\s+sess[aã]o\b/i.test(s)) return 'SESSION_TEXT';
+  return /(?:^|\n)\s*#*\s*(?:Notas\s+r[aá]pidas|Notas\s+completas|Observa[cç][oõ]es|Resumo)\b[\s\S]{1,40000}(?:^|\n)\s*#*\s*Transcri[cç][aã]o\b/i.test(s) && /\b\d{1,2}:\d{2}:\d{2}\b/.test(s) ? 'MEET_EXPORT_FULL' : 'SESSION_TEXT';
 }
 
 function _iaLerTextoSessao_(controle, sig, sessaoId, envioId) {
@@ -10354,11 +10603,11 @@ function _iaChamarGemini_(instrucao, payloadUsuario, esquema) {
   }
 }
 
-function _iaEnviarBatchGemini_(alvoTipo, jobId, instrucao, payloadUsuario, esquema) {
+function _iaEnviarBatchGemini_(alvoTipo, jobId, instrucao, payloadUsuario, esquema, modeloOpt) {
   if (_TRAVA_ATIVA_) throw new Error('Chamada ao Gemini Batch nao pode rodar dentro de _comTrava_');
   var chave = _iaChaveApi_();
   if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
-  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(IA_MODELO_PADRAO) + ':batchGenerateContent';
+  var modeloUsar = String(modeloOpt || IA_MODELO_PADRAO).trim() || IA_MODELO_PADRAO;
   var corpo = {
     batch: {
       display_name: 'cogniativo-' + alvoTipo + '-' + String(jobId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24),
@@ -10372,12 +10621,19 @@ function _iaEnviarBatchGemini_(alvoTipo, jobId, instrucao, payloadUsuario, esque
       }
     }
   };
-  var res;
-  try {
-    res = UrlFetchApp.fetch(url, {
+  var submeter = function (mod) {
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mod) + ':batchGenerateContent';
+    return UrlFetchApp.fetch(url, {
       method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
       headers: { 'x-goog-api-key': chave }, payload: JSON.stringify(corpo)
     });
+  };
+  var res;
+  try {
+    res = submeter(modeloUsar);
+    if ((res.getResponseCode() === 404 || res.getResponseCode() === 400) && modeloUsar !== IA_MODELO_PADRAO) {
+      res = submeter(IA_MODELO_PADRAO);
+    }
   } catch (erroRede) {
     console.error('_iaEnviarBatchGemini_: ' + _envioLogSeguro_(erroRede));
     return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível iniciar o processamento em segundo plano agora. Tente de novo.' };
@@ -10597,40 +10853,47 @@ function _iaInstrucaoTranscricaoAudio_(origemCaptura) {
 
 function _iaNormalizarDiarizacao_(bruto) {
   var d = bruto && typeof bruto === 'object' ? bruto : {};
-  var ehMeet = d.origem === 'meet';
+  var origRaw = String(d.origem || '').trim().toLowerCase();
+  var origemVal = (origRaw === 'meet' || origRaw === 'humantrack' || origRaw === 'noa' || origRaw === 'texto_ia' || origRaw === 'audio') ? origRaw : '';
+  var semSilencio = origemVal === 'meet' || origemVal === 'humantrack' || origemVal === 'noa' || origemVal === 'texto_ia';
   var rawTurnos = Array.isArray(d.turnos) ? d.turnos : [];
   var turnos = [];
   rawTurnos.forEach(function (t) {
     if (!t || typeof t !== 'object') return;
     var txt = String(t.texto === undefined || t.texto === null ? '' : t.texto).replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim().slice(0, 8000);
-    if (ehMeet) txt = _meetLimparInterjeicao_(_meetDesescaparMd_(txt));
+    txt = _meetLimparInterjeicao_(_meetDesescaparMd_(txt));
     if (!txt) return;
     var falRaw = String(t.falante || '').trim().toLowerCase();
     var fal = (falRaw === 'profissional' || falRaw === 'terapeuta') ? 'Profissional' : 'Paciente';
-    var mTs = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(t.ts || t.inicio || '').trim());
-    var ts = mTs ? (mTs[3] ? ('0' + mTs[1]).slice(-2) + ':' + mTs[2] + ':' + mTs[3] : '00:' + ('0' + mTs[1]).slice(-2) + ':' + mTs[2]) : '00:00:00';
-    turnos.push({ ts: ts, falante: fal, texto: txt });
+    var ts = _envioPadTsExt_(String(t.ts || t.inicio || '').trim());
+    var itemT = { ts: ts, falante: fal, texto: txt };
+    if (t.incerto === true) itemT.incerto = true;
+    turnos.push(itemT);
   });
   var est = d.estatisticas && typeof d.estatisticas === 'object' ? d.estatisticas : {};
   var prof = Math.max(0, Math.min(100, Math.round(Number(est.profissional_pct) || 0)));
   var pac = Math.max(0, Math.min(100, Math.round(Number(est.paciente_pct) || 0)));
-  var sil = ehMeet ? 0 : Math.max(0, Math.min(100, Math.round(Number(est.silencio_pct) || 0)));
+  var sil = semSilencio ? 0 : Math.max(0, Math.min(100, Math.round(Number(est.silencio_pct) || 0)));
   var soma = prof + pac + sil;
-  if ((soma <= 0 || d.recalcular_estatisticas === true || ehMeet) && turnos.length) {
+  if ((soma <= 0 || d.recalcular_estatisticas === true || semSilencio) && turnos.length) {
     var cProf = 0, cPac = 0;
     turnos.forEach(function (x) { if (x.falante === 'Profissional') cProf += x.texto.length; else cPac += x.texto.length; });
     var totLen = cProf + cPac || 1;
-    var baseFala = (!ehMeet && soma > 0) ? Math.max(20, 100 - Math.min(80, sil)) : 100;
-    sil = (!ehMeet && soma > 0) ? (100 - baseFala) : 0;
+    var baseFala = (!semSilencio && soma > 0) ? Math.max(20, 100 - Math.min(80, sil)) : 100;
+    sil = (!semSilencio && soma > 0) ? (100 - baseFala) : 0;
     prof = Math.round(cProf * baseFala / totLen);
     pac = baseFala - prof;
   } else if (soma > 0 && soma !== 100) {
     prof = Math.round(prof * 100 / soma);
     pac = Math.round(pac * 100 / soma);
-    sil = ehMeet ? 0 : Math.max(0, 100 - prof - pac);
+    sil = semSilencio ? 0 : Math.max(0, 100 - prof - pac);
   }
   var out = { estatisticas: { profissional_pct: prof, paciente_pct: pac, silencio_pct: sil }, turnos: turnos };
-  if (ehMeet) out.origem = 'meet';
+  if (origemVal && origemVal !== 'audio') out.origem = origemVal;
+  if (d.alerta_integridade) {
+    var al = String(d.alerta_integridade).replace(/\s+/g, ' ').trim().slice(0, 400);
+    if (al) out.alerta_integridade = al;
+  }
   if (d.resumo_meet && typeof d.resumo_meet === 'object') {
     var nr = _meetHigienizarBlocoResumo_(d.resumo_meet.notas_rapidas).slice(0, 30000);
     var nc = _meetHigienizarBlocoResumo_(d.resumo_meet.notas_completas).slice(0, 60000);
@@ -10641,7 +10904,8 @@ function _iaNormalizarDiarizacao_(bruto) {
 
 function _iaSerializarTranscricaoTxt_(diar) {
   var d = _iaNormalizarDiarizacao_(diar);
-  var cab = 'Transcrição da sessão · Paciente ' + d.estatisticas.paciente_pct + '% · Profissional ' + d.estatisticas.profissional_pct + '% · Silêncio ' + (d.origem === 'meet' ? '—' : d.estatisticas.silencio_pct + '%');
+  var semSil = !!(d.origem && d.origem !== 'audio');
+  var cab = 'Transcrição da sessão · Paciente ' + d.estatisticas.paciente_pct + '% · Profissional ' + d.estatisticas.profissional_pct + '% · Silêncio ' + (semSil ? '—' : d.estatisticas.silencio_pct + '%');
   var linhas = d.turnos.map(function (t) { return '[' + t.ts + '] ' + t.falante + ': ' + t.texto; });
   return [cab, ''].concat(linhas).join('\n').slice(0, IA_TEXTO_MAX);
 }
@@ -10864,7 +11128,7 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
       _ageEsquecer_(abaEnv);
       var rowEnv = _ageLer_(abaEnv).filter(function (x) { return x.id === jobRow.envio_id && !x.removido_em; })[0];
       if (rowEnv && rowEnv.estado === 'transcrevendo_batch') {
-        _ageGravar_(abaEnv, COLUNAS_ENVIOS_SESSAO, rowEnv.__linha, { estado: rowEnv.texto_id ? 'texto' : 'aguardando_transcricao' });
+        _ageGravar_(abaEnv, COLUNAS_ENVIOS_SESSAO, rowEnv.__linha, { estado: (rowEnv.tipo !== 'audio' || rowEnv.texto_id) ? 'texto' : 'aguardando_transcricao' });
       }
     });
   };
@@ -10922,7 +11186,7 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
   var falhou = state === 'JOB_STATE_FAILED' || state === 'BATCH_STATE_FAILED' || state === 'JOB_STATE_CANCELLED' || state === 'BATCH_STATE_CANCELLED' || !!j.error;
   var concluiu = falhou || j.done === true || state === 'JOB_STATE_SUCCEEDED' || state === 'BATCH_STATE_SUCCEEDED';
   if (!concluiu) {
-    if (alvo === 'transcricao' && jobRow.envio_id && _iaHorasDesde_(jobRow.criado_em, _lemAgora_().carimbo) >= IA_BATCH_REENVIO_HORAS) {
+    if (alvo === 'transcricao' && jobRow.envio_id && !!jobRow.gemini_file_name && _iaHorasDesde_(jobRow.criado_em, _lemAgora_().carimbo) >= IA_BATCH_REENVIO_HORAS) {
       var envRe = _envioDoPaciente_(controle, sig, jobRow.envio_id);
       if (envRe && !envRe.linha.audio_expurgado_em && envRe.linha.arquivo_id) {
         try { UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + jobRow.batch_name + ':cancel', { method: 'post', muteHttpExceptions: true, headers: { 'x-goog-api-key': chave } }); } catch (eC) {}
@@ -10967,9 +11231,22 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
   if (alvo === 'transcricao') {
     var envAlvo = _envioDoPaciente_(controle, sig, jobRow.envio_id);
     if (!envAlvo) {
-      gravarJob({ estado: 'falhou', erro: 'Áudio removido antes da conclusão.', concluido_em: _lemAgora_().carimbo });
+      gravarJob({ estado: 'falhou', erro: 'Arquivo removido antes da conclusão.', concluido_em: _lemAgora_().carimbo });
       apagarRemoto();
-      return { ok: false, codigo: 'falha_ia', erro: 'O áudio original não está mais disponível na sessão.' };
+      return { ok: false, codigo: 'falha_ia', erro: 'O arquivo original não está mais disponível na sessão.' };
+    }
+    if (String(jobRow.modelo || '').indexOf('txt:') === 0) {
+      dadosJson.origem = String(jobRow.modelo).slice(4) || 'texto_ia';
+      if (envAlvo.linha.tipo === 'txt' && envAlvo.linha.arquivo_id) {
+        try {
+          var brutoB = DriveApp.getFileById(envAlvo.linha.arquivo_id).getBlob().getDataAsString('UTF-8');
+          var pB = _envioParseTextoExterno_(brutoB, envAlvo.linha.nome, _profNomeCompleto_(profId));
+          if (pB) {
+            if (pB.alerta_integridade && !dadosJson.alerta_integridade) dadosJson.alerta_integridade = pB.alerta_integridade;
+            if (pB.resumo_meet && !dadosJson.resumo_meet) dadosJson.resumo_meet = pB.resumo_meet;
+          }
+        } catch (ePB) {}
+      }
     }
     var pers = _iaPersistirTranscricaoDrive_(controle, profId, sig, envAlvo.linha, dadosJson);
     if (!pers.ok) {
@@ -11053,7 +11330,160 @@ function profConsultarBatchIA(s, siglaPaciente, dados) {
   return _iaConsultarUmBatch_(alvo.controle, alvo.profissionalId, jobRow, d.consumir === true);
 }
 
-/** 21.4.7 (1C.3): transcreve audio em turnos diarizados via Files API 8 MiB + gemini-3.5-flash-lite (Agora ou Batch -50%). */
+function _iaSchemaSanitizacaoTexto_() {
+  return {
+    type: 'object',
+    required: ['turnos'],
+    properties: {
+      turnos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['ts', 'falante', 'texto'],
+          properties: {
+            ts: { type: 'string' },
+            falante: { type: 'string', enum: ['Profissional', 'Paciente'] },
+            texto: { type: 'string' },
+            incerto: { type: 'boolean' }
+          }
+        }
+      }
+    }
+  };
+}
+
+function _iaInstrucaoSanitizacaoTexto_(origemTexto) {
+  var rot = origemTexto === 'meet' ? 'Google Meet presencial sem separação de falas' : (origemTexto === 'noa' ? 'Doctoralia Noa Notes sem separação de falas' : 'transcrição externa sem separação de falas');
+  return [
+    'Você é o transcritor e higienizador clínico do sistema COGNIATIVO.',
+    'Receberá um trecho de ' + rot + ' em português do Brasil (gerada por ASR) e um contexto_anterior opcional apenas para manter continuidade de quem estava falando.',
+    'Regras estritas:',
+    '1. Processe EXCLUSIVAMENTE trecho_alvo (nunca repita contexto_anterior na saída).',
+    '2. Separe integralmente todas as falas em turnos cronológicos "Profissional" ou "Paciente" usando pistas clínicas (perguntas socráticas, psicoeducação, manejo de agenda, escalas e metas = Profissional; autorrelato de rotina, sintomas e história pessoal = Paciente). Quando um turno curto for genuinamente impossível de decidir, marque incerto=true.',
+    '3. Ancore o timestamp "HH:MM:SS" de cada turno nos marcadores [HH:MM:SS] presentes no trecho (repetindo ou interpolando o bloco atual).',
+    '4. PROIBIDO resumir, omitir, condensar ou parafrasear falas clínicas: preserve 100% do conteúdo falado. Corrija APENAS pontuação quebrada e erros fonéticos óbvios de ASR com base no glossário clínico (COGNIATIVO [ex.: "cognati", "guinativo"], GAS [ex.: "escala GUESS"], PHQ-9, GAD-7 [ex.: "hd7"], BDI-II [ex.: "pdi2"], BAI, BHS, BSS, DASS-21, PSS-10, SRQ-20, PCL-5, OCI-R, ASRS-18, AAQ-II, URICA, AUDIT, TCC, ACT, DBT, naltrexona, sertralina, escitalopram, venlafaxina, desvenlafaxina, bupropiona, lisdexanfetamina, metilfenidato, quetiapina, lamotrigina, lítio, clonazepam, zolpidem). Descarte apenas ruídos puros de teste de microfone ou caracteres cirílicos sem conteúdo clínico.'
+  ].join('\n');
+}
+
+function _iaFatiarTextoExterno_(textoLimpo) {
+  var linhas = String(textoLimpo || '').replace(/\r\n?/g, '\n').split('\n');
+  var blocos = [], atual = [];
+  for (var i = 0; i < linhas.length; i++) {
+    var l = linhas[i].trim();
+    if (!l) continue;
+    if (/^\[(?:\d{1,2}:)?\d{2}:\d{2}\]$/.test(l) && atual.length) {
+      blocos.push(atual.join('\n'));
+      atual = [l];
+    } else {
+      atual.push(l);
+    }
+  }
+  if (atual.length) blocos.push(atual.join('\n'));
+  if (!blocos.length) return [];
+  if (blocos.length === 1 && blocos[0].length > 10500) {
+    var pars = blocos[0].split('\n'), sub = [], acc = '';
+    for (var p = 0; p < pars.length; p++) {
+      if (acc && (acc.length + pars[p].length > 9500)) { sub.push(acc); acc = pars[p]; }
+      else acc = acc ? (acc + '\n' + pars[p]) : pars[p];
+    }
+    if (acc) sub.push(acc);
+    return sub;
+  }
+  var totalChars = blocos.join('\n\n').length;
+  if (totalChars <= 11500) return [blocos.join('\n\n')];
+  var nPartes = Math.min(6, Math.max(2, Math.ceil(totalChars / 9800)));
+  var alvoChars = Math.ceil(totalChars / nPartes);
+  var partes = [], cur = [], curLen = 0;
+  for (var b = 0; b < blocos.length; b++) {
+    if (cur.length && curLen + blocos[b].length > alvoChars && partes.length < nPartes - 1) {
+      partes.push(cur.join('\n\n'));
+      cur = [blocos[b]];
+      curLen = blocos[b].length;
+    } else {
+      cur.push(blocos[b]);
+      curLen += blocos[b].length + 2;
+    }
+  }
+  if (cur.length) partes.push(cur.join('\n\n'));
+  return partes;
+}
+
+function _iaSanitizarTextoEmPartesAgora_(textoLimpo, origemTexto) {
+  if (_TRAVA_ATIVA_) throw new Error('Chamada ao Gemini nao pode rodar dentro de _comTrava_');
+  var chave = _iaChaveApi_();
+  if (!chave) return { ok: false, codigo: 'sem_chave', erro: 'A geração com IA ainda não está configurada neste servidor.' };
+  var partes = _iaFatiarTextoExterno_(textoLimpo);
+  if (!partes.length) return { ok: false, codigo: 'sem_texto', erro: 'Não há texto suficiente para organizar.' };
+  var instrucao = _iaInstrucaoSanitizacaoTexto_(origemTexto);
+  var esquema = _iaSchemaSanitizacaoTexto_();
+  var montarReqs = function (modeloId, indices) {
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modeloId) + ':generateContent';
+    return indices.map(function (idx) {
+      var ctxAnt = idx > 0 ? partes[idx - 1].slice(-350) : '';
+      return {
+        url: url,
+        method: 'post',
+        contentType: 'application/json; charset=UTF-8',
+        muteHttpExceptions: true,
+        headers: { 'x-goog-api-key': chave },
+        payload: JSON.stringify(_iaMontarCorpoGemini_(instrucao, {
+          parte: idx + 1, total_partes: partes.length, contexto_anterior: ctxAnt, trecho_alvo: partes[idx]
+        }, esquema))
+      };
+    });
+  };
+  var indicesTodos = partes.map(function (_, idx) { return idx; });
+  var modeloAtivo = IA_MODELO_SANITIZACAO || IA_MODELO_PADRAO;
+  var resps;
+  try {
+    resps = UrlFetchApp.fetchAll(montarReqs(modeloAtivo, indicesTodos));
+    var precisaFallbackMod = modeloAtivo !== IA_MODELO_PADRAO && resps.some(function (r) {
+      var c = r.getResponseCode(); return c === 404 || c === 400;
+    });
+    if (precisaFallbackMod) {
+      modeloAtivo = IA_MODELO_PADRAO;
+      resps = UrlFetchApp.fetchAll(montarReqs(modeloAtivo, indicesTodos));
+    }
+    var retentar = [];
+    for (var i = 0; i < resps.length; i++) {
+      var cod = resps[i].getResponseCode();
+      if (cod === 429 || cod >= 500) retentar.push(i);
+    }
+    if (retentar.length) {
+      Utilities.sleep(1200);
+      var respsRetry = UrlFetchApp.fetchAll(montarReqs(modeloAtivo, retentar));
+      for (var r2 = 0; r2 < retentar.length; r2++) resps[retentar[r2]] = respsRetry[r2];
+    }
+  } catch (erroRede) {
+    console.error('_iaSanitizarTextoEmPartesAgora_: ' + _envioLogSeguro_(erroRede));
+    return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível conectar ao serviço de IA agora. Tente de novo.' };
+  }
+  var turnosUnidos = [];
+  for (var k = 0; k < resps.length; k++) {
+    var code = resps[k].getResponseCode();
+    if (code !== 200) {
+      console.error('_iaSanitizarTextoEmPartesAgora_: HTTP ' + code + ' parte ' + (k + 1));
+      return {
+        ok: false, codigo: code === 429 ? 'ocupado_ia' : 'falha_ia',
+        erro: code === 429 ? 'O serviço de IA está ocupado no momento. Aguarde alguns segundos e tente de novo.' : 'Não foi possível organizar a transcrição com IA agora. Tente de novo.'
+      };
+    }
+    try {
+      var env = JSON.parse(resps[k].getContentText() || '{}');
+      var part0 = env && env.candidates && env.candidates[0] && env.candidates[0].content && env.candidates[0].content.parts && env.candidates[0].content.parts[0];
+      var dados = JSON.parse(String((part0 && part0.text) || ''));
+      if (!dados || !Array.isArray(dados.turnos)) throw new Error('vazio');
+      turnosUnidos = turnosUnidos.concat(dados.turnos);
+    } catch (eParse) {
+      console.error('_iaSanitizarTextoEmPartesAgora_: resposta invalida parte ' + (k + 1));
+      return { ok: false, codigo: 'falha_ia', erro: 'Não foi possível interpretar a resposta da IA agora. Tente de novo.' };
+    }
+  }
+  if (!turnosUnidos.length) return { ok: false, codigo: 'falha_ia', erro: 'A organização da transcrição retornou vazia.' };
+  return { ok: true, dados: { turnos: turnosUnidos } };
+}
+
+/** 21.4.7 (1C.3) + 21.7.2: transcreve audio (Files API 8 MiB) ou sanitiza/diariza texto externo (.md/Meet/Noa) em paralelo (Agora) ou Batch -50%. */
 function profTranscreverAudioIA(s, siglaPaciente, dados) {
   var d = dados && typeof dados === 'object' ? dados : {};
   var alvo = _lembreteAlvo_(s, siglaPaciente);
@@ -11061,25 +11491,32 @@ function profTranscreverAudioIA(s, siglaPaciente, dados) {
   var sig = _siglaChave_(alvo.sigla);
   if (!_ageIdValido_(d.id_envio) || !_ageIdValido_(d.envio_id)) return { ok: false, erro: 'Parametros incompletos' };
   var e = _envioDoPaciente_(alvo.controle, sig, d.envio_id);
-  if (!e || e.linha.tipo !== 'audio') return { ok: false, erro: 'Áudio não encontrado.' };
-  if (e.linha.audio_expurgado_em) return { ok: false, erro: 'O áudio original já foi descartado após a confirmação da transcrição.' };
-  var cons = _consentimentoSim_(alvo.controle, sig);
-  if (!cons && !e.linha.consentimento_de) return { ok: false, codigo: 'sem_consentimento', erro: 'A transcrição de áudio exige o consentimento de gravação do paciente.' };
+  if (!e || (e.linha.tipo !== 'audio' && e.linha.tipo !== 'txt' && !e.linha.texto_id)) return { ok: false, erro: 'Arquivo não encontrado.' };
 
+  var ehAudio = e.linha.tipo === 'audio';
   var sessaoId = e.linha.sessao_id;
-  if (e.linha.texto_id && d.forcar !== true) {
-    var lido = profLerEnvio(s, siglaPaciente, e.linha.id, 'texto');
-    if (lido && lido.ok) {
-      return { ok: true, reaproveitado: true, envio_id: e.linha.id, diarizacao: lido.diarizacao || null, texto: lido.texto,
-        envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
+  if (ehAudio) {
+    if (e.linha.audio_expurgado_em) return { ok: false, erro: 'O áudio original já foi descartado após a confirmação da transcrição.' };
+    var cons = _consentimentoSim_(alvo.controle, sig);
+    if (!cons && !e.linha.consentimento_de) return { ok: false, codigo: 'sem_consentimento', erro: 'A transcrição de áudio exige o consentimento de gravação do paciente.' };
+    if (e.linha.texto_id && d.forcar !== true) {
+      var lidoA = profLerEnvio(s, siglaPaciente, e.linha.id, 'texto');
+      if (lidoA && lidoA.ok) {
+        return { ok: true, reaproveitado: true, envio_id: e.linha.id, diarizacao: lidoA.diarizacao || null, texto: lidoA.texto,
+          envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
+      }
+    }
+  } else if (e.linha.diarizacao_id && d.forcar !== true) {
+    var lidoT = profLerEnvio(s, siglaPaciente, e.linha.id, 'texto');
+    if (lidoT && lidoT.ok) {
+      return { ok: true, reaproveitado: true, envio_id: e.linha.id, diarizacao: lidoT.diarizacao || null, texto: lidoT.texto,
+        resumo_meet: lidoT.resumo_meet || null, envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
     }
   }
-  var lockKey = 'ia:aud:run:' + alvo.profissionalId + ':' + e.linha.id;
-  if (_cacheLer_(lockKey)) return { ok: false, codigo: 'em_andamento', erro: 'A transcrição deste áudio já está em andamento. Aguarde alguns instantes.' };
 
-  var origem = String(d.origem || '').trim();
-  var instrucao = _iaInstrucaoTranscricaoAudio_(origem);
-  var esquema = _iaSchemaTranscricaoAudio_();
+  var lockKey = 'ia:aud:run:' + alvo.profissionalId + ':' + e.linha.id;
+  if (_cacheLer_(lockKey)) return { ok: false, codigo: 'em_andamento', erro: ehAudio ? 'A transcrição deste áudio já está em andamento. Aguarde alguns instantes.' : 'A organização desta transcrição já está em andamento. Aguarde alguns instantes.' };
+
   var modo = d.modo === 'segundo_plano' ? 'segundo_plano' : 'agora';
   var jobId = 'ia-' + String(d.id_envio).trim();
 
@@ -11099,6 +11536,82 @@ function profTranscreverAudioIA(s, siglaPaciente, dados) {
       }
     }
   }
+
+  if (!ehAudio) {
+    _cacheGuardar_(lockKey, '1', 300);
+    try {
+      var arqFonteId = (e.linha.tipo === 'txt' && e.linha.arquivo_id) ? e.linha.arquivo_id : e.linha.texto_id;
+      var brutoTexto = String(DriveApp.getFileById(arqFonteId).getBlob().getDataAsString('UTF-8') || '');
+      var parsedT = _envioParseTextoExterno_(brutoTexto, e.linha.nome, _profNomeCompleto_(alvo.profissionalId));
+      if (parsedT.diarizacao && parsedT.diarizacao.turnos && parsedT.diarizacao.turnos.length && d.forcar !== true) {
+        var persDet = _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, e.linha, parsedT.diarizacao);
+        if (!persDet.ok) return persDet;
+        return { ok: true, modo: 'agora', envio_id: e.linha.id, diarizacao: persDet.diarizacao, texto: persDet.texto,
+          resumo_meet: persDet.diarizacao.resumo_meet || parsedT.resumo_meet || null,
+          envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
+      }
+      var textoLimpo = String((parsedT && parsedT.texto) || brutoTexto).trim();
+      if (!textoLimpo) return { ok: false, codigo: 'sem_texto', erro: 'Não há texto disponível neste arquivo.' };
+      var origemTexto = parsedT.formato === 'meet' ? 'meet' : (parsedT.formato === 'noa_bruto' || parsedT.formato === 'noa_diarizado' ? 'noa' : 'texto_ia');
+
+      if (modo === 'segundo_plano') {
+        var subTxt = _iaEnviarBatchGemini_('transcricao', jobId, _iaInstrucaoSanitizacaoTexto_(origemTexto),
+          { parte: 1, total_partes: 1, contexto_anterior: '', trecho_alvo: textoLimpo }, _iaSchemaSanitizacaoTexto_(), IA_MODELO_SANITIZACAO);
+        if (!subTxt.ok) return subTxt;
+        try {
+          _iaRegistrarJobBatch_(alvo.controle, {
+            id: jobId, sigla: sig, sessao_id: sessaoId, alvo: 'transcricao', modelo: 'txt:' + origemTexto,
+            blocos_json: '', tipo_sessao: '', input_hash: _iaSha256_(e.linha.id + '|' + arqFonteId),
+            batch_name: subTxt.batchName, estado: 'processando', arquivo_id: '', erro: '',
+            criado_em: _lemAgora_().carimbo, concluido_em: '', envio_id: e.linha.id, gemini_file_name: ''
+          }, true);
+          _comTrava_(function () {
+            var abaET = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, true);
+            _ageEsquecer_(abaET);
+            var rowET = _ageLer_(abaET).filter(function (y) { return y.id === e.linha.id && !y.removido_em; })[0];
+            if (rowET) _ageGravar_(abaET, COLUNAS_ENVIOS_SESSAO, rowET.__linha, { estado: 'transcrevendo_batch' });
+          });
+        } catch (erroTravaT) {
+          if (!erroTravaT || erroTravaT.message !== ERRO_TRAVA) throw erroTravaT;
+          return { ok: false, erro: MSG_OCUPADO };
+        }
+        return { ok: true, modo: 'segundo_plano', estado: 'processando', job_id: jobId, envio_id: e.linha.id,
+          envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
+      }
+
+      var respTxt = _iaSanitizarTextoEmPartesAgora_(textoLimpo, origemTexto);
+      if (!respTxt.ok) return respTxt;
+      var payloadDiar = {
+        origem: origemTexto,
+        turnos: respTxt.dados.turnos,
+        alerta_integridade: parsedT.alerta_integridade || '',
+        resumo_meet: parsedT.resumo_meet || null
+      };
+      var persTxt = _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, e.linha, payloadDiar);
+      if (!persTxt.ok) return persTxt;
+      try {
+        var abaFT = _ageAba_(alvo.controle, ABA_FILA_IA, COLUNAS_FILA_IA, false);
+        if (abaFT) {
+          _comTravaSeDer_(function () {
+            _ageLer_(abaFT).forEach(function (x) {
+              if (_siglaChave_(x.sigla) === sig && x.envio_id === e.linha.id && x.alvo === 'transcricao' && x.estado === 'processando') {
+                _ageGravar_(abaFT, COLUNAS_FILA_IA, x.__linha, { estado: 'substituido' });
+              }
+            });
+          });
+        }
+      } catch (eSubT) {}
+      return { ok: true, modo: 'agora', envio_id: e.linha.id, diarizacao: persTxt.diarizacao, texto: persTxt.texto,
+        resumo_meet: persTxt.diarizacao.resumo_meet || parsedT.resumo_meet || null,
+        envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
+    } finally {
+      try { CacheService.getScriptCache().remove(lockKey); } catch (eRmT) {}
+    }
+  }
+
+  var origem = String(d.origem || '').trim();
+  var instrucao = _iaInstrucaoTranscricaoAudio_(origem);
+  var esquema = _iaSchemaTranscricaoAudio_();
 
   _cacheGuardar_(lockKey, '1', 300);
   var fileUp = null;
@@ -11168,11 +11681,12 @@ function profSalvarTranscricaoEnvio(s, siglaPaciente, dados) {
   var e = _envioDoPaciente_(alvo.controle, sig, d.envio_id);
   if (!e || (!e.linha.texto_id && !_meetEhImportacao_(e.linha))) return { ok: false, erro: 'Transcrição não encontrada.' };
   var diarIn = d.diarizacao && typeof d.diarizacao === 'object' ? d.diarizacao : {};
-  if (e.linha.diarizacao_id && (!diarIn.origem || !diarIn.resumo_meet)) {
+  if (e.linha.diarizacao_id && (!diarIn.origem || !diarIn.resumo_meet || !diarIn.alerta_integridade)) {
     var antDiar = _iaLerJsonBatch_(e.linha.diarizacao_id);
     if (antDiar) {
       if (!diarIn.origem && antDiar.origem) diarIn.origem = antDiar.origem;
       if (!diarIn.resumo_meet && antDiar.resumo_meet) diarIn.resumo_meet = antDiar.resumo_meet;
+      if (!diarIn.alerta_integridade && antDiar.alerta_integridade) diarIn.alerta_integridade = antDiar.alerta_integridade;
     }
   } else if (!e.linha.diarizacao_id && _meetEhImportacao_(e.linha) && e.linha.arquivo_id) {
     if (!diarIn.origem) diarIn.origem = 'meet';
