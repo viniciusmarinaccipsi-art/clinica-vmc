@@ -283,14 +283,16 @@ tenta('B', () => {
   ok('B2 plano criado com texto literal e T_inicial calculado ([-2,-1,0] -> soma=-3, n=3 -> T=36)',
     criar.ok === true && criar.planos_gas.length === 1 && criar.planos_gas[0].t_inicial === 36, criar);
 
-  // Brecha #1 (LGPD): lerMinhasMetas JAMAIS devolve objetivos, problemas, analise_json, observacao_prof ou numeros -2..+2
+  // Brecha #1 (LGPD + OBS-32 / 21.7.4): lerMinhasMetas expoe objetivos e problemas colaborativos, mas JAMAIS vaza analise, observacao_prof, T-Score ou notas -2..+2
   const visaoPac = pac(P1, 'lerMinhasMetas', {});
   const jsonPac = JSON.stringify(visaoPac);
-  ok('B3 blindagem LGPD: lerMinhasMetas entrega as 5 opcoes descritivas mas JAMAIS vaza objetivos, problemas, analise ou T-Score',
+  ok('B3 blindagem LGPD (21.7.4/OBS-32): lerMinhasMetas entrega objetivos/problemas e 5 opcoes descritivas mas JAMAIS vaza analise_json, observacao_prof ou T-Score',
     visaoPac.ok === true && visaoPac.planos.length === 1 && visaoPac.planos[0].metas.length === 3 &&
     visaoPac.planos[0].metas[0].opcoes.length === 5 &&
-    jsonPac.indexOf('ANOTACAO PRIVADA') === -1 && jsonPac.indexOf('objetivos') === -1 &&
-    jsonPac.indexOf('problemas') === -1 && jsonPac.indexOf('t_score') === -1 && jsonPac.indexOf('t_inicial') === -1, visaoPac);
+    visaoPac.planos[0].objetivos === 'ANOTACAO PRIVADA OBJETIVOS DO PSICOLOGO' &&
+    visaoPac.planos[0].problemas === 'ANOTACAO PRIVADA LISTA DE PROBLEMAS CLINICOS' &&
+    jsonPac.indexOf('analise') === -1 && jsonPac.indexOf('observacao_prof') === -1 &&
+    jsonPac.indexOf('t_score') === -1 && jsonPac.indexOf('t_inicial') === -1, visaoPac);
 
   // Brecha #3: envio vazio [] recusado
   const envVazio = pac(P1, 'salvarRespostaGas', { dados: { id_envio: h.uuid(), plano_id: idPlanoP1, respostas: [] } });

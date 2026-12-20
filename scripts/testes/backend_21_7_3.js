@@ -147,8 +147,8 @@ tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   const vp = S('VERSAO_PACOTE');
   const ip = S('IA_VERSAO_PROMPT');
-  ok('A1 VERSAO_PACOTE >= 21.7.3 (21.7.3.1), IA_VERSAO_PROMPT >= 1c1-v3 (1c1-v4), 143 acoes e 12 abas',
-    /^21\.7\.3(\.\d+)?$/.test(vp) &&
+  ok('A1 VERSAO_PACOTE >= 21.7.3 (21.7.4), IA_VERSAO_PROMPT >= 1c1-v3 (1c1-v5), 143 acoes e 12 abas',
+    /^21\.7\.([3-9]|\d{2})(\.\d+)?$/.test(vp) &&
     /^1c1-v([3-9]|\d{2,})$/.test(ip) &&
     (src.match(/\n      case '/g) || []).length === 143 &&
     S('_loteProntuario_()').length === 12,
@@ -267,9 +267,9 @@ tenta('C', () => {
 console.log('D. Hotfix 21.7.3.1 — nextSteps alinhado a Regra 6 (1c1-v4) e fallback legado _iaLerTextoSessao_');
 tenta('D', () => {
   const papelNext = S("_iaPapelBlocoNota_('nextSteps', 'Tarefa de casa')");
-  ok('D1 IA_VERSAO_PROMPT === 1c1-v4 e nextSteps pede string vazia sem frase burocratica',
-    S('VERSAO_PACOTE') === '21.7.3.1' &&
-    S('IA_VERSAO_PROMPT') === '1c1-v4' &&
+  ok('D1 IA_VERSAO_PROMPT >= 1c1-v4 (1c1-v5) e nextSteps pede string vazia sem frase burocratica',
+    /^21\.7\.([3-9]|\d{2})(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
+    /^1c1-v([4-9]|\d{2,})$/.test(S('IA_VERSAO_PROMPT')) &&
     /retorne string vazia \(""\)/.test(papelNext) &&
     !/declare em 1 frase objetiva/i.test(papelNext),
     { papelNext });

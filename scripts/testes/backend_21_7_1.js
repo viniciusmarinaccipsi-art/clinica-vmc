@@ -406,10 +406,10 @@ tenta('D', () => {
   const rEvo = prof('profGerarEvolucaoIA', { siglaPaciente: PAC, dados: { sessao_id: SES_ATUAL, envio_id: envioMeetId, tipo: 'Acompanhamento', id_envio: idEvoDup } });
   const reqEvo = G.chamadas[cAntes];
 
-  ok('D1 profGerarEvolucaoIA exige registro formal de 1 paragrafo (2 a 4 frases) com apresentacao e engajamento',
+  ok('D1 profGerarEvolucaoIA exige registro formal de 1 paragrafo (2 a 3/4 frases) com apresentacao e engajamento',
     rEvo.ok === true && reqEvo &&
-    /2 a 4 frases em 3ª pessoa/.test(reqEvo.inst) &&
-    /apresentação geral/.test(reqEvo.inst) &&
+    /2 a [34] frases em 3ª pessoa/.test(reqEvo.inst) &&
+    /apresentação.*engajamento/.test(reqEvo.inst) &&
     rEvo.campos.registro.indexOf('16/12/2026') !== -1,
     reqEvo && reqEvo.inst);
 
