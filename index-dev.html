@@ -10132,6 +10132,10 @@ function vmcFecharSobreposicoes_() {
   ['histModalConteudo', 'eschModalConteudo', 'rrSubmodalBody', 'pevModalLista', 'bibCorpo', 'gasAvalCorpo', 'prtConsolCorpo'].forEach(function (id) { // 19.3 + 21.6 + 21.8.0
     const el = document.getElementById(id); if (el) el.innerHTML = '';
   });
+  var hData = document.getElementById('histModalData'), hHum = document.getElementById('histModalHumor'), hEmo = document.getElementById('histModalEmoji');
+  if (hData) hData.textContent = '—';
+  if (hHum) hHum.innerHTML = 'Humor: <strong>—</strong>';
+  if (hEmo) hEmo.innerHTML = '<svg class="ico ico-humor-3" aria-hidden="true"><use href="#i-humor-3"/></svg>';
   if (typeof SAIR_ACAO !== 'undefined') SAIR_ACAO = null;
 }
 
@@ -11192,6 +11196,11 @@ function loginConcluir_(tipo, resposta) {
   VMC_GERACAO_SESSAO++; // 18.1.2 (8.69): sessão nova; respostas pendentes da anterior são descartadas
   VMC_EMISSOR_PAC = null; // 21.8.0.1 (ACHADO-03 / VAC-014): zera emissor residual entre sessões multi-profissional
   ESC_ULTIMO_RESULTADO_PDF = null;
+  ANAM_PROF_STATE = { sigla: '', nome: '', dados: null };
+  descartarCachesPaciente_();
+  prtZerar_();
+  histFecharModal();
+  escHistFecharDetalhe();
   finZerar_(); // Fase 20
 
   // Pacote 18.1: o servidor devolve o crachá (token) e o perfil; a senha não fica em lugar nenhum
@@ -11224,6 +11233,11 @@ function loginConcluir_(tipo, resposta) {
     return;
   }
 
+  PROF_SESSAO = null;
+  PROF_FLUXO = null;
+  PROF_PACIENTE_SEL = null;
+  PROF_PACIENTES_MEM = {};
+  PROF_LISTA = [];
   // 18.1.2 (8.70): outro paciente nesta aba — o registro e a escala em memória não são dele
   if (perfil.sigla !== VMC_ULTIMA_SIGLA_PACIENTE) {
     VMC_EMISSOR_PAC = null;
@@ -12507,6 +12521,20 @@ function profAnamBarraAcoesHtml_(siglaOpt) {
   '</div>';
 }
 
+function vmcPacMemPorSigla_(sigla) {
+  var sig = String(sigla || '').trim();
+  if (!sig || typeof PROF_PACIENTES_MEM === 'undefined' || !PROF_PACIENTES_MEM) return null;
+  var sigUp = sig.toUpperCase();
+  if (PROF_PACIENTES_MEM[sig]) return PROF_PACIENTES_MEM[sig];
+  if (PROF_PACIENTES_MEM[sigUp]) return PROF_PACIENTES_MEM[sigUp];
+  var achado = null;
+  Object.keys(PROF_PACIENTES_MEM).some(function (k) {
+    if (String(k || '').trim().toUpperCase() === sigUp) { achado = PROF_PACIENTES_MEM[k]; return true; }
+    return false;
+  });
+  return achado;
+}
+
 function vmcSincronizarSwitchesPrivacidade_(focoIdOpt) {
   var oculto = !!(typeof PRT !== 'undefined' && PRT && PRT.ocultarDados);
   var valAria = !oculto ? 'true' : 'false';
@@ -12518,9 +12546,13 @@ function vmcSincronizarSwitchesPrivacidade_(focoIdOpt) {
   if (anamCont && typeof PROF_SESSAO !== 'undefined' && PROF_SESSAO) {
     var btnAnam = document.getElementById('profBtnAnamPdf');
     var sigDom = (btnAnam && btnAnam.dataset && btnAnam.dataset.sigla) ? String(btnAnam.dataset.sigla).trim() : '';
-    var dAnam = (ANAM_PROF_STATE && ANAM_PROF_STATE.dados && (!sigDom || ANAM_PROF_STATE.sigla.toUpperCase() === sigDom.toUpperCase()))
+    var sigDomUp = sigDom.toUpperCase();
+    var memDom = sigDom ? vmcPacMemPorSigla_(sigDom) : null;
+    var dAnam = (ANAM_PROF_STATE && ANAM_PROF_STATE.dados && (!sigDomUp || String(ANAM_PROF_STATE.sigla || '').trim().toUpperCase() === sigDomUp))
       ? ANAM_PROF_STATE.dados
-      : ((PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.anamnese) || (sigDom && PROF_PACIENTES_MEM && PROF_PACIENTES_MEM[sigDom] && PROF_PACIENTES_MEM[sigDom].anamnese) || null);
+      : ((PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.anamnese && (!sigDomUp || String(PROF_PACIENTE_SEL.sigla || '').trim().toUpperCase() === sigDomUp))
+          ? PROF_PACIENTE_SEL.anamnese
+          : ((memDom && memDom.anamnese) || null));
     if (dAnam) anamCont.innerHTML = profRenderizarAnamnese_(dAnam);
   }
   var ovHist = document.getElementById('histModalOverlay');
@@ -13507,7 +13539,27 @@ function profVoltarDashboard() {
   HIS.abrirPara = ''; // 19.8: o módulo só nasce aberto na vinda pela busca da Agenda
   PROF_PACIENTE_SEL = null;
   ANAM_PROF_STATE = { sigla: '', nome: '', dados: null };
+  ESC_ULTIMO_RESULTADO_PDF = null;
   window._HIST_REGS = null;
+  if (typeof ESC_HIST_STATE !== 'undefined' && ESC_HIST_STATE) {
+    ESC_HIST_STATE.registros = [];
+    ESC_HIST_STATE.temMais = false;
+    ESC_HIST_STATE.carregadoEm = 0;
+    ESC_HIST_STATE.invalidado = true;
+    ESC_HIST_STATE.abertos = {};
+    ESC_HIST_STATE.visaoProfissional = false;
+    ESC_HIST_STATE.sigla = '';
+    ESC_HIST_STATE.nome = '';
+  }
+  if (typeof ESCP_STATE !== 'undefined' && ESCP_STATE) {
+    escPainelDestruir_();
+    ESCP_STATE.sigla = '';
+    ESCP_STATE.nome = '';
+    var escpCont = document.getElementById('escpConteudo');
+    if (escpCont) escpCont.innerHTML = '';
+  }
+  histFecharModal();
+  escHistFecharDetalhe();
   pevZerar_(); // 19.1
   prtZerar_(); // 21.0
   abrirSecao(PROF_ORIGEM_PACIENTE); // 19.2: Início ou tela Pacientes, de onde o paciente foi aberto
@@ -18236,6 +18288,11 @@ function histFecharModal() {
   var swHist = document.getElementById('histSwDados');
   if (barPriv) barPriv.style.display = 'none';
   if (swHist) swHist.style.display = 'none';
+  var hCont = document.getElementById('histModalConteudo'), hData = document.getElementById('histModalData'), hHum = document.getElementById('histModalHumor'), hEmo = document.getElementById('histModalEmoji');
+  if (hCont) hCont.innerHTML = '';
+  if (hData) hData.textContent = '—';
+  if (hHum) hHum.innerHTML = 'Humor: <strong>—</strong>';
+  if (hEmo) hEmo.innerHTML = '<svg class="ico ico-humor-3" aria-hidden="true"><use href="#i-humor-3"/></svg>';
   // Restaurar rodapé padrão PRIMEIRO (recria p136BtnEditar)
   var rodape = document.getElementById('histModalRodape');
   if (rodape) {
@@ -25202,6 +25259,11 @@ function escHistAbrirDetalhe(idxGlobal) {
 function escHistFecharDetalhe() {
   const modal = document.getElementById('eschModalDetalhe');
   if (modal) modal.classList.remove('show');
+  const cont = document.getElementById('eschModalConteudo');
+  if (cont) cont.innerHTML = '';
+  if (typeof secaoAtivaId === 'function' && secaoAtivaId() !== 'sec-escalas-resultado') {
+    ESC_ULTIMO_RESULTADO_PDF = null;
+  }
 }
 
 // ============================================================
@@ -30322,6 +30384,10 @@ function prtZerar_() {
   PRT.gerandoIA = ''; PRT.iaIdNotas = ''; PRT.iaIdEvo = ''; PRT.evoSubstituirIA = false; PRT.notasSubstituirIA = false; PRT.iaModo = ''; PRT.iaMenu = ''; PRT.conferindoBatch = ''; // 21.4.3 + 21.4.5 + 21.5.1 + 21.7.1
   PRT.fonteMudou = {}; PRT.notasAutoStatus = {}; PRT.notasAutoHora = {}; PRT.notasAutoVooPorSid = {}; PRT.notasAutoPendPorSid = {}; PRT.notasAutoPausarPorSid = {}; // 21.7.3 + 21.7.3.1
   PRT.ocultarDados = false; PRT.modoFocado = false; PRT.evoRevisar = {}; prtAplicarFoco_(); PRT_RT_RANGE = null; // 21.4.4 (1B)
+  ['prtSwDados', 'prtListaSwDados', 'escpSwDados', 'pevSwDados', 'gasSwDados', 'anamSwDados', 'histSwDados'].forEach(function (idSw) {
+    var elSw = document.getElementById(idSw);
+    if (elSw) elSw.setAttribute('aria-checked', 'true');
+  });
   prtConsZerar_(); prtCapAbortarMemoria_(); prtEnvioZerar_(); // 21.4 + 21.4.7: nada do consentimento, envio ou captura passa de um paciente para outro
   prtAnotZerar_(); // 21.5: anotações complementares e arquivos não passam de um paciente para outro
   gasAvalFechar_(); // 21.6: modal de avaliação GAS em sessão não passa de um paciente para outro
@@ -30771,31 +30837,48 @@ function prtMascararNomePacienteTexto_(texto, opcoes) {
   }
   if (opcoes && Array.isArray(opcoes.nomesExtras)) opcoes.nomesExtras.forEach(emp);
   if (!brutos.length) return s;
+  if (s.normalize) s = s.normalize('NFC');
   var escRx = function (v) { return v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
   var semAcento = function (v) { return v.normalize ? v.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : v; };
-  var mapaDiac = { a: '[aàáâãä]', e: '[eèéêë]', i: '[iìíîï]', o: '[oòóôõö]', u: '[uùúûü]', c: '[cç]', n: '[nñ]' };
+  var mapaDiac = { a: '[aàáâãä]', e: '[eèéêë]', i: '[iìíîï]', o: '[oòóôõö]', u: '[uùúûü]', c: '[cç]', n: '[nñ]', y: '[yýÿ]' };
   var padraoFlex = function (v) {
-    return escRx(semAcento(v)).replace(/[aeioucñn]/gi, function (ch) {
+    return escRx(semAcento(v)).replace(/[aeioucñny]/gi, function (ch) {
       return mapaDiac[ch.toLowerCase()] || ch;
     });
   };
-  var alvos = [], visto = {};
+  var alvos = [], visto = {}, curtos = [], vistoCurto = {};
   var add = function (t) {
     var k = String(t || '').trim();
-    if (k.length < 3) return;
+    if (!k) return;
     var sa = semAcento(k);
     var low = sa.toLowerCase();
+    if (k.length === 2) {
+      if (!/^(de|da|do|das|dos|em|na|no|ao|os|as|um|se|me|te|ou|ja|so|ir|vi|fe|pe|dr|sr)$/i.test(low) && !vistoCurto[low]) {
+        vistoCurto[low] = true;
+        curtos.push(sa);
+      }
+      return;
+    }
+    if (k.length < 3) return;
     if (/^(de|da|do|das|dos|em|na|no|para|com|por)$/.test(low) || visto[low]) return;
     visto[low] = true;
     alvos.push(sa);
   };
-  brutos.forEach(function (nm) { add(nm); nm.split(/\s+/).forEach(add); });
+  brutos.forEach(function (nm) {
+    add(nm);
+    nm.split(/\s+/).forEach(add);
+    nm.split(/[\s\-'’]+/).forEach(add);
+  });
   alvos.sort(function (a, b) { return b.length - a.length; });
   alvos.forEach(function (termo) {
     var rx = new RegExp('(^|[^A-Za-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u00FF])' + padraoFlex(termo) + '(?=$|[^A-Za-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u00FF])', 'gi');
     s = s.replace(rx, '$1****');
   });
-  return s.replace(/\*{4}(?:\s+\*{4})+/g, '****');
+  curtos.forEach(function (cur) {
+    var rxCur = new RegExp('(\\b(?:Sr\\.?|Sra\\.?|Dr\\.?|Dra\\.?|paciente)\\s+)' + padraoFlex(cur) + '(?=$|[^A-Za-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u00FF])', 'gi');
+    s = s.replace(rxCur, '$1****');
+  });
+  return s.replace(/\*{4}(?:\s+(?:d[aeo]s?\s+)?\*{4})+/gi, '****');
 }
 /* O texto entra por textContent / .value / nós DOM seguros: nada do arquivo vira HTML */
 function prtTextoFormatadoMontar_(alvo, texto, ehResumoMeet) {
@@ -38927,6 +39010,33 @@ function vmcExpandirAtomosPdf_(wrapMed, listaNos, cabExemploHtml, tetoPx, limPri
       }
       return;
     }
+    if (tag === 'TABLE' && /\beditorial-table\b/.test(cls) && no.tBodies && no.tBodies.length) {
+      var rowsTab = [];
+      Array.prototype.slice.call(no.tBodies).forEach(function (tb) {
+        Array.prototype.slice.call(tb.rows || []).forEach(function (rw) { rowsTab.push(rw); });
+      });
+      if (rowsTab.length > 1) {
+        var thAtom = no.tHead ? no.tHead.outerHTML : '';
+        var tfAtom = no.tFoot ? no.tFoot.outerHTML : '';
+        var iR = 0;
+        while (iR < rowsTab.length) {
+          var grpTr = [];
+          while (iR < rowsTab.length) {
+            grpTr.push(rowsTab[iR].outerHTML);
+            var ehUltTr = (iR === rowsTab.length - 1);
+            var hTr = medirComCab('<table class="editorial-table">' + thAtom + '<tbody>' + grpTr.join('') + '</tbody>' + (ehUltTr ? tfAtom : '') + '</table>');
+            var limTr = !usouPrim ? tetoPrim : tetoSeg;
+            if (hTr > limTr && grpTr.length > 1) { grpTr.pop(); break; }
+            iR++;
+            if (hTr > limTr) break;
+          }
+          var noFimTr = (iR >= rowsTab.length);
+          out.push('<table class="editorial-table">' + thAtom + '<tbody>' + grpTr.join('') + '</tbody>' + (noFimTr ? tfAtom : '') + '</table>');
+          usouPrim = true;
+        }
+        return;
+      }
+    }
     out.push(no.outerHTML);
   };
   listaNos.forEach(visitar);
@@ -41692,10 +41802,14 @@ function anamExportarPdfEditorial_(opcoes) {
     (visProf && ANAM_PROF_STATE && ANAM_PROF_STATE.sigla) ||
     ''
   ).trim();
+  var sigHintUp = sigHint.toUpperCase();
+  var memHint = (visProf && sigHint) ? vmcPacMemPorSigla_(sigHint) : null;
   var dados = opts.dados || (visProf
-    ? ((PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.anamnese && (!sigHint || String(PROF_PACIENTE_SEL.sigla || '').trim().toUpperCase() === sigHint.toUpperCase()))
+    ? ((PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.anamnese && (!sigHintUp || String(PROF_PACIENTE_SEL.sigla || '').trim().toUpperCase() === sigHintUp))
         ? PROF_PACIENTE_SEL.anamnese
-        : ((ANAM_PROF_STATE && ANAM_PROF_STATE.dados) || (sigHint && PROF_PACIENTES_MEM && PROF_PACIENTES_MEM[sigHint] && PROF_PACIENTES_MEM[sigHint].anamnese) || (PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.anamnese)))
+        : ((ANAM_PROF_STATE && ANAM_PROF_STATE.dados && (!sigHintUp || String(ANAM_PROF_STATE.sigla || '').trim().toUpperCase() === sigHintUp))
+            ? ANAM_PROF_STATE.dados
+            : ((memHint && memHint.anamnese) || (!sigHintUp && PROF_PACIENTE_SEL ? PROF_PACIENTE_SEL.anamnese : null))))
     : (ANAM_STATE && ANAM_STATE.dadosConsulta)) || null;
   if (!dados || typeof dados !== 'object') {
     return Promise.resolve({ ok: false, bloqueado: 'sem_anamnese' });
@@ -41773,7 +41887,8 @@ function anamExportarPdfEditorial_(opcoes) {
     dataPreenchTxt = formatarDataBR(tsEnv.slice(0, 10));
   }
 
-  var memContato = (visProf && sigla && typeof PROF_PACIENTES_MEM !== 'undefined' && PROF_PACIENTES_MEM && PROF_PACIENTES_MEM[sigla] && PROF_PACIENTES_MEM[sigla].contato) || null;
+  var memPacAnam = (visProf && sigla) ? vmcPacMemPorSigla_(sigla) : null;
+  var memContato = (memPacAnam && memPacAnam.contato) || null;
   var telBruto = anamValorLimpoPdf_(dados.telefone) || (selMesmaSigla && PROF_PACIENTE_SEL.contato && PROF_PACIENTE_SEL.contato.telefone) || (memContato && memContato.telefone) || '';
   var telFmt = telBruto ? (typeof vmcFormatarTelefone === 'function' ? vmcFormatarTelefone(String(telBruto).replace(/\D/g, '')) : telBruto) : '';
   var emailBruto = anamValorLimpoPdf_(dados.email) || (selMesmaSigla && PROF_PACIENTE_SEL.contato && PROF_PACIENTE_SEL.contato.email) || (memContato && memContato.email) || '';
@@ -41969,11 +42084,12 @@ function anamExportarPdfProf_() {
     ''
   ).trim();
   var sigUp = sigAlvo.toUpperCase();
+  var memAlvo = sigAlvo ? vmcPacMemPorSigla_(sigAlvo) : null;
   var dadosAlvo = (PROF_PACIENTE_SEL && anSel && (!sigUp || String(PROF_PACIENTE_SEL.sigla || '').trim().toUpperCase() === sigUp))
     ? anSel
     : ((ANAM_PROF_STATE && ANAM_PROF_STATE.dados && (!sigUp || String(ANAM_PROF_STATE.sigla || '').trim().toUpperCase() === sigUp))
         ? ANAM_PROF_STATE.dados
-        : ((sigAlvo && typeof PROF_PACIENTES_MEM !== 'undefined' && PROF_PACIENTES_MEM && PROF_PACIENTES_MEM[sigAlvo] && PROF_PACIENTES_MEM[sigAlvo].anamnese) || anSel || null));
+        : ((memAlvo && memAlvo.anamnese) || (!sigUp ? anSel : null) || null));
   return anamExportarPdfEditorial_({
     visaoProfissional: true,
     sigla: sigAlvo,
