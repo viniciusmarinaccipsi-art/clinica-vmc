@@ -97,7 +97,8 @@
 // Google Meet 3 guias (cirilico/tailandes inline e isolado, limpeza retroativa em _iaNormalizarDiarizacao_ e preservacao do Markdown bruto) (17/12/2026)
 // Pacote 21.7.2 — Ingestao nativa de transcricoes externas (.md Noa Notes, HumanTrack e Google Meet presencial sem falantes),
 // parser deterministico com alertas de integridade, sanitizacao e diarizacao IA paralela (UrlFetchApp.fetchAll em Agora + Batch -50%) e mascara completa (18/12/2026)
-var VERSAO_PACOTE = '21.7.4.1';
+// Pacote 21.8.0 (OS-3) — Motor editorial PDF AGENTS.md §6: crp no perfil autenticado do profissional e metadados aditivos do emissor (_dadosEmissorProfissional_) nas leituras do paciente (20/12/2026)
+var VERSAO_PACOTE = '21.8.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -1809,6 +1810,24 @@ function _assinaturaDoProfissional_(profissionalId) {
 }
 
 /**
+ * 21.8.0 (OS-3): Metadados editoriais do profissional emissor para rodape e assinatura PDF.
+ * Normaliza `crp` sem duplicar prefixo 'CRP ' e mapeia `titulo` por `genero` ('F' | 'M' | ''/'N').
+ */
+function _dadosEmissorProfissional_(profissionalId) {
+  var prof = buscarProfissional(profissionalId) || {};
+  var gBruto = String(prof.genero === undefined || prof.genero === null ? '' : prof.genero).trim().toUpperCase();
+  var gen = (gBruto === 'M' || gBruto === 'F' || gBruto === 'N') ? gBruto : '';
+  var tituloGenero = gen === 'F' ? 'Psicóloga Clínica' : (gen === 'M' ? 'Psicólogo Clínico' : 'Psicólogo(a) Clínico(a)');
+  var crpLimpo = String(prof.crp || '').trim().replace(/^crp[\s:.\-]*/i, '').trim();
+  return {
+    nome: String(prof.nome_completo || '').trim(),
+    titulo: tituloGenero,
+    crp: crpLimpo,
+    genero: gen
+  };
+}
+
+/**
  * Assinatura dos e-mails de profissional e de admin: o primeiro admin ativo (aba Admins).
  * 18.8.1: so o nome — o admin e o controlador do sistema, nao psicologo (sem CRP e sem genero).
  */
@@ -2183,7 +2202,7 @@ function _registroDaConta_(tipo, sigla, profissionalId) {
     return {
       ativo: _estaAtivo_(prof.ativo), senha_hash: prof.senha_hash,
       nome: prof.nome_completo || '', email: normalizarEmail(prof.email),
-      extra: { profissional_id: prof.profissional_id, nome_completo: prof.nome_completo, genero: _generoDe_(prof.genero) } // 18.8.1
+      extra: { profissional_id: prof.profissional_id, nome_completo: prof.nome_completo, genero: _generoDe_(prof.genero), crp: String(prof.crp || '').trim() } // 18.8.1 + 21.8.0 (OS-3)
     };
   }
   if (tipo === 'admin') {
@@ -3819,7 +3838,8 @@ function lerEscalas(sigla, antes, limite) {
     ok: true,
     total: pagina.total,
     tem_mais: pagina.tem_mais,
-    escalas: _carimbosDoCadastro_(pagina.registros, _nomesDoCarimbo_(sigla, paciente.__profissional_id)) // 18.8.1
+    escalas: _carimbosDoCadastro_(pagina.registros, _nomesDoCarimbo_(sigla, paciente.__profissional_id)), // 18.8.1
+    profissional: _dadosEmissorProfissional_(paciente.__profissional_id) // 21.8.0 (OS-3)
   };
 }
 
@@ -13640,14 +13660,15 @@ function profRegistrarRespostaGas(s, siglaPaciente, dados) {
 function lerMinhasMetas(sigla) {
   var paciente = buscarPaciente(sigla);
   if (!paciente || !_estaAtivo_(paciente.ativo)) return { ok: false, erro: 'Paciente nao encontrado' };
+  var emissor = _dadosEmissorProfissional_(paciente.__profissional_id);
   var controle = abrirControleDoProfissional(paciente.__profissional_id);
   var hoje = _lemAgora_().data;
-  if (!controle) return { ok: true, hoje: hoje, planos: [] };
+  if (!controle) return { ok: true, hoje: hoje, planos: [], profissional: emissor };
   var alvo = _siglaChave_(sigla);
   var abaP = _ageAba_(controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
-  if (!abaP) return { ok: true, hoje: hoje, planos: [] };
+  if (!abaP) return { ok: true, hoje: hoje, planos: [], profissional: emissor };
   var ativos = _ageLer_(abaP).filter(function (p) { return _siglaChave_(p.sigla) === alvo && !p.apagado_em && p.status === 'ativo'; });
-  if (!ativos.length) return { ok: true, hoje: hoje, planos: [] };
+  if (!ativos.length) return { ok: true, hoje: hoje, planos: [], profissional: emissor };
 
   var abaR = _ageAba_(controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
   var respsPorPlano = {};
@@ -13704,7 +13725,7 @@ function lerMinhasMetas(sigla) {
     };
   });
 
-  return { ok: true, hoje: hoje, planos: planosPac };
+  return { ok: true, hoje: hoje, planos: planosPac, profissional: emissor };
 }
 
 /**
@@ -15322,7 +15343,7 @@ function lerMeusQuadros(sigla) {
     if (a.acesso_paciente !== b.acesso_paciente) return a.acesso_paciente === 'preencher' ? -1 : 1;
     return (a.atualizado_em || '') < (b.atualizado_em || '') ? 1 : -1;
   }) : [];
-  return { ok: true, hoje: _lemAgora_().data, quadros: lista };
+  return { ok: true, hoje: _lemAgora_().data, quadros: lista, profissional: _dadosEmissorProfissional_(pac.__profissional_id) };
 }
 
 /** 21.7 (2B): abre o conteúdo de um quadro liberado ao paciente autenticado (sem snapshot interno nem metadados privados). */
@@ -15342,7 +15363,7 @@ function lerMeuQuadro(sigla, id) {
   if (!row) return { ok: false, codigo: 'quadro_fechado', erro: 'Este material não está disponível no momento.' };
   var doc = _qdrLerDocDrive_(row.arquivo_json_id);
   if (!doc) return { ok: false, erro: 'Não foi possível carregar este material agora.' };
-  return { ok: true, quadro: _qdrMontarMetaPaciente_(row), doc: _qdrDocParaPaciente_(doc) };
+  return { ok: true, quadro: _qdrMontarMetaPaciente_(row), doc: _qdrDocParaPaciente_(doc), profissional: _dadosEmissorProfissional_(pac.__profissional_id) };
 }
 
 /**
@@ -18822,8 +18843,9 @@ function _finMeu_(c, alvo, agora) {
     else if (s.data.slice(0, 7) < mes) m.aberto_anterior += s.valor - s.pago;
   });
   var rot = { confirmado: 'confirmado', aguardando: 'aguardando', recusado: 'recusado' };
-  return { ok: true, meu: { mes: _finMesNome_(mes), sessoes: m.sessoes, total: m.total, pago: m.pago, aberto_anterior: m.aberto_anterior, credito: Math.max(0, e.credito[sig] || 0), dados_receber: c.config.dados_receber,
-    pode_recibo: cad.recibo === 'Sim', recibo_pedido: String(cad.recibo_pedido_em || '').slice(0, 7) === mes, profissional: alvo.profissional,
+  var emissorFin = _dadosEmissorProfissional_(alvo.profissionalId);
+  return { ok: true, profissional: emissorFin, meu: { mes: _finMesNome_(mes), sessoes: m.sessoes, total: m.total, pago: m.pago, aberto_anterior: m.aberto_anterior, credito: Math.max(0, e.credito[sig] || 0), dados_receber: c.config.dados_receber,
+    pode_recibo: cad.recibo === 'Sim', recibo_pedido: String(cad.recibo_pedido_em || '').slice(0, 7) === mes, profissional: alvo.profissional, profissional_emissor: emissorFin,
     recibos: c.recibos.filter(function (r) { return _siglaChave_(r.sigla) === sig && r.situacao === 'emitido'; }).sort(function (a, b) { return String(b.mes).localeCompare(String(a.mes)); }).slice(0, 12)
       .map(function (r) { return { id: r.id, mes: _finMesNome_(r.mes), do_mes: r.mes === mes, tem_arquivo: !!r.arquivo_id }; }), // 20.1: o recibo emitido fica disponivel para o paciente
     historico: c.pagamentos.filter(function (p) { return _siglaChave_(p.sigla) === sig && rot[p.situacao]; }).sort(function (a, b) { return String(b.data + ' ' + b.criado_em).localeCompare(String(a.data + ' ' + a.criado_em)) || (b.__linha - a.__linha); }).slice(0, 24)
