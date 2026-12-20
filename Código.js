@@ -97,7 +97,7 @@
 // Google Meet 3 guias (cirilico/tailandes inline e isolado, limpeza retroativa em _iaNormalizarDiarizacao_ e preservacao do Markdown bruto) (17/12/2026)
 // Pacote 21.7.2 — Ingestao nativa de transcricoes externas (.md Noa Notes, HumanTrack e Google Meet presencial sem falantes),
 // parser deterministico com alertas de integridade, sanitizacao e diarizacao IA paralela (UrlFetchApp.fetchAll em Agora + Batch -50%) e mascara completa (18/12/2026)
-var VERSAO_PACOTE = '21.7.4';
+var VERSAO_PACOTE = '21.7.4.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -9250,7 +9250,7 @@ function _notasAtivas_(controle, sig) {
   });
 }
 var NOTAS_CORES = { indigo: 1, verde: 1, ameixa: 1, ambar: 1, vermelho: 1, cinza: 1 };
-var NOTAS_GRIFOS = { amarelo: 1, lavanda: 1, verde: 1, ameixa: 1, risco: 1 };
+var NOTAS_GRIFOS = { amarelo: 1, lavanda: 1, verde: 1, ameixa: 1, atencao: 1, risco: 1 };
 
 function _notasUrlSegura_(u) {
   var s = String(u || '').replace(/&amp;/g, '&').trim();
@@ -9264,7 +9264,7 @@ function _limparRicoHtml_(v, modoNotas) {
   var s = String(v === undefined || v === null ? '' : v);
   s = s.replace(/<(script|style|iframe|object|embed|svg|math|template|textarea|title)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
   var mapaBase = { b: 'b', strong: 'b', i: 'i', em: 'i', u: 'u', s: 's', strike: 's', del: 's', ul: 'ul', ol: 'ol', li: 'li', p: 'p', div: 'p', blockquote: 'blockquote', br: 'br' };
-  var pilhaSpan = [], pilhaA = [];
+  var pilhaSpan = [], pilhaA = [], pilhaMark = [];
   s = s.replace(/<\s*(\/?)\s*([a-zA-Z0-9]+)\b([^<>]*)>/g, function (m, fecha, tag, attrs) {
     var tl = tag.toLowerCase();
     var n = mapaBase[tl];
@@ -9280,14 +9280,26 @@ function _limparRicoHtml_(v, modoNotas) {
       return url ? '<a href="' + url + '">' : '';
     }
     if (modoNotas && tl === 'mark') {
-      if (fecha) return '</mark>';
-      var mg = String(attrs || '').match(/\bdata-grifo\s*=\s*(?:"([a-z]+)"|'([a-z]+)'|([a-z]+))/i);
+      if (fecha) return pilhaMark.pop() ? '</mark>' : '';
+      var atTxt = String(attrs || '').trim();
+      if (!atTxt) {
+        pilhaMark.push(true);
+        return '<mark>';
+      }
+      var mg = atTxt.match(/\bdata-grifo\s*=\s*(?:"([a-z]+)"|'([a-z]+)'|([a-z]+))/i);
       var gr = mg ? String(mg[1] || mg[2] || mg[3] || '').toLowerCase() : '';
-      if (NOTAS_GRIFOS[gr]) return '<mark data-grifo="' + gr + '">';
-      var mc2 = String(attrs || '').match(/\bclass\s*=\s*(?:"\s*([a-z-]+)\s*"|'\s*([a-z-]+)\s*'|([a-z-]+))/i);
+      if (NOTAS_GRIFOS[gr]) {
+        pilhaMark.push(true);
+        return '<mark data-grifo="' + gr + '">';
+      }
+      var mc2 = atTxt.match(/\bclass\s*=\s*(?:"\s*([a-z-]+)\s*"|'\s*([a-z-]+)\s*'|([a-z-]+))/i);
       var clsMark = mc2 ? String(mc2[1] || mc2[2] || mc2[3] || '').toLowerCase() : '';
-      if (clsMark === 'prt-mark-risco' || clsMark === 'prt-mark-atencao') return '<mark class="' + clsMark + '">';
-      return '<mark>';
+      if (clsMark === 'prt-mark-risco' || clsMark === 'prt-mark-atencao') {
+        pilhaMark.push(true);
+        return '<mark class="' + clsMark + '">';
+      }
+      pilhaMark.push(false);
+      return '';
     }
     if (modoNotas && tl === 'span') {
       if (fecha) return pilhaSpan.pop() ? '</span>' : '';

@@ -160,8 +160,8 @@ h.memo(); h.aceite(P1, 'PROF_NP'); h.memo();
 console.log('A. Baseline Pacote 21.7.4 / D3');
 tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
-  ok('A1 VERSAO_PACOTE = 21.7.4, IA_VERSAO_PROMPT = 1c1-v5, IA_MODELO_CLINICO = gemini-4-hydrogen, 143 acoes e 12 abas',
-    S('VERSAO_PACOTE') === '21.7.4' &&
+  ok('A1 VERSAO_PACOTE >= 21.7.4, IA_VERSAO_PROMPT = 1c1-v5, IA_MODELO_CLINICO = gemini-4-hydrogen, 143 acoes e 12 abas',
+    /^(21\.7\.([4-9]|\d{2})|21\.([89]|\d{2})\.\d+)(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
     S('IA_VERSAO_PROMPT') === '1c1-v5' &&
     S('IA_MODELO_PADRAO') === 'gemini-3.5-flash-lite' &&
     S('IA_MODELO_CLINICO') === 'gemini-4-hydrogen' &&
@@ -350,20 +350,20 @@ tenta('D', () => {
 console.log('E. ERR-14/OBS-26 — <mark> 2 niveis e profGerarNotasIA');
 tenta('E', () => {
   const m1 = av(`_notasHtml_('<p><mark class="prt-mark-risco">ideação</mark> e <mark class="prt-mark-atencao">BFRB</mark> e <mark class="evil">x</mark> e <mark class="prt-mark-risco extra" onclick="alert(1)">y</mark></p>')`);
+  const mUnwrap = av(`_notasHtml_('<p><mark class="evil">normal</mark> e <mark style="background:red">colado</mark></p>')`);
   const m2 = av(`_evoHtml_('<p><mark class="prt-mark-risco">risco</mark> limpo</p>')`);
   const m3 = av(`_iaTextoParaNotasHtml_('- **Alerta:** <mark class="prt-mark-atencao">cutucar unhas</mark> <script>alert(1)</script> <mark class="outra">abc</mark>')`);
   const m4 = av(`_iaTextoParaNotasHtml_('<mark class="prt-mark-risco">sem fechar')`);
   const m5 = av(`_iaTextoParaNotasHtml_('**<mark class="prt-mark-atencao">negrito externo</mark>** e **<mark class="prt-mark-risco">cruzado**</mark>')`);
-  ok('E1 _notasHtml_ aceita SO prt-mark-risco e prt-mark-atencao; _evoHtml_ remove mark; _iaTextoParaNotasHtml_ sanitiza e balanceia sem cruzar tags',
-    m1.indexOf('<mark class="prt-mark-risco">ideação</mark>') !== -1 &&
-    m1.indexOf('<mark class="prt-mark-atencao">BFRB</mark>') !== -1 &&
-    m1.indexOf('evil') === -1 && m1.indexOf('onclick') === -1 &&
+  ok('E1 _notasHtml_ aceita SO prt-mark-risco e prt-mark-atencao (desembrulhando atributos desconhecidos sem </mark> orfao); _evoHtml_ remove mark; _iaTextoParaNotasHtml_ sanitiza e balanceia sem cruzar tags',
+    m1 === '<p><mark class="prt-mark-risco">ideação</mark> e <mark class="prt-mark-atencao">BFRB</mark> e x e y</p>' &&
+    mUnwrap.indexOf('<mark') === -1 && mUnwrap.indexOf('</mark>') === -1 && mUnwrap.indexOf('normal') !== -1 && mUnwrap.indexOf('colado') !== -1 &&
     m2.indexOf('<mark') === -1 &&
     m3.indexOf('<mark class="prt-mark-atencao">cutucar unhas</mark>') !== -1 &&
     m3.indexOf('<script') === -1 && m3.indexOf('<mark class="outra"') === -1 &&
     m4 === '<p><mark class="prt-mark-risco">sem fechar</mark></p>' &&
     m5.indexOf('<mark class="prt-mark-atencao"><b>negrito externo</b></mark>') !== -1 &&
-    m5.indexOf('<b><mark') === -1, { m1, m2, m3, m4, m5 });
+    m5.indexOf('<b><mark') === -1, { m1, mUnwrap, m2, m3, m4, m5 });
 
   IA.calls.length = 0;
   const sessaoId = av(`_ageLer_(_ageAba_(ctrl, ABA_SESSOES, COLUNAS_SESSOES, false)).filter(function(x){return x.hora_inicio==='23:00';})[0].id`);

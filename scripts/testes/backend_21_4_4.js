@@ -56,7 +56,7 @@ tenta('A', () => {
   ok('A1 preserva todas as 11 ferramentas válidas e remove onclick', N(rico) === esperado, N(rico));
   ok('A2 normaliza em/strike/del e preserva mailto:', N('<em>a</em> <strike>b</strike> <del>c</del> <a href="mailto:psi@exemplo.org">m</a>') === '<i>a</i> <s>b</s> <s>c</s> <a href="mailto:psi@exemplo.org">m</a>');
   ok('A3 rejeita href javascript:, data:, relativo e span sem data-cor válido', N('<a href="javascript:alert(1)">j</a> <a href="/local">r</a> <span data-cor="neon">c</span> <span style="color:red">s</span>') === 'j r c s', N('<a href="javascript:alert(1)">j</a> <a href="/local">r</a> <span data-cor="neon">c</span> <span style="color:red">s</span>'));
-  ok('A4 rejeita data-grifo desconhecido mantendo mark seguro e escapa < solto', N('<mark data-grifo="ciano">m</mark> 3 < 4') === '<mark>m</mark> 3 &lt; 4', N('<mark data-grifo="ciano">m</mark> 3 < 4'));
+  ok('A4 desembrulha mark com data-grifo desconhecido, preserva <mark> puro e escapa < solto', N('<mark data-grifo="ciano">m</mark> <mark>p</mark> 3 < 4') === 'm <mark>p</mark> 3 &lt; 4', N('<mark data-grifo="ciano">m</mark> <mark>p</mark> 3 < 4'));
 });
 
 console.log('B. _evoHtml_ (8 ferramentas formais CFP)');
