@@ -98,7 +98,8 @@
 // Pacote 21.7.2 — Ingestao nativa de transcricoes externas (.md Noa Notes, HumanTrack e Google Meet presencial sem falantes),
 // parser deterministico com alertas de integridade, sanitizacao e diarizacao IA paralela (UrlFetchApp.fetchAll em Agora + Batch -50%) e mascara completa (18/12/2026)
 // Pacote 21.8.0 (OS-3) — Motor editorial PDF AGENTS.md §6: crp no perfil autenticado do profissional e metadados aditivos do emissor (_dadosEmissorProfissional_) nas leituras do paciente (20/12/2026)
-var VERSAO_PACOTE = '21.8.0';
+// Pacote 21.8.0.1 — Hotfix Pos-QA OS-3: paridade de versao com fatiamento recursivo PDF (VAC-013), mascara LGPD por sigla + logout (VAC-014), color-scheme e legenda visual SVG GAS (VAC-015) (20/12/2026)
+var VERSAO_PACOTE = '21.8.0.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
