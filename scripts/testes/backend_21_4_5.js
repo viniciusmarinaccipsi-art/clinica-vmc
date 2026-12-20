@@ -510,7 +510,7 @@ tenta('T', () => {
   ok('T1 VERSAO_PACOTE >= 21.4.5 e appsscript.json inclui meetings.space.created',
     /^21\.(4\.[5-9]|[5-9]|\d{2})/.test(S('VERSAO_PACOTE')) && man.oauthScopes.indexOf('https://www.googleapis.com/auth/meetings.space.created') !== -1);
   ok('T2 123 ações no doPost; novas fora de ACOES_COM_TRAVA e ACOES_PUBLICAS; profEnviarLinksNovos em ACOES_DA_AGENDA',
-    (src.match(/\n      case '/g) || []).length === 143 &&
+    (src.match(/\n      case '/g) || []).length === 146 &&
     ['profBuscarMeetSessao', 'profEnviarLinksNovos', 'profConsultarBatchIA', 'profSalvarConsentimento'].every(a => S('ACOES_COM_TRAVA').indexOf(a) === -1 && S('ACOES_PUBLICAS').indexOf(a) === -1) &&
     S('ACOES_DA_AGENDA').indexOf('profEnviarLinksNovos') !== -1);
   ok('T3 exatamente um ScriptApp.getOAuthToken() em Código.js (dentro de _tokenDoScript_)', (src.match(/ScriptApp\.getOAuthToken\(/g) || []).length === 1);

@@ -99,7 +99,8 @@
 // parser deterministico com alertas de integridade, sanitizacao e diarizacao IA paralela (UrlFetchApp.fetchAll em Agora + Batch -50%) e mascara completa (18/12/2026)
 // Pacote 21.8.0 (OS-3) — Motor editorial PDF AGENTS.md §6: crp no perfil autenticado do profissional e metadados aditivos do emissor (_dadosEmissorProfissional_) nas leituras do paciente (20/12/2026)
 // Pacote 21.8.0.1 — Hotfix Pos-QA OS-3: paridade de versao com fatiamento recursivo PDF (VAC-013), mascara LGPD por sigla + logout (VAC-014), color-scheme e legenda visual SVG GAS (VAC-015) (20/12/2026)
-var VERSAO_PACOTE = '21.8.0.1';
+// Pacote 21.8.1 (OS-4) — Conclusao Editorial PDF Familias 5A/5B/5C/6A, emissor em lerHistorico, compartilhamento opt-in de Arquivos_Comp (OBS-35: +3 acoes) e janela dual de Automonitoramento + fimSessaoMs (OBS-36 / VAC-016) (20/12/2026)
+var VERSAO_PACOTE = '21.8.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -604,6 +605,15 @@ function _despachar_(acao, payload, s) {
       case 'profRemoverArqComp': // 21.5: remover da lista (mantem o arquivo no Drive)
         resposta = profRemoverArqComp(s, payload.siglaPaciente, payload.id);
         break;
+      case 'profAlternarCompartArqComp': // 21.8.1 (OBS-35): alternar compartilhamento opt-in de arquivo com o paciente
+        resposta = profAlternarCompartArqComp(s, payload.siglaPaciente, payload.dados || payload);
+        break;
+      case 'lerMeusArquivosComp': // 21.8.1 (OBS-35): lista arquivos ativos explicitamente compartilhados com o paciente do cracha
+        resposta = _exigir_(s, 'paciente') || lerMeusArquivosComp(s.sigla);
+        break;
+      case 'lerMeuArqComp': // 21.8.1 (OBS-35): abre/baixa binario de arquivo compartilhado com o paciente do cracha
+        resposta = _exigir_(s, 'paciente') || lerMeuArqComp(s.sigla, payload.id);
+        break;
       case 'profSalvarPlanoGas': // 21.6 (2A): criar/editar/duplicar/concluir/arquivar/excluir logicamente plano GAS
         resposta = profSalvarPlanoGas(s, payload.siglaPaciente, payload.dados);
         break;
@@ -927,7 +937,7 @@ var ACOES_SO_LEITURA = ['lerHistorico', 'lerEscalas', 'lerRascunhos', 'lerEditan
   'profLerHorariosLivres', // 14.5
   'profLerHistoricoSessao', // 14.27
   'profLerMensagens', // 14.30
-  'profLerArqComp', // 21.5
+  'profLerArqComp', 'lerMeusArquivosComp', 'lerMeuArqComp', // 21.5 + 21.8.1 (OBS-35)
   'profGerarNotasIA', 'profGerarEvolucaoIA', // 21.4.3 (1C.1)
   'lerMinhasMetas', 'profSugerirMetasGas', // 21.6 (2A)
   'profLerQuadro', 'lerMeusQuadros', 'lerMeuQuadro']; // 21.7 (2B)
@@ -937,7 +947,7 @@ var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessa
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
   'profRemoverEnvio', // 21.4 (`profSalvarConsentimento` fica de fora desde 21.4.5: grava na trava por dentro e sincroniza Meet fora)
-  'profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp', // 21.5
+  'profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp', 'profAlternarCompartArqComp', // 21.5 + 21.8.1 (OBS-35)
   'profSalvarPlanoGas', 'profRegistrarRespostaGas', // 21.6 (2A)
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
@@ -1111,7 +1121,7 @@ var ACOES_COM_TRAVA = [
   'profSalvarLembreteAgenda', 'profApagarLembreteAgenda', // 14.26
   'profSalvarEvolucao', 'profSalvarNotas', 'profSalvarModeloNotas', 'profApagarModeloNotas', // 21.1, 21.2 e 21.2.1
   'profRemoverEnvio', // 21.4 (`profSalvarConsentimento` fica de fora desde 21.4.5: grava na trava por dentro e sincroniza Meet fora)
-  'profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp', // 21.5 (`profArqCompIniciar`/`profArqCompParte` ficam de fora, gravam no fim por _comTrava_)
+  'profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp', 'profAlternarCompartArqComp', // 21.5 + 21.8.1 (`profArqCompIniciar`/`profArqCompParte` ficam de fora, gravam no fim por _comTrava_)
   'profSalvarPlanoGas', 'profRegistrarRespostaGas', 'salvarRespostaGas', // 21.6 (`profAnalisarGasIa` fica fora: chama Gemini fora e grava na trava)
   'profSalvarLocal', // 14.38
   'profRegistrarWhatsApp', // 14.27
@@ -3719,7 +3729,8 @@ function lerHistorico(sigla, antes, limite) {
     automonitoramento: _carimbosDoCadastro_(pagina.registros, nomesCarimbo),
     total_registros: pagina.total,
     tem_mais: pagina.tem_mais,
-    tem_negativo: temNegativo
+    tem_negativo: temNegativo,
+    profissional: _dadosEmissorProfissional_(paciente.__profissional_id)
   };
   if (!(parseInt(antes, 10) > 0)) {
     var anamnese = lerAbaComoObjetos(planilha, ABA_ANAMNESE);
@@ -7214,13 +7225,15 @@ function lerMeusLembretes(sigla) {
     return x < y ? -1 : (x > y ? 1 : 0);
   });
   // 14.3: a proxima sessao agendada vai junto (faixa do Inicio do paciente, sem chamada nova)
-  var proxima = null, metasResumo = null, quadrosResumo = null;
+  var proxima = null, metasResumo = null, quadrosResumo = null, arqResumo = null;
   try { proxima = _ageProxima_(controle, sigla, _lemAgora_()); } catch (erroSes) { console.error('lerMeusLembretes: proxima sessao nao foi junto: ' + String(erroSes && erroSes.message || erroSes).slice(0, 120)); }
   try { metasResumo = _gasResumoInicioPaciente_(controle, sigla, hoje); } catch (erroGasP) { console.error('lerMeusLembretes: metas nao foram junto: ' + String(erroGasP && erroGasP.message || erroGasP).slice(0, 120)); }
   try { quadrosResumo = _qdrResumoInicioPaciente_(controle, sigla, hoje); } catch (erroQdrP) { console.error('lerMeusLembretes: quadros nao foram junto: ' + String(erroQdrP && erroQdrP.message || erroQdrP).slice(0, 120)); }
+  try { arqResumo = _arqCompResumoInicioPaciente_(controle, sigla); } catch (erroArqP) { console.error('lerMeusLembretes: arquivos compartilhados nao foram junto: ' + String(erroArqP && erroArqP.message || erroArqP).slice(0, 120)); }
   var saidaLem = { ok: true, hoje: hoje, lembretes: lista, proxima_sessao: proxima };
   if (metasResumo) saidaLem.metas_gas = metasResumo;
   if (quadrosResumo) saidaLem.quadros_terapeuticos = quadrosResumo;
+  if (arqResumo && arqResumo.total > 0) saidaLem.arquivos_compartilhados = arqResumo;
   return saidaLem;
 }
 
@@ -7519,7 +7532,7 @@ var COLUNAS_ANOTACOES_COMP = ['id', 'sigla', 'substitui', 'data_ref', 'titulo', 
 var ANOT_TITULO_MAX = 200;
 var ANOT_MAX = 10000;
 var ABA_ARQUIVOS_COMP = 'Arquivos_Comp';
-var COLUNAS_ARQUIVOS_COMP = ['id', 'sigla', 'categoria', 'data_ref', 'descricao', 'tipo', 'nome', 'mime', 'tamanho', 'arquivo_id', 'enviado_em', 'removido_em'];
+var COLUNAS_ARQUIVOS_COMP = ['id', 'sigla', 'categoria', 'data_ref', 'descricao', 'tipo', 'nome', 'mime', 'tamanho', 'arquivo_id', 'enviado_em', 'removido_em', 'compartilhado_paciente'];
 var ARQ_COMP_PASTA = 'Arquivos_Paciente';
 var ARQ_COMP_MAX = 25 * 1024 * 1024;
 var ARQ_COMP_DESCRICAO_MAX = 200;
@@ -12074,7 +12087,7 @@ function _arqCompPasta_(profId, sig) {
   return sub(sub(DriveApp.getFolderById(prof.pasta_drive_id), ARQ_COMP_PASTA), sig);
 }
 
-/** 21.5: lista ativa dos arquivos complementares de um paciente (sem `arquivo_id` do Drive). */
+/** 21.5 + 21.8.1 (OBS-35): lista ativa dos arquivos complementares de um paciente (sem `arquivo_id` do Drive). */
 function _arqCompLista_(controle, sig) {
   return _ageLer_(_ageAba_(controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false)).filter(function (x) {
     return _siglaChave_(x.sigla) === sig && !x.removido_em;
@@ -12088,7 +12101,8 @@ function _arqCompLista_(controle, sig) {
       nome: x.nome || '',
       mime: x.mime || 'application/octet-stream',
       tamanho: parseInt(x.tamanho, 10) || 0,
-      enviado_em: x.enviado_em || ''
+      enviado_em: x.enviado_em || '',
+      compartilhado_paciente: String(x.compartilhado_paciente || '').trim() === 'Sim' ? 'Sim' : 'Nao'
     };
   }).sort(function (a, b) {
     if (a.data_ref !== b.data_ref) return a.data_ref < b.data_ref ? 1 : -1;
@@ -12135,8 +12149,9 @@ function profArqCompIniciar(s, siglaPaciente, dados) {
     });
     var cab = r.getHeaders() || {}, url = cab.Location || cab.location || '';
     if (r.getResponseCode() !== 200 || !url) throw new Error('inicio do envio: ' + r.getResponseCode());
+    var compOptIn = (d.compartilhado_paciente === true || String(d.compartilhado_paciente || '').trim() === 'Sim') ? 'Sim' : 'Nao';
     _arqCompEstadoGuardar_(alvo.profissionalId, envio, {
-      u: url, total: total, rec: 0, sig: sig, cat: cat, data: dataRef, desc: desc, nome: orig, tipo: tipo[0], mime: tipo[1], arq: ''
+      u: url, total: total, rec: 0, sig: sig, cat: cat, data: dataRef, desc: desc, nome: orig, tipo: tipo[0], mime: tipo[1], arq: '', comp: compOptIn
     });
   } catch (erroInicio) {
     console.error('profArqCompIniciar: ' + _envioLogSeguro_(erroInicio));
@@ -12196,7 +12211,8 @@ function profArqCompParte(s, siglaPaciente, dados) {
       if (_ageLer_(aba).some(function (x) { return x.id === 'aq-' + envio; })) return;
       _ageGravar_(aba, COLUNAS_ARQUIVOS_COMP, 0, {
         id: 'aq-' + envio, sigla: sig, categoria: st.cat, data_ref: st.data, descricao: st.desc, tipo: st.tipo,
-        nome: st.nome, mime: st.mime, tamanho: String(st.total), arquivo_id: st.arq, enviado_em: _lemAgora_().carimbo, removido_em: ''
+        nome: st.nome, mime: st.mime, tamanho: String(st.total), arquivo_id: st.arq, enviado_em: _lemAgora_().carimbo, removido_em: '',
+        compartilhado_paciente: st.comp === 'Sim' ? 'Sim' : 'Nao'
       });
     });
   } catch (erroTrava) {
@@ -12232,6 +12248,107 @@ function profRemoverArqComp(s, siglaPaciente, id) {
   if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
   _ageGravar_(aba, COLUNAS_ARQUIVOS_COMP, e.__linha, { removido_em: _lemAgora_().carimbo });
   return { ok: true, arquivos_comp: _arqCompLista_(alvo.controle, sig) };
+}
+
+/** 21.8.1 (OBS-35): alterna o compartilhamento opt-in (`compartilhado_paciente`: `'Sim'` | `'Nao'`) de um arquivo complementar ativo. */
+function profAlternarCompartArqComp(s, siglaPaciente, dados) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var alvo = _lembreteAlvo_(s, siglaPaciente);
+  if (!alvo.ok) return alvo;
+  var sig = _siglaChave_(alvo.sigla);
+  var id = String(d.id || '').trim();
+  if (!id) return { ok: false, erro: 'Identificador do arquivo não informado.' };
+  var aba = _ageAba_(alvo.controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false);
+  var e = _ageLer_(aba).filter(function (y) { return y.id === id && _siglaChave_(y.sigla) === sig && !y.removido_em; })[0];
+  if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
+  var ligar;
+  if (d.compartilhado_paciente !== undefined) {
+    ligar = d.compartilhado_paciente === true || String(d.compartilhado_paciente || '').trim() === 'Sim';
+  } else if (d.compartilhar !== undefined) {
+    ligar = d.compartilhar === true || String(d.compartilhar || '').trim() === 'Sim';
+  } else {
+    ligar = String(e.compartilhado_paciente || '').trim() !== 'Sim';
+  }
+  var valNovo = ligar ? 'Sim' : 'Nao';
+  _ageGravar_(aba, COLUNAS_ARQUIVOS_COMP, e.__linha, { compartilhado_paciente: valNovo });
+  return { ok: true, id: e.id, compartilhado_paciente: valNovo, arquivos_comp: _arqCompLista_(alvo.controle, sig) };
+}
+
+/** 21.8.1 (OBS-35): resumo enxuto de arquivos compartilhados ativos para a Home do paciente (`lerMeusLembretes`). */
+function _arqCompResumoInicioPaciente_(controle, sigla) {
+  var sig = _siglaChave_(sigla);
+  if (!sig || !controle) return null;
+  var aba = _ageAba_(controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false);
+  if (!aba) return null;
+  var comp = _ageLer_(aba).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && !x.removido_em && String(x.compartilhado_paciente || '').trim() === 'Sim';
+  });
+  if (!comp.length) return null;
+  comp.sort(function (a, b) {
+    if ((a.enviado_em || '') !== (b.enviado_em || '')) return (a.enviado_em || '') < (b.enviado_em || '') ? 1 : -1;
+    return (a.data_ref || '') < (b.data_ref || '') ? 1 : -1;
+  });
+  return {
+    total: comp.length,
+    ultimo_em: comp[0].enviado_em || comp[0].data_ref || ''
+  };
+}
+
+/** 21.8.1 (OBS-35): lista apenas os arquivos ativos explicitamente compartilhados com o paciente autenticado (sem `arquivo_id`). */
+function lerMeusArquivosComp(siglaAutenticada) {
+  var sig = _siglaChave_(siglaAutenticada);
+  if (!sig) return { ok: false, erro: 'Sessão inválida.' };
+  var paciente = buscarPaciente(sig);
+  if (!paciente) return { ok: false, erro: 'Paciente não encontrado.' };
+  var controle = abrirControleDoProfissional(paciente.__profissional_id);
+  if (!controle) return { ok: false, erro: 'Controle do profissional não encontrada.' };
+  var aba = _ageAba_(controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false);
+  var lista = aba ? _ageLer_(aba).filter(function (x) {
+    return _siglaChave_(x.sigla) === sig && !x.removido_em && String(x.compartilhado_paciente || '').trim() === 'Sim';
+  }).map(function (x) {
+    return {
+      id: x.id,
+      categoria: x.categoria || 'outro',
+      data_ref: x.data_ref || '',
+      descricao: x.descricao || '',
+      tipo: x.tipo || 'pdf',
+      nome: x.nome || '',
+      mime: x.mime || 'application/octet-stream',
+      tamanho: parseInt(x.tamanho, 10) || 0,
+      enviado_em: x.enviado_em || ''
+    };
+  }).sort(function (a, b) {
+    if (a.data_ref !== b.data_ref) return a.data_ref < b.data_ref ? 1 : -1;
+    if (a.enviado_em !== b.enviado_em) return a.enviado_em < b.enviado_em ? 1 : -1;
+    return a.id < b.id ? 1 : (a.id > b.id ? -1 : 0);
+  }) : [];
+  return {
+    ok: true,
+    hoje: _lemAgora_().data,
+    arquivos: lista,
+    profissional: _dadosEmissorProfissional_(paciente.__profissional_id)
+  };
+}
+
+/** 21.8.1 (OBS-35): devolve o binario base64 apenas se o arquivo estiver ativo, pertencer ao paciente do cracha e estiver com `compartilhado_paciente === 'Sim'`. */
+function lerMeuArqComp(siglaAutenticada, id) {
+  var sig = _siglaChave_(siglaAutenticada), aid = String(id || '').trim();
+  if (!sig || !aid) return { ok: false, erro: 'Este arquivo não está disponível.' };
+  var paciente = buscarPaciente(sig);
+  if (!paciente) return { ok: false, erro: 'Este arquivo não está disponível.' };
+  var controle = abrirControleDoProfissional(paciente.__profissional_id);
+  if (!controle) return { ok: false, erro: 'Este arquivo não está disponível.' };
+  var aba = _ageAba_(controle, ABA_ARQUIVOS_COMP, COLUNAS_ARQUIVOS_COMP, false);
+  var e = aba ? _ageLer_(aba).filter(function (y) {
+    return y.id === aid && _siglaChave_(y.sigla) === sig && !y.removido_em && String(y.compartilhado_paciente || '').trim() === 'Sim';
+  })[0] : null;
+  if (!e || !e.arquivo_id) return { ok: false, erro: 'Este arquivo não está disponível.' };
+  try {
+    var blob = DriveApp.getFileById(e.arquivo_id).getBlob();
+    return { ok: true, arquivo: { nome: e.nome, tipo: e.mime, base64: Utilities.base64Encode(blob.getBytes()) } };
+  } catch (erroLeituraPac) {
+    return { ok: false, erro: 'Não foi possível abrir o arquivo agora.' };
+  }
 }
 
 function _iaRecolherBatches_(quando) {
@@ -12384,7 +12501,7 @@ function _iaTsLocalInfo_(dataVal, horaVal, tsVal) {
   return { iso: '', hora: '', ms: null, temHora: false };
 }
 
-function _iaResumoAutoLinha_(r, prefixo, infoTs) {
+function _iaResumoAutoLinha_(r, prefixo, infoTs, infoCr) {
   var valorAtivo = function (v) {
     var s = String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim();
     var sl = s.toLowerCase();
@@ -12425,19 +12542,25 @@ function _iaResumoAutoLinha_(r, prefixo, infoTs) {
   var compTxt = String(r[prefixo + '_comp_o_que'] || '').replace(/\s+/g, ' ').trim();
   var comportamento = [compTxt, compTags.length ? ('[' + compTags.join('; ') + ']') : ''].filter(Boolean).join(' ').slice(0, 280);
   var humNum = parseInt(r.humor_nivel, 10);
+  var notaRetro = (infoTs && infoCr && infoTs.iso && infoCr.iso && infoTs.iso !== infoCr.iso)
+    ? ('(episódio de ' + _ageDataBR_(infoTs.iso) + ', registrado em ' + _ageDataBR_(infoCr.iso) + ')')
+    : '';
+  var dataBase = (infoTs && infoTs.iso) ? _ageDataBR_(infoTs.iso) : ((infoCr && infoCr.iso) ? _ageDataBR_(infoCr.iso) : '');
   var item = {
-    data: infoTs.iso ? _ageDataBR_(infoTs.iso) : '',
+    data: notaRetro ? (dataBase + ' ' + notaRetro) : dataBase,
     humor: (humNum >= 1 && humNum <= 5) ? humNum : null,
     situacao: situacao,
     emocao: emocoes.join(', ').slice(0, 280),
     pensamento_chave: pensamento,
     comportamento: comportamento
   };
-  if (infoTs.hora) item.hora = infoTs.hora;
+  if (infoTs && infoTs.hora) item.hora = infoTs.hora;
+  else if ((!infoTs || !infoTs.iso) && infoCr && infoCr.hora) item.hora = infoCr.hora;
+  if (notaRetro) item.registrado_em = _ageDataBR_(infoCr.iso);
   return item;
 }
 
-/** 21.7.1 + 21.7.4 (ERR-17/OBS-20A/OBS-30A): resumo somente-leitura das escalas (com alerta_risco_flag), automonitoramento e GAS na janela temporal exata da sessao. */
+/** 21.7.1 + 21.7.4 + 21.8.1 (ERR-17/OBS-20A/OBS-30A/OBS-36/VAC-016): resumo somente-leitura das escalas (com alerta_risco_flag), automonitoramento (uniao episodio || criacao) e GAS na janela temporal exata da sessao. */
 function _iaMedidasObjetivasSessao_(alvo, sig, sessao) {
   var out = {
     escalas: [],
@@ -12447,10 +12570,11 @@ function _iaMedidasObjetivasSessao_(alvo, sig, sessao) {
   };
   if (!alvo || !alvo.controle || !sessao || !sessao.data) return out;
   var antSessao = null;
+  var reals = [];
   try {
     var abaSes = _ageAba_(alvo.controle, ABA_SESSOES, COLUNAS_SESSOES, false);
     if (abaSes) {
-      var reals = _ageLer_(abaSes).filter(function (x) {
+      reals = _ageLer_(abaSes).filter(function (x) {
         return _siglaChave_(x.sigla) === sig && x.estado === 'realizada' && x.data;
       }).sort(function (a, b) {
         var ka = String(a.data || '') + ' ' + _lemHora_(a.hora_inicio) + ' ' + String(a.id || '');
@@ -12466,10 +12590,45 @@ function _iaMedidasObjetivasSessao_(alvo, sig, sessao) {
     }
   } catch (eSes) { /* segue com janela padrao de 7 dias */ }
 
+  var inicioSessaoMs = function (x) {
+    if (!x || !x.data) return NaN;
+    var hi = _lemHora_(x.hora_inicio);
+    if (!hi) return NaN;
+    return Date.parse(String(x.data) + 'T' + hi + ':00.000-03:00');
+  };
   var fimSessaoMs = function (x) {
     if (!x || !x.data) return NaN;
-    var hf = _lemHora_(x.hora_fim) || _lemHora_(x.hora_inicio) || '23:59';
-    return Date.parse(String(x.data) + 'T' + hf + ':59.999-03:00');
+    var hi = _lemHora_(x.hora_inicio);
+    var fimMs;
+    if (!hi) {
+      fimMs = Date.parse(String(x.data) + 'T23:59:59.999-03:00');
+    } else {
+      var iniMs = Date.parse(String(x.data) + 'T' + hi + ':00.000-03:00');
+      if (isNaN(iniMs)) return NaN;
+      var durMin = Math.max(15, parseInt(x.duracao_min, 10) || 50);
+      fimMs = iniMs + (durMin + 30) * 60000;
+    }
+    var idxX = -1;
+    for (var k = 0; k < reals.length; k++) {
+      if (reals[k].id === x.id) { idxX = k; break; }
+    }
+    if (idxX >= 0) {
+      for (var m = idxX + 1; m < reals.length; m++) {
+        if (String(reals[m].data || '') !== String(x.data)) break;
+        var proxIni = inicioSessaoMs(reals[m]);
+        if (!isNaN(proxIni)) {
+          var teto = proxIni - 1;
+          if (hi) {
+            var proprioIni = Date.parse(String(x.data) + 'T' + hi + ':00.000-03:00');
+            if (teto >= proprioIni && fimMs > teto) fimMs = teto;
+          } else if (fimMs > teto) {
+            fimMs = teto;
+          }
+          break;
+        }
+      }
+    }
+    return fimMs;
   };
   var antData = antSessao ? String(antSessao.data || '') : '';
   var fimAtualMs = fimSessaoMs(sessao);
@@ -12534,15 +12693,19 @@ function _iaMedidasObjetivasSessao_(alvo, sig, sessao) {
         var somaHum = 0, qtdHum = 0;
         var negs = [], poss = [];
         lerAbaComoObjetos(plPac, ABA_AUTOMONITORAMENTO).forEach(function (r) {
-          var infoA = _iaTsLocalInfo_(r.data_registro, r.hora_registro, r.timestamp);
-          if (!dentroJanelaTs(infoA)) return;
+          var infoEp = _iaTsLocalInfo_(r.data_registro, r.hora_registro, r.timestamp);
+          var infoCr = _iaTsLocalInfo_('', '', r.timestamp);
+          var okEp = dentroJanelaTs(infoEp);
+          var okCr = dentroJanelaTs(infoCr);
+          if (!okEp && !okCr) return;
           out.automonitoramento.total_registros++;
           var hum = parseInt(r.humor_nivel, 10);
           if (hum >= 1 && hum <= 5) { somaHum += hum; qtdHum++; }
           var temNeg = String(r.neg_preenchido || '').trim().toLowerCase() === 'sim' || !!String(r.neg_sit_o_que || '').trim();
           var temPos = String(r.pos_preenchido || '').trim().toLowerCase() === 'sim' || !!String(r.pos_sit_o_que || '').trim();
-          if (temNeg) negs.push({ ms: infoA.ms || 0, item: _iaResumoAutoLinha_(r, 'neg', infoA) });
-          if (temPos) poss.push({ ms: infoA.ms || 0, item: _iaResumoAutoLinha_(r, 'pos', infoA) });
+          var msOrd = Math.max(okEp && infoEp.ms ? infoEp.ms : 0, okCr && infoCr.ms ? infoCr.ms : 0);
+          if (temNeg) negs.push({ ms: msOrd, item: _iaResumoAutoLinha_(r, 'neg', infoEp, infoCr) });
+          if (temPos) poss.push({ ms: msOrd, item: _iaResumoAutoLinha_(r, 'pos', infoEp, infoCr) });
         });
         out.automonitoramento.humor_medio = qtdHum ? Math.round((somaHum / qtdHum) * 10) / 10 : null;
         out.automonitoramento.desagradaveis = negs.sort(function (a, b) { return a.ms - b.ms; }).slice(-15).map(function (x) { return x.item; });

@@ -444,7 +444,7 @@ console.log('T. Estrutura, sigilo e versao');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   ok('T1 VERSAO_PACOTE >= 21.4.7 e 131 casos no doPost',
-    /^21\.(4\.[7-9]|[5-9]|\d{2})/.test(S('VERSAO_PACOTE')) && (src.match(/\n      case '/g) || []).length === 143, S('VERSAO_PACOTE'));
+    /^21\.(4\.[7-9]|[5-9]|\d{2})/.test(S('VERSAO_PACOTE')) && (src.match(/\n      case '/g) || []).length === 146, S('VERSAO_PACOTE'));
   ok('T2 chave Gemini nunca vai na URL e apenas um ScriptApp.getOAuthToken() no arquivo',
     G.geminiUrlKey === false && (src.match(/ScriptApp\.getOAuthToken\(/g) || []).length === 1);
   ok('T3 profTranscreverAudioIA e profSalvarTranscricaoEnvio fora de ACOES_COM_TRAVA e com cracha',

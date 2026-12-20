@@ -252,7 +252,7 @@ console.log('T. Estrutura e versão');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   ok('T1 VERSAO_PACOTE = 21.4.1 ou posterior', /^21\.(4\.([1-9])|([5-9]|\d{2}))/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 uma ação nova, com crachá; 118 no doPost', S('ACOES_PUBLICAS').indexOf('profExtrairEnvio') === -1 && src.indexOf("case 'profExtrairEnvio'") !== -1 && (src.match(/\n      case '/g) || []).length === 143);
+  ok('T2 uma ação nova, com crachá; 118 no doPost', S('ACOES_PUBLICAS').indexOf('profExtrairEnvio') === -1 && src.indexOf("case 'profExtrairEnvio'") !== -1 && (src.match(/\n      case '/g) || []).length === 146);
   ok('T3 fora da trava do doPost (a conversão demora); a ligação entra na trava por dentro', S('ACOES_COM_TRAVA').indexOf('profExtrairEnvio') === -1 && /function profExtrairEnvio[\s\S]*?_comTrava_\(/.test(src));
   ok('T4 colunas de texto do 21.4.1 e o limite de 80 páginas', S('COLUNAS_ENVIOS_SESSAO').slice(12, 14).join() === 'texto_id,texto_paginas' && S('ENVIO_PDF_PAGINAS_TEXTO') === 80);
   ok('T5 contagem de páginas pura: 3, 0 e "Pages" não conta', av("_envioPdfPaginas_({ getDataAsString: function () { return '/Type /Pages /Type/Page /Type /Page\\n/Type  /Page>>'; } })") === 3 && av("_envioPdfPaginas_({ getDataAsString: function () { throw new Error('x'); } })") === 0);

@@ -178,7 +178,7 @@ tenta('A', () => {
   ok('A1 VERSAO_PACOTE >= 21.7.1, IA_VERSAO_PROMPT >= 1c1-v2, 143 ações no doPost e 12 abas em _loteProntuario_',
     /^21\.(7\.[1-9]|[89]|\d{2})/.test(S('VERSAO_PACOTE')) &&
     /^1c1-v([2-9]|\d{2})$/.test(S('IA_VERSAO_PROMPT')) &&
-    (src.match(/\n      case '/g) || []).length === 143 &&
+    (src.match(/\n      case '/g) || []).length === 146 &&
     S('_loteProntuario_()').length === 12);
 });
 

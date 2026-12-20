@@ -160,12 +160,12 @@ h.memo(); h.aceite(P1, 'PROF_NP'); h.memo();
 console.log('A. Baseline Pacote 21.7.4 / D3');
 tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
-  ok('A1 VERSAO_PACOTE >= 21.7.4, IA_VERSAO_PROMPT = 1c1-v5, IA_MODELO_CLINICO = gemini-4-hydrogen, 143 acoes e 12 abas',
+  ok('A1 VERSAO_PACOTE >= 21.7.4, IA_VERSAO_PROMPT = 1c1-v5, IA_MODELO_CLINICO = gemini-4-hydrogen, 146 acoes e 12 abas',
     /^(21\.7\.([4-9]|\d{2})|21\.([89]|\d{2})\.\d+)(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
     S('IA_VERSAO_PROMPT') === '1c1-v5' &&
     S('IA_MODELO_PADRAO') === 'gemini-3.5-flash-lite' &&
     S('IA_MODELO_CLINICO') === 'gemini-4-hydrogen' &&
-    (src.match(/\n      case '/g) || []).length === 143 &&
+    (src.match(/\n      case '/g) || []).length === 146 &&
     S('_loteProntuario_()').length === 12);
 });
 
@@ -260,7 +260,7 @@ tenta('D', () => {
       humor_nivel: '4', neg_preenchido: 'nao', pos_preenchido: 'sim', pos_sit_o_que: 'Antes da S1'
     });
     _anexarPorCabecalho_(abaA, cabA, {
-      timestamp: '2026-12-18T14:05:00Z', data_registro: '2026-12-18', hora_registro: '11:05',
+      timestamp: '2026-12-18T14:35:00Z', data_registro: '2026-12-18', hora_registro: '11:35',
       humor_nivel: '2', neg_preenchido: 'sim', pos_preenchido: 'nao',
       neg_sit_tipo_desempenho: 'Prazo apertado no projeto',
       neg_emo_ansiedade: 'Ansioso(a):4',
@@ -302,9 +302,9 @@ tenta('D', () => {
     });
   })()`);
 
-  const medS1 = av(`_iaMedidasObjetivasSessao_({ controle: ctrl, paciente: buscarPaciente('${P1}') }, '${P1}', { id: '${S1}', data: '2026-12-18', hora_inicio: '10:00', hora_fim: '10:50' })`);
-  const med = av(`_iaMedidasObjetivasSessao_({ controle: ctrl, paciente: buscarPaciente('${P1}') }, '${P1}', { id: '${S2}', data: '2026-12-18', hora_inicio: '23:00', hora_fim: '23:50' })`);
-  ok('D1 janela timestamp exata (fim S1 10:50 -> fim S2 23:50, sem sobreposicao) + borda UTC->BRT (01:30Z -> 18/12/2026 22:30) + subitens reais 45 grupos',
+  const medS1 = av(`_iaMedidasObjetivasSessao_({ controle: ctrl, paciente: buscarPaciente('${P1}') }, '${P1}', { id: '${S1}', data: '2026-12-18', hora_inicio: '10:00', duracao_min: 50 })`);
+  const med = av(`_iaMedidasObjetivasSessao_({ controle: ctrl, paciente: buscarPaciente('${P1}') }, '${P1}', { id: '${S2}', data: '2026-12-18', hora_inicio: '23:00', duracao_min: 50 })`);
+  ok('D1 janela timestamp exata (fim S1 11:20 com +30min margem -> fim S2 00:20, sem sobreposicao) + borda UTC->BRT (01:30Z -> 18/12/2026 22:30) + subitens reais 45 grupos',
     medS1.automonitoramento.total_registros === 1 &&
     medS1.automonitoramento.agradaveis[0].situacao === 'Antes da S1' &&
     med.automonitoramento.total_registros === 3 &&

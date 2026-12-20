@@ -216,7 +216,7 @@ tenta('A', () => {
   const tipos = S('ENVIO_TIPOS');
   ok('A1 VERSAO_PACOTE >= 21.7.2, 143 ações no doPost, 12 abas em _loteProntuario_ e .md habilitado',
     /^21\.(7\.[2-9]|[89]|\d{2})/.test(S('VERSAO_PACOTE')) &&
-    (src.match(/\n      case '/g) || []).length === 143 &&
+    (src.match(/\n      case '/g) || []).length === 146 &&
     S('_loteProntuario_()').length === 12 &&
     Array.isArray(tipos.md) && tipos.md[0] === 'txt' && tipos.md[1] === 'text/markdown');
 });

@@ -321,7 +321,7 @@ tenta('B', () => {
 console.log('T. Versao e estrutura');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
-  ok('T1 VERSAO_PACOTE >= 21.5.2 e 137 casos no doPost', /^(21\.5\.[2-9]|21\.[6-9]|2[2-9]\.)/.test(S('VERSAO_PACOTE')) && (src.match(/\n      case '/g) || []).length === 143);
+  ok('T1 VERSAO_PACOTE >= 21.5.2 e 137 casos no doPost', /^(21\.5\.[2-9]|21\.[6-9]|2[2-9]\.)/.test(S('VERSAO_PACOTE')) && (src.match(/\n      case '/g) || []).length === 146);
 });
 
 console.log('\nTotal: ' + passo + ' passo(s), ' + falhas + ' falha(s)');

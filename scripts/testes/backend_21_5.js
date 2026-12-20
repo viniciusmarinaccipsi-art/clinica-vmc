@@ -303,7 +303,7 @@ console.log('T. Estrutura, sigilo e versao');
 tenta('T', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   const novas = ['profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profArqCompIniciar', 'profArqCompParte', 'profLerArqComp', 'profRemoverArqComp'];
-  ok('T1 VERSAO_PACOTE >= 21.5 e 143 casos no doPost', /^21\.(5(\.\d+)?|[6-9]|\d{2})/.test(S('VERSAO_PACOTE')) && (src.match(/\n      case '/g) || []).length === 143, (src.match(/\n      case '/g) || []).length);
+  ok('T1 VERSAO_PACOTE >= 21.5 e 143 casos no doPost', /^21\.(5(\.\d+)?|[6-9]|\d{2})/.test(S('VERSAO_PACOTE')) && (src.match(/\n      case '/g) || []).length === 146, (src.match(/\n      case '/g) || []).length);
   ok('T2 travas corretas: salvar/excluir anotacao e remover arquivo na trava; upload e leitura fora da trava; nenhum upload publico',
     novas.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1 && src.indexOf("case '" + a + "'") !== -1) &&
     ['profSalvarAnotacaoComp', 'profExcluirAnotacaoComp', 'profRemoverArqComp'].every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1 && S('ACOES_DA_AGENDA').indexOf(a) !== -1) &&

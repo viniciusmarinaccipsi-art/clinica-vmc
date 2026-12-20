@@ -133,7 +133,7 @@ tenta('A', () => {
 
   ok('A1 VERSAO_PACOTE >= 21.7, 143 ações no doPost, 12 abas em _loteProntuario_ e zero ação pública nova',
     /^21\.(7(\.\d+)?|[89]|\d{2})/.test(S('VERSAO_PACOTE')) &&
-    (src.match(/\n      case '/g) || []).length === 143 &&
+    (src.match(/\n      case '/g) || []).length === 146 &&
     S('_loteProntuario_()').length === 12 &&
     S('_loteProntuario_()').indexOf('Quadros_Clinicos') !== -1 &&
     novas.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1 && src.indexOf("case '" + a + "'") !== -1));

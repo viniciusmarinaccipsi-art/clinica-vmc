@@ -515,7 +515,7 @@ tenta('T', () => {
   const novas = ['profSalvarPlanoGas', 'profRegistrarRespostaGas', 'profSugerirMetasGas', 'profAnalisarGasIa', 'lerMinhasMetas', 'salvarRespostaGas'];
   ok('T4 VERSAO_PACOTE >= 21.6, 143 acoes no doPost, 12 abas em _loteProntuario_ e nenhuma acao GAS publica',
     /^21\.([6-9]|\d{2})/.test(S('VERSAO_PACOTE')) &&
-    (src.match(/\n      case '/g) || []).length === 143 &&
+    (src.match(/\n      case '/g) || []).length === 146 &&
     S('_loteProntuario_()').length === 12 &&
     novas.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1 && src.indexOf("case '" + a + "'") !== -1) &&
     ['profSalvarPlanoGas', 'profRegistrarRespostaGas', 'salvarRespostaGas'].every(a => S('ACOES_COM_TRAVA').indexOf(a) !== -1) &&

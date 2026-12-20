@@ -220,7 +220,7 @@ tenta('E', () => {
 console.log('T. Estrutura e versão');
 tenta('T', () => {
   ok('T1 VERSAO_PACOTE = 21.1 ou posterior', /^21\.([1-9]|\d{2})/.test(S('VERSAO_PACOTE')), S('VERSAO_PACOTE'));
-  ok('T2 uma ação nova, com crachá, na trava e fora das leituras; 110 no doPost', S('ACOES_COM_TRAVA').indexOf('profSalvarEvolucao') !== -1 && S('ACOES_PUBLICAS').indexOf('profSalvarEvolucao') === -1 && S('ACOES_SO_LEITURA').indexOf('profSalvarEvolucao') === -1 && (fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length === 143);
+  ok('T2 uma ação nova, com crachá, na trava e fora das leituras; 110 no doPost', S('ACOES_COM_TRAVA').indexOf('profSalvarEvolucao') !== -1 && S('ACOES_PUBLICAS').indexOf('profSalvarEvolucao') === -1 && S('ACOES_SO_LEITURA').indexOf('profSalvarEvolucao') === -1 && (fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length === 146);
   ok('T3 colunas da aba nova', S('COLUNAS_EVOLUCOES').join() === 'id,sigla,sessao_id,substitui,tipo,registro,demanda,evolucao,procedimentos,encaminhamentos,salvo_em,salvo_por');
   ok('T4 nenhuma coluna nova antes do Meet (21.4.5): reagendada_para..local e, no fim, as 4 colunas do 21.4.5', S('COLUNAS_SESSOES').slice(-8).join(',') === 'reagendada_para,aviso_ultimo,lembrete_dia_em,local,meet_space,meet_auto,meet_sinc,meet_troca');
   const inesperados = logServidor.filter(l => !/^trava de gravacao: nao obtida/.test(l));

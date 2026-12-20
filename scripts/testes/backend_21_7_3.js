@@ -150,7 +150,7 @@ tenta('A', () => {
   ok('A1 VERSAO_PACOTE >= 21.7.3 (21.8.0+), IA_VERSAO_PROMPT >= 1c1-v3 (1c1-v5), 143 acoes e 12 abas',
     /^(21\.7\.([3-9]|\d{2})|21\.([89]|\d{2})\.\d+)(\.\d+)?$/.test(vp) &&
     /^1c1-v([3-9]|\d{2,})$/.test(ip) &&
-    (src.match(/\n      case '/g) || []).length === 143 &&
+    (src.match(/\n      case '/g) || []).length === 146 &&
     S('_loteProntuario_()').length === 12,
     { vp, ip });
 });
