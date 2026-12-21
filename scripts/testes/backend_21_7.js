@@ -138,9 +138,9 @@ tenta('A', () => {
     S('_loteProntuario_()').indexOf('Quadros_Clinicos') !== -1 &&
     novas.every(a => S('ACOES_PUBLICAS').indexOf(a) === -1 && src.indexOf("case '" + a + "'") !== -1));
 
-  ok('A2 catálogo possui exatamente os 20 modelos estruturados com referência primária + quadro_livre (21 chaves)',
-    estruturados.length === 20 &&
-    ['analise_funcional_multi', 'insonia_3p', 'como_ansiedade_funciona', 'rede_apoio', 'rpd', 'escada_exposicao', 'balanca_decisao', 'ativacao_comportamental', 'resolucao_problemas'].every(k => !!cat[k] && !!cat[k].ref) &&
+  ok('A2 catálogo possui os 21 modelos estruturados com referência primária (incluindo grade_semanal) + quadro_livre (22 chaves)',
+    estruturados.length === 21 &&
+    ['analise_funcional_multi', 'insonia_3p', 'como_ansiedade_funciona', 'rede_apoio', 'rpd', 'escada_exposicao', 'balanca_decisao', 'ativacao_comportamental', 'resolucao_problemas', 'grade_semanal'].every(k => !!cat[k] && !!cat[k].ref) &&
     !!cat.quadro_livre, estruturados.length);
 
   const idEnvCriar = uid('criar');

@@ -101,7 +101,8 @@
 // Pacote 21.8.0.1 — Hotfix Pos-QA OS-3: paridade de versao com fatiamento recursivo PDF (VAC-013), mascara LGPD por sigla + logout (VAC-014), color-scheme e legenda visual SVG GAS (VAC-015) (20/12/2026)
 // Pacote 21.8.1 (OS-4) — Conclusao Editorial PDF Familias 5A/5B/5C/6A, emissor em lerHistorico, compartilhamento opt-in de Arquivos_Comp (OBS-35: +3 acoes) e janela dual de Automonitoramento + fimSessaoMs (OBS-36 / VAC-016) (20/12/2026)
 // Pacote 21.8.1.1 — Hotfix Pos-QA OS-4: paridade de versao com preservacao de irmaos nao-tabulares e recibos multi-sessao (VAC-017), precedencia de sigla na mascara LGPD 5A/5B/5C e switches Dados do paciente em Anamnese e modal de Automonitoramento (20/12/2026)
-var VERSAO_PACOTE = '21.8.1.1';
+// Pacote 21.8.2 (OS-4B) — Camada 2 aditiva nas Metas GAS (subrelato_condicional + detalhe_condicional sem alterar _gasTScore_), Grade Semanal Reativa (Seg..Dom) integrada em Quadros_Clinicos (modelo grade_semanal, ? vs 0, nota 0-10 alinhada 1:1 a GAS e Trava 1) e cabecalho editorial limpo da ficha do paciente (OBS-37 / OBS-38 / ERR-20 / KEEP-14 / HT-15) (20/12/2026)
+var VERSAO_PACOTE = '21.8.2';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -12737,13 +12738,15 @@ function _iaMedidasObjetivasSessao_(alvo, sig, sessao) {
           delta_inicial: av.delta_inicial,
           delta_inicial_texto: fmtSinalGas(av.delta_inicial),
           metas: (av.metas || []).map(function (mt) {
-            return {
+            var itemMt = {
               titulo: titPorId[mt.meta_id] || mt.meta_id,
               nota: mt.nota,
               nota_texto: fmtSinalGas(mt.nota),
               nivel_rotulo: mt.nivel_rotulo,
               repetida_anterior: !!mt.repetida_anterior
             };
+            if (!mt.repetida_anterior && mt.detalhe_condicional) itemMt.detalhe_condicional = mt.detalhe_condicional;
+            return itemMt;
           })
         };
       });
@@ -13118,6 +13121,73 @@ function _gasFaixaContextual_(t, deltaInicial, dataAlvo, hojeIso) {
   return { codigo: 'atencao', rotulo: 'Atenção: avaliar ajuste do plano' };
 }
 
+function _gasListaOpcoesSubrelato_(raw) {
+  var arr = [];
+  if (Array.isArray(raw)) arr = raw;
+  else if (typeof raw === 'string' && raw.trim()) arr = raw.split(/[,;\n]+/);
+  var vistos = {}, out = [];
+  for (var i = 0; i < arr.length && out.length < 8; i++) {
+    var s = _gasTxt_(arr[i], 80, false);
+    if (!s) continue;
+    var ch = s.toLowerCase();
+    if (vistos[ch]) continue;
+    vistos[ch] = true;
+    out.push(s);
+  }
+  return out;
+}
+
+function _gasNormalizarSubrelatoMeta_(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.ativo) return null;
+  var gatBrutos = Array.isArray(raw.niveis_gatilho) ? raw.niveis_gatilho : [-2, -1, 0, 1];
+  var gatMapa = {};
+  gatBrutos.forEach(function (v) {
+    if (v === '' || v === null || v === undefined) return;
+    var n = Number(v);
+    if (Number.isInteger(n) && [-2, -1, 0, 1].indexOf(n) !== -1) gatMapa[n] = true;
+  });
+  var gatilhos = [-2, -1, 0, 1].filter(function (n) { return !!gatMapa[n]; });
+  if (!gatilhos.length) gatilhos = [-2, -1, 0, 1];
+  return {
+    ativo: true,
+    polaridade: raw.polaridade === 'inversa' ? 'inversa' : 'direta',
+    niveis_gatilho: gatilhos,
+    pergunta_intensidade: _gasTxt_(raw.pergunta_intensidade || 'Nos dias fora da meta, qual foi a maior quantidade ou intensidade?', 180, false),
+    opcoes_intensidade: _gasListaOpcoesSubrelato_(raw.opcoes_intensidade),
+    pergunta_contexto: _gasTxt_(raw.pergunta_contexto || '', 180, false),
+    opcoes_contexto: _gasListaOpcoesSubrelato_(raw.opcoes_contexto)
+  };
+}
+
+function _gasHigienizarDetalheNota_(detRaw, metaObj, notaNum) {
+  if (!detRaw || typeof detRaw !== 'object') return null;
+  if (notaNum === 2 || !Number.isInteger(notaNum) || notaNum < -2 || notaNum > 1) return null;
+  var sub = metaObj && metaObj.subrelato_condicional && metaObj.subrelato_condicional.ativo ? metaObj.subrelato_condicional : null;
+  if (sub && Array.isArray(sub.niveis_gatilho) && sub.niveis_gatilho.indexOf(notaNum) === -1) return null;
+  var intensidade = _gasTxt_(detRaw.intensidade, 100, false);
+  var contexto = _gasTxt_(detRaw.contexto, 100, false);
+  var notaCurta = _gasTxt_(detRaw.nota_curta, 240, false);
+  if (sub) {
+    if (Array.isArray(sub.opcoes_intensidade) && sub.opcoes_intensidade.length && intensidade && sub.opcoes_intensidade.indexOf(intensidade) === -1) {
+      intensidade = '';
+    }
+    if (Array.isArray(sub.opcoes_contexto) && sub.opcoes_contexto.length && contexto && sub.opcoes_contexto.indexOf(contexto) === -1) {
+      contexto = '';
+    }
+  }
+  if (!intensidade && !contexto && !notaCurta) return null;
+  return { intensidade: intensidade, contexto: contexto, nota_curta: notaCurta };
+}
+
+function _gasResumoDetalheNota_(det) {
+  if (!det || typeof det !== 'object') return '';
+  var partes = [];
+  if (det.intensidade) partes.push('Pico: ' + det.intensidade);
+  if (det.contexto) partes.push(det.contexto);
+  if (det.nota_curta) partes.push(det.nota_curta);
+  return partes.join(' · ');
+}
+
 function _gasParseMetas_(metasRaw) {
   var arr = [];
   if (Array.isArray(metasRaw)) arr = metasRaw;
@@ -13138,6 +13208,7 @@ function _gasParseMetas_(metasRaw) {
       n_0: String(m.n_0 || '').trim(),
       n_p1: String(m.n_p1 || '').trim(),
       n_p2: String(m.n_p2 || '').trim(),
+      subrelato_condicional: _gasNormalizarSubrelatoMeta_(m.subrelato_condicional),
       ativa: m.ativa !== false && !m.apagado_em,
       criada_em: String(m.criada_em || ''),
       atualizado_em: String(m.atualizado_em || ''),
@@ -13173,7 +13244,10 @@ function _gasDeduplicarNotas_(notasRaw) {
     }
     if (notaNum === null) return;
     if (ordemIds.indexOf(mid) === -1) ordemIds.push(mid);
-    mapa[mid] = { meta_id: mid, nota: notaNum, versao_meta: parseInt(item.versao_meta, 10) > 0 ? parseInt(item.versao_meta, 10) : 1 };
+    var detLimpo = _gasHigienizarDetalheNota_(item.detalhe_condicional, null, notaNum);
+    var regNota = { meta_id: mid, nota: notaNum, versao_meta: parseInt(item.versao_meta, 10) > 0 ? parseInt(item.versao_meta, 10) : 1 };
+    if (detLimpo) regNota.detalhe_condicional = detLimpo;
+    mapa[mid] = regNota;
   });
   return ordemIds.map(function (mid) { return mapa[mid]; });
 }
@@ -13207,10 +13281,11 @@ function _gasCalcularSerie_(planoRow, respostasRows, hojeIso) {
 
   ativasResp.forEach(function (r) {
     var dedup = _gasDeduplicarNotas_(r.notas_json);
-    var noEnvio = {}, versaoNoEnvio = {};
+    var noEnvio = {}, versaoNoEnvio = {}, detNoEnvio = {};
     dedup.forEach(function (d) {
       noEnvio[d.meta_id] = d.nota;
       versaoNoEnvio[d.meta_id] = d.versao_meta;
+      detNoEnvio[d.meta_id] = d.detalhe_condicional || null;
     });
     var antesEnvio = {};
     metasAtivas.forEach(function (m) {
@@ -13239,7 +13314,8 @@ function _gasCalcularSerie_(planoRow, respostasRows, hojeIso) {
           diff_inicio: nota - m.nivel_inicial,
           movimento_inicio: _gasMovimento_(nota, m.nivel_inicial),
           diff_anterior: nota - refAnt,
-          movimento_anterior: _gasMovimento_(nota, refAnt)
+          movimento_anterior: _gasMovimento_(nota, refAnt),
+          detalhe_condicional: detNoEnvio[m.id] || null
         });
       } else if (ultimaNota[m.id] !== undefined) {
         temCarry = true;
@@ -13253,7 +13329,8 @@ function _gasCalcularSerie_(planoRow, respostasRows, hojeIso) {
           diff_inicio: notaAnt - m.nivel_inicial,
           movimento_inicio: _gasMovimento_(notaAnt, m.nivel_inicial),
           diff_anterior: 0,
-          movimento_anterior: 'Manteve'
+          movimento_anterior: 'Manteve',
+          detalhe_condicional: null
         });
       }
     });
@@ -13308,7 +13385,8 @@ function _gasCalcularSerie_(planoRow, respostasRows, hojeIso) {
       diff_inicio: tem ? (notaAtual - m.nivel_inicial) : null,
       movimento_inicio: tem ? _gasMovimento_(notaAtual, m.nivel_inicial) : '',
       movimento_anterior: detUlt ? detUlt.movimento_anterior : '',
-      repetida_anterior: detUlt ? detUlt.repetida_anterior : false
+      repetida_anterior: detUlt ? detUlt.repetida_anterior : false,
+      ultimo_detalhe_condicional: (detUlt && !detUlt.repetida_anterior) ? (detUlt.detalhe_condicional || null) : null
     };
   });
 
@@ -13356,6 +13434,7 @@ function _gasMontarPlanoProf_(planoRow, respsDoPlano, hojeIso) {
     return {
       id: m.id, ordem: m.ordem, titulo: m.titulo, nivel_inicial: m.nivel_inicial,
       n_m2: m.n_m2, n_m1: m.n_m1, n_0: m.n_0, n_p1: m.n_p1, n_p2: m.n_p2,
+      subrelato_condicional: m.subrelato_condicional || null,
       ativa: m.ativa, criada_em: m.criada_em, atualizado_em: m.atualizado_em, apagado_em: m.apagado_em,
       versao_atual: m.versao_atual, versoes: m.versoes,
       tem_respostas: !!serie.qualquer_resposta_por_meta[m.id]
@@ -13549,6 +13628,7 @@ function profSalvarPlanoGas(s, siglaPaciente, dados) {
         titulo: m.titulo,
         nivel_inicial: m.nivel_inicial,
         n_m2: m.n_m2, n_m1: m.n_m1, n_0: m.n_0, n_p1: m.n_p1, n_p2: m.n_p2,
+        subrelato_condicional: m.subrelato_condicional ? _gasNormalizarSubrelatoMeta_(m.subrelato_condicional) : null,
         ativa: true,
         criada_em: agora.carimbo,
         atualizado_em: agora.carimbo,
@@ -13684,12 +13764,14 @@ function profSalvarPlanoGas(s, siglaPaciente, dados) {
       }
     }
 
+    var subCond = _gasNormalizarSubrelatoMeta_(mIn.subrelato_condicional !== undefined ? mIn.subrelato_condicional : (mOld ? mOld.subrelato_condicional : null));
     metasFinais.push({
       id: mid,
       ordem: i + 1,
       titulo: mTit,
       nivel_inicial: ni,
       n_m2: nm2, n_m1: nm1, n_0: n0, n_p1: np1, n_p2: np2,
+      subrelato_condicional: subCond,
       ativa: true,
       criada_em: mOld ? (mOld.criada_em || agora.carimbo) : agora.carimbo,
       atualizado_em: agora.carimbo,
@@ -13708,6 +13790,7 @@ function profSalvarPlanoGas(s, siglaPaciente, dados) {
       titulo: mOld.titulo,
       nivel_inicial: mOld.nivel_inicial,
       n_m2: mOld.n_m2, n_m1: mOld.n_m1, n_0: mOld.n_0, n_p1: mOld.n_p1, n_p2: mOld.n_p2,
+      subrelato_condicional: mOld.subrelato_condicional || null,
       ativa: false,
       criada_em: mOld.criada_em || agora.carimbo,
       atualizado_em: agora.carimbo,
@@ -13789,8 +13872,17 @@ function profRegistrarRespostaGas(s, siglaPaciente, dados) {
   var mapaMetas = {};
   metasAtivas.forEach(function (m) { mapaMetas[m.id] = m; });
 
+  var mapaBrutoProf = {};
+  (Array.isArray(d.respostas) ? d.respostas : []).forEach(function (it) {
+    if (it && typeof it === 'object' && it.meta_id) mapaBrutoProf[String(it.meta_id).trim()] = it;
+  });
   var dedup = _gasDeduplicarNotas_(d.respostas).filter(function (x) { return !!mapaMetas[x.meta_id]; }).map(function (x) {
-    return { meta_id: x.meta_id, nota: x.nota, versao_meta: mapaMetas[x.meta_id].versao_atual || 1 };
+    var mDef = mapaMetas[x.meta_id];
+    var bruto = mapaBrutoProf[x.meta_id] || x;
+    var detVal = _gasHigienizarDetalheNota_(bruto.detalhe_condicional, mDef, x.nota);
+    var outN = { meta_id: x.meta_id, nota: x.nota, versao_meta: mDef.versao_atual || 1 };
+    if (detVal) outN.detalhe_condicional = detVal;
+    return outN;
   });
   if (!dedup.length) return { ok: false, erro: 'Responda pelo menos uma meta para registrar.' };
 
@@ -13860,13 +13952,28 @@ function lerMinhasMetas(sigla) {
         var achou = _gasDeduplicarNotas_(r.notas_json).filter(function (x) { return x.meta_id === m.id; })[0];
         if (!achou) return;
         var idxOpcao = achou.nota + 2; // 0..4 (degrau 1..5 sem expor números -2..+2)
-        pontosDegrau.push({
+        var ptDeg = {
           data: String(r.data || '').slice(0, 10),
           degrau: idxOpcao + 1,
           texto: textosNiveis[idxOpcao] || ''
-        });
+        };
+        if (achou.detalhe_condicional) {
+          var resDet = _gasResumoDetalheNota_(achou.detalhe_condicional);
+          if (resDet) ptDeg.resumo_detalhe = resDet;
+        }
+        pontosDegrau.push(ptDeg);
       });
-      return {
+      var subPac = null;
+      if (m.subrelato_condicional && m.subrelato_condicional.ativo) {
+        subPac = {
+          opcoes_gatilho: (m.subrelato_condicional.niveis_gatilho || [-2, -1, 0, 1]).map(function (nv) { return nv + 2; }),
+          pergunta_intensidade: m.subrelato_condicional.pergunta_intensidade,
+          opcoes_intensidade: m.subrelato_condicional.opcoes_intensidade || [],
+          pergunta_contexto: m.subrelato_condicional.pergunta_contexto || '',
+          opcoes_contexto: m.subrelato_condicional.opcoes_contexto || []
+        };
+      }
+      var metaPacObj = {
         id: m.id,
         ordem: m.ordem,
         titulo: m.titulo,
@@ -13875,6 +13982,8 @@ function lerMinhasMetas(sigla) {
         opcoes: textosNiveis.map(function (txt, idx) { return { opcao: idx, texto: txt }; }),
         evolucao: pontosDegrau
       };
+      if (subPac) metaPacObj.subrelato = subPac;
+      return metaPacObj;
     });
 
     return {
@@ -13925,8 +14034,19 @@ function salvarRespostaGas(sigla, dados) {
   var mapaMetas = {};
   metasAtivas.forEach(function (m) { mapaMetas[m.id] = m; });
 
+  var mapaBrutoPac = {};
+  (Array.isArray(d.respostas) ? d.respostas : []).forEach(function (it) {
+    if (it && typeof it === 'object' && it.meta_id) mapaBrutoPac[String(it.meta_id).trim()] = it;
+  });
   var dedup = _gasDeduplicarNotas_(d.respostas).filter(function (x) { return !!mapaMetas[x.meta_id]; }).map(function (x) {
-    return { meta_id: x.meta_id, nota: x.nota, versao_meta: mapaMetas[x.meta_id].versao_atual || 1 };
+    var mDef = mapaMetas[x.meta_id];
+    var bruto = mapaBrutoPac[x.meta_id] || x;
+    var detVal = (mDef.subrelato_condicional && mDef.subrelato_condicional.ativo)
+      ? _gasHigienizarDetalheNota_(bruto.detalhe_condicional, mDef, x.nota)
+      : null;
+    var outN = { meta_id: x.meta_id, nota: x.nota, versao_meta: mDef.versao_atual || 1 };
+    if (detVal) outN.detalhe_condicional = detVal;
+    return outN;
   });
   if (!dedup.length) return { ok: false, erro: 'Responda pelo menos uma meta para registrar.' };
 
@@ -14208,7 +14328,8 @@ function profAnalisarGasIa(s, siglaPaciente, dados) {
     '4. PROIBIDO tratar meta com `repetida_anterior: true` como resposta nova daquela data: explicite usando a expressão "manutenção da última nota conhecida (sem nova avaliação na data)" em vez do anglicismo isolado "carry-forward".',
     '5. Use exclusivamente "' + tratPacG + '" conforme `tratamento_gramatical` (nunca use formas genéricas com parênteses de gênero, nunca invente sexo, gênero ou idade e NUNCA mencione nome próprio — LGPD). Use sempre "sessão" / "sessões" para referir-se aos atendimentos (NUNCA sinônimos médicos de agendamento ambulatorial).',
     '6. PROIBIDO sugerir prescrição, introdução, suspensão ou ajuste de medicação psiquiátrica. Mantenha 100% das recomendações dentro do escopo legal do psicólogo (CFP): intervenções psicológicas com evidência nível A ou B (TCC, Ativação Comportamental, Exposição Gradual, Reestruturação Cognitiva, ACT, DBT, treino de habilidades, higiene comportamental) e ajustes metodológicos SMART na calibração da própria GAS.',
-    '7. PROIBIDO usar jargões artificiais ou vagos como "desbravamento de tarefas", "registrada nos metadados", "melhora pontual" ou encerrar com frases de chatbot ("Se desejar, posso...", "Estou à disposição"). Escreva em registro documental clínico em 3ª pessoa.'
+    '7. Quando metas em `serie_temporal` trouxerem `detalhe_condicional` (Camada 2 qualitativa/quantitativa complementar nos dias fora de +2, como pico de unidades/intensidade e contexto antecedente), integre essas nuances na análise clínica da meta sem alterar nem questionar o `t_score` oficial.',
+    '8. PROIBIDO usar jargões artificiais ou vagos como "desbravamento de tarefas", "registrada nos metadados", "melhora pontual" ou encerrar com frases de chatbot ("Se desejar, posso...", "Estou à disposição"). Escreva em registro documental clínico em 3ª pessoa.'
   ].join('\n');
 
   var esquema = {
@@ -14280,7 +14401,8 @@ function profAnalisarGasIa(s, siglaPaciente, dados) {
         nota_atual: est.nota_atual,
         nota_atual_texto: fmtSinal(est.nota_atual),
         posicao_atual: est.nivel_rotulo,
-        movimento_desde_inicio: est.movimento_inicio
+        movimento_desde_inicio: est.movimento_inicio,
+        ultimo_detalhe_condicional: est.ultimo_detalhe_condicional || null
       };
     }),
     serie_temporal: serie.avaliacoes.map(function (av) {
@@ -14295,7 +14417,7 @@ function profAnalisarGasIa(s, siglaPaciente, dados) {
         envio_parcial: av.parcial,
         observacao_profissional: av.observacao_prof || null,
         metas_no_envio: av.metas.map(function (mm) {
-          return {
+          var itemEnv = {
             ordem: mm.ordem,
             nota: mm.nota,
             nota_texto: fmtSinal(mm.nota),
@@ -14303,6 +14425,8 @@ function profAnalisarGasIa(s, siglaPaciente, dados) {
             movimento_anterior: mm.movimento_anterior,
             repetida_anterior: mm.repetida_anterior
           };
+          if (!mm.repetida_anterior && mm.detalhe_condicional) itemEnv.detalhe_condicional = mm.detalhe_condicional;
+          return itemEnv;
         })
       };
     })
@@ -14391,6 +14515,7 @@ var QDR_CATALOGO_MODELOS = {
   insonia_3p: { nome: 'Modelo 3P da Insônia (TCC-I)', tipo: 'hibrido', ref: 'Spielman, Caruso & Glovinsky (1987); Morin (1993)' },
   como_ansiedade_funciona: { nome: 'Como a Ansiedade Funciona', tipo: 'hibrido', ref: 'Barlow (2002); Clark & Beck (2010)' },
   rede_apoio: { nome: 'Mapa de Rede de Apoio', tipo: 'diagrama', ref: 'Sluzki (1997); Berkman & Glass (2000)' },
+  grade_semanal: { nome: 'Grade Semanal de Autorregulação (Seg–Dom)', tipo: 'grade_semanal', categoria: 'Monitoramento', ref: 'Marlatt & Donovan (2009); Sobell & Sobell (1992); Bard-Pondarré et al. (2023)' },
   quadro_livre: { nome: 'Quadro Livre Colaborativo', tipo: 'diagrama', ref: 'Kuyken, Padesky & Dudley (2009)' }
 };
 
@@ -14507,7 +14632,7 @@ function _qdrMontarMetaPaciente_(row) {
 
 function _qdrDocParaPaciente_(doc) {
   var d = doc && typeof doc === 'object' ? doc : {};
-  return {
+  var out = {
     formato_versao: 1,
     modelo: d.modelo || 'quadro_livre',
     titulo: d.titulo || '',
@@ -14519,6 +14644,10 @@ function _qdrDocParaPaciente_(doc) {
     linhas: Array.isArray(d.linhas) ? d.linhas : [],
     reguas: Array.isArray(d.reguas) ? d.reguas : []
   };
+  if (d.modelo === 'grade_semanal' && d.grade_semanal) {
+    out.grade_semanal = _qdrGradeParaPaciente_(d.grade_semanal);
+  }
+  return out;
 }
 
 function _qdrDoPaciente_(controle, sigla) {
@@ -14675,6 +14804,570 @@ function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
   });
 }
 
+var QDR_GRADE_DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'];
+
+function _qdrGradeIsoValido_(iso) {
+  var s = String(iso === undefined || iso === null ? '' : iso).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  var ano = parseInt(s.slice(0, 4), 10);
+  if (ano < 2020 || ano > 2099) return false;
+  return _lemDia_(s) !== null;
+}
+
+function _qdrGradeSomarDiasIso_(iso, deltaDias) {
+  var n = _lemDia_(iso);
+  if (n === null) return '';
+  var res = _lemIso_(n + (parseInt(deltaDias, 10) || 0));
+  return _qdrGradeIsoValido_(res) ? res : '';
+}
+
+function _qdrGradeSegundaDaData_(iso) {
+  var base = _qdrGradeIsoValido_(iso) ? String(iso).trim() : _lemAgora_().data;
+  var n = _lemDia_(base);
+  if (n === null) return '2026-12-21';
+  var d = new Date(n * 86400000);
+  var dow = d.getUTCDay();
+  var offset = dow === 0 ? -6 : (1 - dow);
+  var seg = _lemIso_(n + offset);
+  return _qdrGradeIsoValido_(seg) ? seg : base;
+}
+
+function _qdrGradePadraoConfig_() {
+  return {
+    itens_alvo: [
+      {
+        id: 'item_1',
+        titulo: 'Adesão ao limite diário prescrito (Item 1)',
+        subtitulo: 'Teto combinado: até 1 comprimido (70 mg)/dia',
+        unidade_rotulo: 'cp/dia',
+        polaridade: 'limite_diario',
+        teto_meta_num: 1,
+        plano_gas_id: '',
+        meta_gas_id: '',
+        opcoes_valor: [
+          { codigo: '?', rotulo: '? (Não informado)', valor_num: null, em_controle: false },
+          { codigo: '0', rotulo: '0 cp (0 mg)', valor_num: 0, em_controle: true },
+          { codigo: '1', rotulo: '1 comprimido (70 mg)', valor_num: 1, em_controle: true },
+          { codigo: '2', rotulo: '2 comprimidos (140 mg)', valor_num: 2, em_controle: false },
+          { codigo: '3', rotulo: '3 comprimidos (210 mg)', valor_num: 3, em_controle: false },
+          { codigo: '4', rotulo: '4 comprimidos (280 mg)', valor_num: 4, em_controle: false },
+          { codigo: '5+', rotulo: '5+ comprimidos (350 mg+)', valor_num: 5, em_controle: false }
+        ]
+      },
+      {
+        id: 'item_2',
+        titulo: 'Controle noturno sem medicação de resgate (Item 2)',
+        subtitulo: 'Meta combinada: 0 comprimidos na noite',
+        unidade_rotulo: 'cp/noite',
+        polaridade: 'abstinencia',
+        teto_meta_num: 0,
+        plano_gas_id: '',
+        meta_gas_id: '',
+        opcoes_valor: [
+          { codigo: '?', rotulo: '? (Não informado)', valor_num: null, em_controle: false },
+          { codigo: '0', rotulo: '0 cp (Livre)', valor_num: 0, em_controle: true },
+          { codigo: '1', rotulo: '1 comprimido (5 mg)', valor_num: 1, em_controle: false },
+          { codigo: '2', rotulo: '2 comprimidos (10 mg)', valor_num: 2, em_controle: false },
+          { codigo: '3', rotulo: '3 comprimidos (15 mg)', valor_num: 3, em_controle: false },
+          { codigo: '4+', rotulo: '4+ comprimidos (20 mg+)', valor_num: 4, em_controle: false }
+        ]
+      }
+    ],
+    antecedentes: [
+      { id: 'ant_hora', titulo: 'Horário da última dose diurna', tipo: 'opcoes', opcoes: ['Até 14h', '14h–16h', 'Após 16h', 'Não se aplica'], valores_em_controle: ['Até 14h', '14h–16h', 'Não se aplica'], meta_gas_id: '' },
+      { id: 'ant_guarda', titulo: 'Controle ambiental (local de guarda)', tipo: 'opcoes', opcoes: ['Fora do quarto', 'No quarto', 'Não tinha em casa'], valores_em_controle: ['Fora do quarto', 'Não tinha em casa'], meta_gas_id: '' },
+      { id: 'ant_base', titulo: 'Rotina noturna de base combinada', tipo: 'sim_nao', opcoes: ['Sim', 'Não'], valores_em_controle: ['Sim'], meta_gas_id: '' },
+      { id: 'ant_rotina', titulo: 'Treino/sauna e higiene pré-sono sem telas', tipo: 'sim_nao', opcoes: ['Sim', 'Não'], valores_em_controle: ['Sim'], meta_gas_id: '' },
+      { id: 'ant_extra', titulo: 'Encerramento laboral dentro do horário', tipo: 'sim_nao', opcoes: ['Sim', 'Não'], valores_em_controle: ['Sim'], meta_gas_id: '' }
+    ],
+    notas_terapeuta: ''
+  };
+}
+
+function _qdrGradeHigienizarConfig_(cfgRaw) {
+  var padrao = _qdrGradePadraoConfig_();
+  var c = cfgRaw && typeof cfgRaw === 'object' ? cfgRaw : padrao;
+  var itensBrutos = Array.isArray(c.itens_alvo) && c.itens_alvo.length ? c.itens_alvo.slice(0, 4) : padrao.itens_alvo;
+  var idsItens = {};
+  var itensAlvo = itensBrutos.map(function (it, idx) {
+    var src = it && typeof it === 'object' ? it : {};
+    var id = _qdrIdItemValido_(src.id) ? String(src.id).trim() : ('item_' + (idx + 1));
+    while (idsItens[id]) id = id + '_' + (idx + 1);
+    idsItens[id] = true;
+    var pol = src.polaridade === 'abstinencia' ? 'abstinencia' : 'limite_diario';
+    var tetoNum = (src.teto_meta_num !== undefined && src.teto_meta_num !== null && src.teto_meta_num !== '' && isFinite(Number(src.teto_meta_num)))
+      ? Math.max(0, Math.round(Number(src.teto_meta_num) * 100) / 100)
+      : (pol === 'abstinencia' ? 0 : 1);
+    var opsRaw = Array.isArray(src.opcoes_valor) && src.opcoes_valor.length ? src.opcoes_valor.slice(0, 12) : padrao.itens_alvo[0].opcoes_valor;
+    var codsVistos = { '?': true };
+    var opcoes = [{ codigo: '?', rotulo: '? (Não informado)', valor_num: null, em_controle: false }];
+    opsRaw.forEach(function (op, oIdx) {
+      var o = op && typeof op === 'object' ? op : {};
+      var cod = _gasTxt_(o.codigo !== undefined ? o.codigo : String(oIdx), 16, false);
+      if (!cod || cod === '?' || codsVistos[cod]) return;
+      codsVistos[cod] = true;
+      var vNum = (o.valor_num !== undefined && o.valor_num !== null && o.valor_num !== '' && isFinite(Number(o.valor_num)))
+        ? Math.round(Number(o.valor_num) * 100) / 100
+        : null;
+      var emCtrl = typeof o.em_controle === 'boolean' ? o.em_controle : (vNum !== null ? vNum <= tetoNum : false);
+      opcoes.push({
+        codigo: cod,
+        rotulo: _gasTxt_(o.rotulo || cod, 64, false),
+        valor_num: vNum,
+        em_controle: emCtrl
+      });
+    });
+    if (opcoes.length < 2) {
+      opcoes.push({ codigo: '0', rotulo: '0', valor_num: 0, em_controle: true });
+      opcoes.push({ codigo: '1', rotulo: '1', valor_num: 1, em_controle: pol !== 'abstinencia' });
+    }
+    return {
+      id: id,
+      titulo: _gasTxt_(src.titulo || ('Item monitorado ' + (idx + 1)), 120, false),
+      subtitulo: _gasTxt_(src.subtitulo || '', 160, false),
+      unidade_rotulo: _gasTxt_(src.unidade_rotulo || 'unidades', 32, false),
+      polaridade: pol,
+      teto_meta_num: tetoNum,
+      opcoes_valor: opcoes,
+      plano_gas_id: _gasIdValido_(src.plano_gas_id) ? String(src.plano_gas_id).trim() : '',
+      meta_gas_id: _gasMetaIdValido_(src.meta_gas_id) ? String(src.meta_gas_id).trim() : ''
+    };
+  });
+
+  var antsBrutos = Array.isArray(c.antecedentes) ? c.antecedentes.slice(0, 8) : padrao.antecedentes;
+  var idsAnts = {};
+  var antecedentes = antsBrutos.map(function (an, idx) {
+    var src = an && typeof an === 'object' ? an : {};
+    var id = _qdrIdItemValido_(src.id) ? String(src.id).trim() : ('ant_' + (idx + 1));
+    while (idsAnts[id] || idsItens[id]) id = id + '_' + (idx + 1);
+    idsAnts[id] = true;
+    var tipo = src.tipo === 'opcoes' ? 'opcoes' : 'sim_nao';
+    var ops = tipo === 'sim_nao'
+      ? ['Sim', 'Não']
+      : _gasListaOpcoesSubrelato_(Array.isArray(src.opcoes) && src.opcoes.length ? src.opcoes : ['Sim', 'Não']);
+    if (!ops.length) ops = ['Sim', 'Não'];
+    var emCtrlRaw = Array.isArray(src.valores_em_controle) ? src.valores_em_controle.map(function (v) { return _gasTxt_(v, 80, false); }).filter(Boolean) : [];
+    var valCtrl = emCtrlRaw.filter(function (v) { return ops.indexOf(v) !== -1; });
+    if (!valCtrl.length && tipo === 'sim_nao') valCtrl = ['Sim'];
+    return {
+      id: id,
+      titulo: _gasTxt_(src.titulo || ('Contexto ' + (idx + 1)), 120, false),
+      tipo: tipo,
+      opcoes: ops,
+      valores_em_controle: valCtrl,
+      meta_gas_id: _gasMetaIdValido_(src.meta_gas_id) ? String(src.meta_gas_id).trim() : ''
+    };
+  });
+
+  return {
+    itens_alvo: itensAlvo,
+    antecedentes: antecedentes,
+    notas_terapeuta: _gasTxt_(c.notas_terapeuta || '', 3000, true)
+  };
+}
+
+function _qdrGradeDiasVazios_(config) {
+  var cfg = config || _qdrGradePadraoConfig_();
+  var dias = {};
+  QDR_GRADE_DIAS.forEach(function (dKey) {
+    var objDia = {};
+    (cfg.itens_alvo || []).forEach(function (it) { objDia[it.id] = '?'; });
+    (cfg.antecedentes || []).forEach(function (an) { objDia[an.id] = '?'; });
+    dias[dKey] = objDia;
+  });
+  return dias;
+}
+
+function _qdrGradeHigienizarSemana_(semRaw, config, idxFallback, autoriaPadrao, agoraCarimbo) {
+  var cfg = config || _qdrGradePadraoConfig_();
+  var s = semRaw && typeof semRaw === 'object' ? semRaw : {};
+  var ini = _qdrGradeIsoValido_(s.inicio_iso) ? String(s.inicio_iso).trim() : _qdrGradeSegundaDaData_(_lemAgora_().data);
+  var fimPadrao = _qdrGradeSomarDiasIso_(ini, 6) || ini;
+  var fim = (_qdrGradeIsoValido_(s.fim_iso) && String(s.fim_iso).trim() >= ini) ? String(s.fim_iso).trim() : fimPadrao;
+  var idSem = _qdrIdItemValido_(s.id_semana) ? String(s.id_semana).trim() : ('sem_' + ini.replace(/-/g, '') + '_' + (idxFallback || 1));
+
+  var validosPorLinha = {};
+  (cfg.itens_alvo || []).forEach(function (it) {
+    var m = { '?': true };
+    (it.opcoes_valor || []).forEach(function (op) { m[String(op.codigo)] = true; });
+    validosPorLinha[it.id] = m;
+  });
+  (cfg.antecedentes || []).forEach(function (an) {
+    var m = { '?': true };
+    (an.opcoes || []).forEach(function (op) { m[String(op)] = true; });
+    validosPorLinha[an.id] = m;
+  });
+
+  var diasIn = s.dias && typeof s.dias === 'object' ? s.dias : {};
+  var diasOut = {};
+  QDR_GRADE_DIAS.forEach(function (dKey) {
+    var srcD = diasIn[dKey] && typeof diasIn[dKey] === 'object' ? diasIn[dKey] : {};
+    var outD = {};
+    Object.keys(validosPorLinha).forEach(function (lid) {
+      var valBruto = srcD[lid] !== undefined && srcD[lid] !== null ? String(srcD[lid]).trim() : '?';
+      outD[lid] = validosPorLinha[lid][valBruto] ? valBruto : '?';
+    });
+    diasOut[dKey] = outD;
+  });
+
+  return {
+    id_semana: idSem,
+    inicio_iso: ini,
+    fim_iso: fim,
+    dias: diasOut,
+    observacao_pac: _gasTxt_(s.observacao_pac || '', 1000, true),
+    atualizado_em: String(s.atualizado_em || agoraCarimbo || '').slice(0, 25),
+    fechado_em: String(s.fechado_em || '').slice(0, 25),
+    editado_em: String(s.editado_em || '').slice(0, 25),
+    autoria: s.autoria === 'paciente' ? 'paciente' : (autoriaPadrao === 'paciente' ? 'paciente' : 'profissional')
+  };
+}
+
+function _qdrValidarDatasGradePayload_(docRaw) {
+  var d = docRaw && typeof docRaw === 'object' ? docRaw : {};
+  var g = d.grade_semanal && typeof d.grade_semanal === 'object' ? d.grade_semanal : null;
+  if (!g) return { ok: true };
+  var checar = function (sem, rotulo) {
+    if (!sem || typeof sem !== 'object') return null;
+    if (sem.inicio_iso !== undefined && sem.inicio_iso !== null && String(sem.inicio_iso).trim() !== '') {
+      if (!_qdrGradeIsoValido_(sem.inicio_iso)) {
+        return { ok: false, codigo: 'data_invalida', erro: 'Data inválida em ' + rotulo + ': informe AAAA-MM-DD com ano entre 2020 e 2099.' };
+      }
+    }
+    if (sem.fim_iso !== undefined && sem.fim_iso !== null && String(sem.fim_iso).trim() !== '') {
+      if (!_qdrGradeIsoValido_(sem.fim_iso)) {
+        return { ok: false, codigo: 'data_invalida', erro: 'Data final inválida em ' + rotulo + ': informe AAAA-MM-DD com ano entre 2020 e 2099.' };
+      }
+      if (sem.inicio_iso && _qdrGradeIsoValido_(sem.inicio_iso) && String(sem.fim_iso).trim() < String(sem.inicio_iso).trim()) {
+        return { ok: false, codigo: 'data_invalida', erro: 'A data final da semana não pode ser anterior ao início da semana.' };
+      }
+    }
+    return null;
+  };
+  var errAt = checar(g.semana_atual, 'semana atual');
+  if (errAt) return errAt;
+  var errEd = checar(g.semana_historico_editada || d.semana_historico_editada, 'semana do histórico');
+  if (errEd) return errEd;
+  if (Array.isArray(g.historico_semanas)) {
+    for (var i = 0; i < g.historico_semanas.length; i++) {
+      var errH = checar(g.historico_semanas[i], 'histórico semanal');
+      if (errH) return errH;
+    }
+  }
+  return { ok: true };
+}
+
+function _qdrHigienizarGradeSemanalProf_(gradeIn, gradeAnt) {
+  var g = gradeIn && typeof gradeIn === 'object' ? gradeIn : {};
+  var ant = gradeAnt && typeof gradeAnt === 'object' ? gradeAnt : null;
+  var config = _qdrGradeHigienizarConfig_(g.config || (ant && ant.config));
+  var agoraCar = _lemAgora_().carimbo;
+  var semAtualSrc = g.semana_atual || (ant && ant.semana_atual) || {
+    id_semana: 'sem_atual',
+    inicio_iso: _qdrGradeSegundaDaData_(_lemAgora_().data),
+    dias: _qdrGradeDiasVazios_(config)
+  };
+  var semanaAtual = _qdrGradeHigienizarSemana_(semAtualSrc, config, 1, 'profissional', agoraCar);
+  var histSrc = Array.isArray(g.historico_semanas) ? g.historico_semanas : (ant && Array.isArray(ant.historico_semanas) ? ant.historico_semanas : []);
+  var vistosId = {};
+  var historico = histSrc.slice(0, 52).map(function (sh, idx) {
+    var hLimpa = _qdrGradeHigienizarSemana_(sh, config, idx + 1, sh && sh.autoria === 'paciente' ? 'paciente' : 'profissional', agoraCar);
+    while (vistosId[hLimpa.id_semana]) hLimpa.id_semana = hLimpa.id_semana + '_' + (idx + 1);
+    vistosId[hLimpa.id_semana] = true;
+    return hLimpa;
+  }).sort(function (a, b) {
+    return a.inicio_iso < b.inicio_iso ? -1 : (a.inicio_iso > b.inicio_iso ? 1 : 0);
+  });
+  return {
+    config: config,
+    semana_atual: semanaAtual,
+    historico_semanas: historico
+  };
+}
+
+function _qdrGradeParaPaciente_(gradeDoc) {
+  var g = _qdrHigienizarGradeSemanalProf_(gradeDoc, null);
+  return {
+    config: {
+      itens_alvo: g.config.itens_alvo.map(function (it) {
+        return {
+          id: it.id,
+          titulo: it.titulo,
+          subtitulo: it.subtitulo,
+          unidade_rotulo: it.unidade_rotulo,
+          polaridade: it.polaridade,
+          teto_meta_num: it.teto_meta_num,
+          opcoes_valor: it.opcoes_valor
+        };
+      }),
+      antecedentes: g.config.antecedentes.map(function (an) {
+        return {
+          id: an.id,
+          titulo: an.titulo,
+          tipo: an.tipo,
+          opcoes: an.opcoes,
+          valores_em_controle: an.valores_em_controle
+        };
+      })
+    },
+    semana_atual: g.semana_atual,
+    historico_semanas: g.historico_semanas
+  };
+}
+
+function _qdrMesclarGradePaciente_(gradeOrig, envPayload, agoraCarimbo) {
+  var base = _qdrHigienizarGradeSemanalProf_(gradeOrig, null);
+  var configBlindada = base.config; // Trava 1: config do profissional (incluindo notas_terapeuta e vínculos GAS) é 100% imutável pelo paciente
+  var envObj = envPayload && typeof envPayload === 'object' ? envPayload : {};
+  var gEnv = envObj.grade_semanal && typeof envObj.grade_semanal === 'object' ? envObj.grade_semanal : envObj;
+  var opGrade = String(envObj.operacao_grade || gEnv.operacao_grade || '').trim();
+
+  var semanaAtual = JSON.parse(JSON.stringify(base.semana_atual));
+  var historico = JSON.parse(JSON.stringify(base.historico_semanas || []));
+
+  if (opGrade === 'editar_historico' || ((gEnv.semana_historico_editada || envObj.semana_historico_editada) && !gEnv.semana_atual)) {
+    // Preserva 100% semana_atual em preenchimento e atualiza apenas a semana histórica editada no Drawer isolado
+    var alvoBruto = gEnv.semana_historico_editada || envObj.semana_historico_editada;
+    if (alvoBruto && typeof alvoBruto === 'object') {
+      var alvoLimpo = _qdrGradeHigienizarSemana_(alvoBruto, configBlindada, historico.length + 1, 'paciente', agoraCarimbo);
+      alvoLimpo.editado_em = agoraCarimbo;
+      alvoLimpo.autoria = 'paciente';
+      var achouIdx = -1;
+      for (var i = 0; i < historico.length; i++) {
+        if (historico[i].id_semana === alvoLimpo.id_semana) { achouIdx = i; break; }
+      }
+      if (achouIdx >= 0) {
+        alvoLimpo.fechado_em = historico[achouIdx].fechado_em || agoraCarimbo;
+        historico[achouIdx] = alvoLimpo;
+      } else if (historico.length < 52) {
+        alvoLimpo.fechado_em = alvoLimpo.fechado_em || agoraCarimbo;
+        historico.push(alvoLimpo);
+      }
+    }
+  } else if (opGrade === 'fechar_semana') {
+    var paraFechar = gEnv.semana_atual
+      ? _qdrGradeHigienizarSemana_(gEnv.semana_atual, configBlindada, historico.length + 1, 'paciente', agoraCarimbo)
+      : semanaAtual;
+    paraFechar.fechado_em = agoraCarimbo;
+    paraFechar.atualizado_em = agoraCarimbo;
+    paraFechar.autoria = 'paciente';
+    var idxExist = -1;
+    for (var j = 0; j < historico.length; j++) {
+      if (historico[j].id_semana === paraFechar.id_semana) { idxExist = j; break; }
+    }
+    if (idxExist >= 0) historico[idxExist] = paraFechar;
+    else {
+      if (historico.length >= 52) historico.shift();
+      historico.push(paraFechar);
+    }
+    var proxIni = _qdrGradeSomarDiasIso_(paraFechar.inicio_iso, 7) || paraFechar.inicio_iso;
+    var proxFim = _qdrGradeSomarDiasIso_(proxIni, 6) || proxIni;
+    semanaAtual = {
+      id_semana: 'sem_' + proxIni.replace(/-/g, '') + '_' + (historico.length + 1),
+      inicio_iso: proxIni,
+      fim_iso: proxFim,
+      dias: _qdrGradeDiasVazios_(configBlindada),
+      observacao_pac: '',
+      atualizado_em: agoraCarimbo,
+      fechado_em: '',
+      editado_em: '',
+      autoria: 'paciente'
+    };
+  } else {
+    if (gEnv.semana_atual && typeof gEnv.semana_atual === 'object') {
+      semanaAtual = _qdrGradeHigienizarSemana_(gEnv.semana_atual, configBlindada, 1, 'paciente', agoraCarimbo);
+      semanaAtual.atualizado_em = agoraCarimbo;
+      semanaAtual.autoria = 'paciente';
+    }
+    if (Array.isArray(gEnv.historico_semanas)) {
+      var vistosH = {};
+      historico = gEnv.historico_semanas.slice(0, 52).map(function (sh, idxH) {
+        var hl = _qdrGradeHigienizarSemana_(sh, configBlindada, idxH + 1, 'paciente', agoraCarimbo);
+        while (vistosH[hl.id_semana]) hl.id_semana = hl.id_semana + '_' + (idxH + 1);
+        vistosH[hl.id_semana] = true;
+        return hl;
+      });
+    }
+  }
+
+  historico.sort(function (a, b) {
+    return a.inicio_iso < b.inicio_iso ? -1 : (a.inicio_iso > b.inicio_iso ? 1 : 0);
+  });
+
+  return {
+    config: configBlindada,
+    semana_atual: semanaAtual,
+    historico_semanas: historico
+  };
+}
+
+/**
+ * Motor matemático puro determinístico da Grade Semanal Reativa (Seg..Dom) — Pacote 21.8.2 (OS-4B / ERR-20):
+ * 1. '?' (ou vazio) = dia não informado (diasInformados conta estritamente dias !== '?').
+ *    Se diasInformados === 0 (7/7 = '?'), nota = null ('–'), media = null, pico = null, nivelGasSugerido = null.
+ * 2. Nota 0–10 alinhada 1:1 à GAS: Math.round((10 * (diasEmControle / diasInformados)) * 10) / 10
+ *    (ex.: 4 dias em 70 mg + 3 dias em 140 mg -> 4/7 em controle -> Nota 5,7 e Nível GAS 0).
+ * 3. Mapeamento determinístico para Grade Simétrica GAS (0 | 1–2 | 3–4 | 5–6 | 7 -> -2 | -1 | 0 | +1 | +2).
+ */
+function qdrGradeCalcularSemana_(config, semana) {
+  var cfg = config && typeof config === 'object' ? config : _qdrGradePadraoConfig_();
+  var sem = semana && typeof semana === 'object' ? semana : {};
+  var diasMap = sem.dias && typeof sem.dias === 'object' ? sem.dias : {};
+
+  var mapearNivelGas = function (diasEmCtrl, diasInf) {
+    if (!diasInf || diasInf <= 0) return { diasEq7: null, nivel: null };
+    var eq7 = diasInf === 7 ? diasEmCtrl : Math.round((diasEmCtrl / diasInf) * 7);
+    var nv = eq7 <= 0 ? -2 : (eq7 <= 2 ? -1 : (eq7 <= 4 ? 0 : (eq7 <= 6 ? 1 : 2)));
+    return { diasEq7: eq7, nivel: nv };
+  };
+
+  var itensCalc = (Array.isArray(cfg.itens_alvo) ? cfg.itens_alvo : []).map(function (item) {
+    var opMapa = {};
+    (Array.isArray(item.opcoes_valor) ? item.opcoes_valor : []).forEach(function (op) {
+      if (op && op.codigo !== undefined) opMapa[String(op.codigo)] = op;
+    });
+    var diasInformados = 0, diasEmControle = 0, diasFora = 0;
+    var somaNum = 0, contNum = 0;
+    var picoVal = null, picoRotulo = null;
+    var picoExcessoVal = null, picoExcessoRotulo = null;
+    var diasForaChaves = [];
+
+    QDR_GRADE_DIAS.forEach(function (dKey) {
+      var dObj = diasMap[dKey] && typeof diasMap[dKey] === 'object' ? diasMap[dKey] : {};
+      var cod = dObj[item.id] !== undefined && dObj[item.id] !== null ? String(dObj[item.id]).trim() : '?';
+      if (!cod || cod === '?' || !opMapa[cod] || opMapa[cod].codigo === '?') return;
+      var op = opMapa[cod];
+      diasInformados++;
+      if (op.em_controle === true) {
+        diasEmControle++;
+      } else {
+        diasFora++;
+        diasForaChaves.push(dKey);
+        var vnEx = (typeof op.valor_num === 'number' && isFinite(op.valor_num)) ? op.valor_num : 1;
+        if (picoExcessoVal === null || vnEx > picoExcessoVal) {
+          picoExcessoVal = vnEx;
+          picoExcessoRotulo = op.rotulo || op.codigo;
+        }
+      }
+      if (typeof op.valor_num === 'number' && isFinite(op.valor_num)) {
+        somaNum += op.valor_num;
+        contNum++;
+        if (picoVal === null || op.valor_num > picoVal) {
+          picoVal = op.valor_num;
+          picoRotulo = op.rotulo || op.codigo;
+        }
+      }
+    });
+
+    if (diasInformados === 0) {
+      return {
+        id: item.id,
+        titulo: item.titulo || '',
+        unidade_rotulo: item.unidade_rotulo || '',
+        teto_meta_num: item.teto_meta_num,
+        plano_gas_id: item.plano_gas_id || '',
+        meta_gas_id: item.meta_gas_id || '',
+        diasInformados: 0,
+        diasNaoInformados: 7,
+        diasEmControle: 0,
+        diasFora: 0,
+        diasForaChaves: [],
+        nota: null,
+        notaTexto: '–',
+        media: null,
+        pico: null,
+        picoRotulo: null,
+        picoExcessoRotulo: null,
+        diasEq7: null,
+        nivelGasSugerido: null,
+        semDado: true
+      };
+    }
+
+    var nota = Math.round((10 * (diasEmControle / diasInformados)) * 10) / 10;
+    var media = contNum > 0 ? Math.round((somaNum / contNum) * 100) / 100 : null;
+    var gasMap = mapearNivelGas(diasEmControle, diasInformados);
+    return {
+      id: item.id,
+      titulo: item.titulo || '',
+      unidade_rotulo: item.unidade_rotulo || '',
+      teto_meta_num: item.teto_meta_num,
+      plano_gas_id: item.plano_gas_id || '',
+      meta_gas_id: item.meta_gas_id || '',
+      diasInformados: diasInformados,
+      diasNaoInformados: 7 - diasInformados,
+      diasEmControle: diasEmControle,
+      diasFora: diasFora,
+      diasForaChaves: diasForaChaves,
+      nota: nota,
+      notaTexto: nota.toFixed(1).replace('.', ','),
+      media: media,
+      pico: picoVal,
+      picoRotulo: picoRotulo,
+      picoExcessoRotulo: picoExcessoRotulo || (diasFora > 0 ? picoRotulo : null),
+      diasEq7: gasMap.diasEq7,
+      nivelGasSugerido: gasMap.nivel,
+      semDado: false
+    };
+  });
+
+  var chavesForaPrincipal = (itensCalc[0] && Array.isArray(itensCalc[0].diasForaChaves)) ? itensCalc[0].diasForaChaves : [];
+  var antecedentesCalc = (Array.isArray(cfg.antecedentes) ? cfg.antecedentes : []).map(function (ant) {
+    var ctrlSet = {};
+    (Array.isArray(ant.valores_em_controle) ? ant.valores_em_controle : []).forEach(function (v) { ctrlSet[String(v)] = true; });
+    var diasInf = 0, diasCtrl = 0, diasForaA = 0;
+    var contOp = {}, contFora = {};
+    QDR_GRADE_DIAS.forEach(function (dKey) {
+      var dObj = diasMap[dKey] && typeof diasMap[dKey] === 'object' ? diasMap[dKey] : {};
+      var v = dObj[ant.id] !== undefined && dObj[ant.id] !== null ? String(dObj[ant.id]).trim() : '?';
+      if (!v || v === '?') return;
+      diasInf++;
+      contOp[v] = (contOp[v] || 0) + 1;
+      if (chavesForaPrincipal.indexOf(dKey) !== -1) contFora[v] = (contFora[v] || 0) + 1;
+      if (ctrlSet[v]) diasCtrl++;
+      else diasForaA++;
+    });
+    var maisFreq = function (mapa) {
+      var melhor = '', maxC = 0;
+      Object.keys(mapa).forEach(function (k) {
+        if (mapa[k] > maxC) { maxC = mapa[k]; melhor = k; }
+      });
+      return melhor || null;
+    };
+    var gasAnt = mapearNivelGas(diasCtrl, diasInf);
+    return {
+      id: ant.id,
+      titulo: ant.titulo || '',
+      tipo: ant.tipo || 'sim_nao',
+      meta_gas_id: ant.meta_gas_id || '',
+      diasInformados: diasInf,
+      diasEmControle: diasCtrl,
+      diasFora: diasForaA,
+      contagem: contOp,
+      predominante: maisFreq(contOp),
+      predominanteDiasFora: maisFreq(contFora) || maisFreq(contOp),
+      diasEq7: gasAnt.diasEq7,
+      nivelGasSugerido: gasAnt.nivel,
+      semDado: diasInf === 0
+    };
+  });
+
+  var notasValidas = itensCalc.filter(function (it) { return it.nota !== null; }).map(function (it) { return it.nota; });
+  var notaGeral = notasValidas.length
+    ? Math.round((notasValidas.reduce(function (a, b) { return a + b; }, 0) / notasValidas.length) * 10) / 10
+    : null;
+
+  return {
+    inicio_iso: sem.inicio_iso || '',
+    fim_iso: sem.fim_iso || '',
+    itens: itensCalc,
+    antecedentes: antecedentesCalc,
+    algumDiaInformado: itensCalc.some(function (x) { return x.diasInformados > 0; }) || antecedentesCalc.some(function (x) { return x.diasInformados > 0; }),
+    notaGeral: notaGeral,
+    notaGeralTexto: notaGeral !== null ? notaGeral.toFixed(1).replace('.', ',') : '–'
+  };
+}
+
 function _qdrHigienizarDocProf_(docIn, modelo, titulo, docAnterior, padraoAutoria) {
   var d = docIn && typeof docIn === 'object' ? docIn : {};
   var ant = docAnterior && typeof docAnterior === 'object' ? docAnterior : null;
@@ -14802,7 +15495,7 @@ function _qdrHigienizarDocProf_(docIn, modelo, titulo, docAnterior, padraoAutori
     };
   });
 
-  return {
+  var outDoc = {
     formato_versao: 1,
     modelo: modelo,
     titulo: titulo,
@@ -14815,6 +15508,10 @@ function _qdrHigienizarDocProf_(docIn, modelo, titulo, docAnterior, padraoAutori
     reguas: reguas,
     snapshot_antes_paciente: ant && ant.snapshot_antes_paciente ? ant.snapshot_antes_paciente : null
   };
+  if (modelo === 'grade_semanal') {
+    outDoc.grade_semanal = _qdrHigienizarGradeSemanalProf_(d.grade_semanal, ant && ant.grade_semanal);
+  }
+  return outDoc;
 }
 
 /**
@@ -14835,8 +15532,26 @@ function _qdrMesclarEnvioPaciente_(docOrig, envioPac, revisaoAtual, agoraCarimbo
     arestas: JSON.parse(JSON.stringify(orig.arestas || [])),
     colunas_tabela: JSON.parse(JSON.stringify(orig.colunas_tabela || [])),
     linhas: JSON.parse(JSON.stringify(orig.linhas || [])),
-    reguas: JSON.parse(JSON.stringify(orig.reguas || []))
+    reguas: JSON.parse(JSON.stringify(orig.reguas || [])),
+    grade_semanal: orig.grade_semanal ? JSON.parse(JSON.stringify(orig.grade_semanal)) : null
   };
+
+  if (orig.modelo === 'grade_semanal') {
+    return {
+      formato_versao: 1,
+      modelo: 'grade_semanal',
+      titulo: orig.titulo || '',
+      foco_terapeutico: orig.foco_terapeutico || '',
+      orientacao_paciente: orig.orientacao_paciente || '',
+      blocos: JSON.parse(JSON.stringify(orig.blocos || [])),
+      arestas: JSON.parse(JSON.stringify(orig.arestas || [])),
+      colunas_tabela: JSON.parse(JSON.stringify(orig.colunas_tabela || [])),
+      linhas: JSON.parse(JSON.stringify(orig.linhas || [])),
+      reguas: JSON.parse(JSON.stringify(orig.reguas || [])),
+      grade_semanal: _qdrMesclarGradePaciente_(orig.grade_semanal, env, agoraCarimbo),
+      snapshot_antes_paciente: snapshot
+    };
+  }
 
   var respostasPorBloco = {};
   (Array.isArray(env.respostas_blocos) ? env.respostas_blocos : (Array.isArray(env.blocos) ? env.blocos : [])).forEach(function (rb) {
@@ -15050,11 +15765,25 @@ function profSalvarQuadro(s, siglaPaciente, dados) {
           l.celulas_pac = {}; l.autoria = 'profissional'; return l;
         });
         copiaBruta.reguas = (copiaBruta.reguas || []).map(function (r) { r.valor_pac = null; return r; });
+        if (modeloNovo === 'grade_semanal' && copiaBruta.grade_semanal) {
+          var iniSegDup = _qdrGradeSegundaDaData_(agora.data);
+          copiaBruta.grade_semanal.historico_semanas = [];
+          copiaBruta.grade_semanal.semana_atual = {
+            id_semana: 'sem_' + iniSegDup.replace(/-/g, '') + '_1',
+            inicio_iso: iniSegDup,
+            fim_iso: _qdrGradeSomarDiasIso_(iniSegDup, 6) || iniSegDup,
+            dias: _qdrGradeDiasVazios_(copiaBruta.grade_semanal.config)
+          };
+        }
       }
       docParaGravar = _qdrHigienizarDocProf_(copiaBruta, modeloNovo, tituloNovo, null, 'profissional');
     } else {
       modeloNovo = String(d.modelo || 'mapa_clinico').trim();
       if (!_qdrModeloInfo_(modeloNovo)) return { ok: false, erro: 'Escolha um modelo válido da biblioteca.' };
+      if (modeloNovo === 'grade_semanal') {
+        var valDtCriar = _qdrValidarDatasGradePayload_(d.doc || {});
+        if (!valDtCriar.ok) return valDtCriar;
+      }
       tituloNovo = _gasTxt_(d.titulo || QDR_CATALOGO_MODELOS[modeloNovo].nome, 160, false);
       escopoNovo = d.escopo === 'sessao' ? 'sessao' : 'paciente';
       sessaoIdNovo = escopoNovo === 'sessao' ? String(d.sessao_id || '').trim() : '';
@@ -15069,7 +15798,9 @@ function profSalvarQuadro(s, siglaPaciente, dados) {
     if (!gravDrv.ok) return gravDrv;
 
     var resumoNovo = _gasTxt_(docParaGravar.foco_terapeutico || d.resumo_curto || '', 280, false);
-    var totalItensNovo = docParaGravar.blocos.length + docParaGravar.linhas.length;
+    var totalItensNovo = modeloNovo === 'grade_semanal' && docParaGravar.grade_semanal
+      ? (docParaGravar.grade_semanal.config.itens_alvo.length + docParaGravar.grade_semanal.historico_semanas.length)
+      : (docParaGravar.blocos.length + docParaGravar.linhas.length);
     var linhaCriada = null, duplicouNaTrava = null;
     try {
       _comTrava_(function () {
@@ -15197,6 +15928,10 @@ function profSalvarQuadro(s, siglaPaciente, dados) {
 
   var modeloSalvar = existente.modelo;
   if (d.modelo && _qdrModeloInfo_(d.modelo)) modeloSalvar = String(d.modelo).trim();
+  if (modeloSalvar === 'grade_semanal') {
+    var valDtProf = _qdrValidarDatasGradePayload_(d.doc || {});
+    if (!valDtProf.ok) return valDtProf;
+  }
   var tituloSalvar = _gasTxt_(d.titulo || existente.titulo || QDR_CATALOGO_MODELOS[modeloSalvar].nome, 160, false);
   var docNovo = _qdrHigienizarDocProf_(d.doc || docAnt || {}, modeloSalvar, tituloSalvar, docAnt, 'profissional');
   var proxRevisao = (parseInt(existente.revisao, 10) || 1) + 1;
@@ -15204,7 +15939,9 @@ function profSalvarQuadro(s, siglaPaciente, dados) {
   if (!gravSalvar.ok) return gravSalvar;
 
   var resumoSalvar = _gasTxt_(docNovo.foco_terapeutico || d.resumo_curto || existente.resumo_curto || '', 280, false);
-  var totalSalvar = docNovo.blocos.length + docNovo.linhas.length;
+  var totalSalvar = modeloSalvar === 'grade_semanal' && docNovo.grade_semanal
+    ? (docNovo.grade_semanal.config.itens_alvo.length + docNovo.grade_semanal.historico_semanas.length)
+    : (docNovo.blocos.length + docNovo.linhas.length);
   var antArqId = existente.arquivo_json_id;
   var conflitoTrava = null, dupTrava = null, rowSalva = null;
   try {
@@ -15572,9 +16309,17 @@ function salvarMeuQuadro(sigla, dados) {
     };
   }
 
+  var envPacEfetivo = (d.doc && typeof d.doc === 'object')
+    ? Object.assign({ operacao_grade: d.operacao_grade, semana_historico_editada: d.semana_historico_editada }, d.doc)
+    : d;
+  if (docOrig.modelo === 'grade_semanal') {
+    var valDtPac = _qdrValidarDatasGradePayload_(envPacEfetivo);
+    if (!valDtPac.ok) return valDtPac;
+  }
+
   var agora = _lemAgora_();
   var agoraIso = _gasAgoraIso_();
-  var docMesclado = _qdrMesclarEnvioPaciente_(docOrig, d.doc || d, row.revisao, agora.carimbo, agoraIso);
+  var docMesclado = _qdrMesclarEnvioPaciente_(docOrig, envPacEfetivo, row.revisao, agora.carimbo, agoraIso);
   var proxRev = (parseInt(row.revisao, 10) || 1) + 1;
   var gravPac = _qdrGravarDocDrive_(profId, sig, qid, proxRev, docMesclado);
   if (!gravPac.ok) return gravPac;
@@ -15603,7 +16348,9 @@ function salvarMeuQuadro(sigla, dados) {
         revisao: String(proxRev),
         ultimo_id_envio: envioId,
         arquivo_json_id: gravPac.arquivo_id,
-        total_blocos: String(docMesclado.blocos.length + docMesclado.linhas.length),
+        total_blocos: String(docMesclado.modelo === 'grade_semanal' && docMesclado.grade_semanal
+          ? (docMesclado.grade_semanal.config.itens_alvo.length + docMesclado.grade_semanal.historico_semanas.length)
+          : (docMesclado.blocos.length + docMesclado.linhas.length)),
         ultima_autoria: 'paciente',
         paciente_preencheu_em: agora.carimbo,
         atualizado_em: agora.carimbo
