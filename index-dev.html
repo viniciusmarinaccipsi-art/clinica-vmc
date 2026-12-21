@@ -5335,17 +5335,26 @@ button.fin-enc-lin:focus-visible{outline:2px solid var(--c-action);outline-offse
 .gas-subrelato-box{border:1px solid var(--c-line);border-left:3px solid var(--c-action);border-radius:var(--r-field);background:var(--c-surface-sub);padding:12px;margin-top:8px;}
 .gas-subrelato-box input,.gas-subrelato-box select,.gas-subrelato-box textarea,.gas-grade7-box input,.gas-grade7-box select{min-height:var(--hit-min);background:var(--c-surface);color:var(--c-ink);border:1px solid var(--c-line-strong);border-radius:var(--r-field);padding:8px 10px;font:var(--t-body-sm);width:100%;}
 .gas-hist-det{margin-top:4px;font:var(--t-body-sm);color:var(--c-ink-3);}
-.qdr-grade-wrap{width:100%;max-width:100%;overflow-x:auto;}
+.qdr-grade-wrap{width:100%;max-width:100%;overflow-x:auto;container-type:inline-size;}
 .qdr-grade-tab{width:100%;border-collapse:collapse;font:var(--t-body-sm);color:var(--c-ink);}
 .qdr-grade-tab th,.qdr-grade-tab td{padding:8px 6px;border-bottom:1px solid var(--c-line-soft);vertical-align:middle;text-align:left;}
-.qdr-grade-tab thead th{font:var(--t-label);letter-spacing:var(--ls-label);text-transform:uppercase;color:var(--c-ink-3);background:var(--c-surface-sub);border-bottom:1px solid var(--c-line);}
+.qdr-grade-tab thead th{font:var(--t-label);letter-spacing:var(--ls-label);text-transform:uppercase;color:var(--c-ink-3);background:var(--c-surface-sub);border-bottom:1px solid var(--c-line);white-space:nowrap;}
 .qdr-grade-tab select,.qdr-grade-cfg input,.qdr-grade-cfg select,.qdr-grade-cfg textarea,#qdrGradeHistCorpo input,#qdrGradeHistCorpo select,#qdrGradeHistCorpo textarea{min-height:var(--hit-min);background:var(--c-surface);color:var(--c-ink);border:1px solid var(--c-line-strong);border-radius:var(--r-field);padding:6px 8px;font:var(--t-body-sm);width:100%;}
 .qdr-grade-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:10px;margin:10px 0;}
 .qdr-grade-kpi{background:var(--c-surface);border:1px solid var(--c-line);border-radius:var(--r-field);padding:10px 12px;font-variant-numeric:tabular-nums;}
 .qdr-grade-terapeuta{border:1px solid var(--c-action-ring);border-left:3px solid var(--c-action);background:var(--c-surface-sub);border-radius:var(--r-card);padding:14px;margin-bottom:14px;}
-.qdr-grade-graficos{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;}
+.qdr-grade-graficos{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;}
+@media (min-width:760px){ .qdr-grade-graficos{grid-template-columns:repeat(2,minmax(0,1fr));} }
 .qdr-grade-leg{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:8px;font:var(--t-body-sm);color:var(--c-ink-2);align-items:center;}
 .qdr-grade-leg-item{display:inline-flex;align-items:center;gap:6px;}
+@container (width < 760px){
+  .qdr-grade-tab,.qdr-grade-tab tbody,.qdr-grade-tab tr,.qdr-grade-tab th,.qdr-grade-tab td{display:block;width:100%;}
+  .qdr-grade-tab thead{display:none;}
+  .qdr-grade-tab tbody tr{border:1px solid var(--c-line);border-radius:var(--r-card);background:var(--c-surface-sub);padding:10px;margin-bottom:10px;}
+  .qdr-grade-tab tbody th{padding:0 0 6px;border-bottom:1px solid var(--c-line-soft);margin-bottom:6px;}
+  .qdr-grade-tab tbody td{padding:4px 0;border:0;}
+  .qdr-grade-tab tbody td[data-dia-rot]::before{content:attr(data-dia-rot);display:block;font-weight:600;color:var(--c-ink-3);margin-bottom:2px;}
+}
 @media (max-width:759px){
   .qdr-grade-tab,.qdr-grade-tab tbody,.qdr-grade-tab tr,.qdr-grade-tab th,.qdr-grade-tab td{display:block;width:100%;}
   .qdr-grade-tab thead{display:none;}
@@ -5750,7 +5759,7 @@ button.fin-enc-lin:focus-visible{outline:2px solid var(--c-action);outline-offse
     <div id="qdrProfConteudo"></div>
   </div>
   <div class="p5-modal-overlay" id="qdrGradeHistModal" onpointerdown="this.dataset.pressSelf=(event.target===this?'1':'0')" onclick="if(event.target===this&&this.dataset.pressSelf!=='0')qdrGradeFecharDrawerHist_()">
-    <div class="p5-modal-card age-card fin-modal" role="dialog" aria-modal="true" aria-labelledby="qdrGradeHistTitulo" style="max-width:760px;">
+    <div class="p5-modal-card age-card fin-modal" role="dialog" aria-modal="true" aria-labelledby="qdrGradeHistTitulo" style="max-width:min(96vw, 980px);">
       <div class="p5-modal-head">
         <span class="p5-modal-icone"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg></span>
         <div class="p5-modal-titulo" id="qdrGradeHistTitulo">Editar semana do histórico</div>
@@ -12553,11 +12562,15 @@ function vmcPacMemPorSigla_(sigla) {
 
 function vmcSincronizarSwitchesPrivacidade_(focoIdOpt) {
   var oculto = !!(typeof PRT !== 'undefined' && PRT && PRT.ocultarDados);
+  if (typeof QDR_PROF !== 'undefined' && QDR_PROF) QDR_PROF.ocultarDados = oculto;
   var valAria = !oculto ? 'true' : 'false';
-  ['prtSwDados', 'prtListaSwDados', 'escpSwDados', 'pevSwDados', 'gasSwDados', 'anamSwDados', 'histSwDados'].forEach(function (id) {
+  ['prtSwDados', 'prtListaSwDados', 'escpSwDados', 'pevSwDados', 'gasSwDados', 'anamSwDados', 'histSwDados', 'qdrSwDados'].forEach(function (id) {
     var sw = document.getElementById(id);
     if (sw) sw.setAttribute('aria-checked', valAria);
   });
+  if (focoIdOpt !== 'qdrSwDados' && typeof secaoAtivaId === 'function' && secaoAtivaId() === 'sec-prof-quadros' && typeof PROF_SESSAO !== 'undefined' && PROF_SESSAO && typeof qdrProfRender_ === 'function') {
+    qdrProfRender_();
+  }
   var anamCont = document.getElementById('profAnamConteudo');
   if (anamCont && typeof PROF_SESSAO !== 'undefined' && PROF_SESSAO) {
     var btnAnam = document.getElementById('profBtnAnamPdf');
@@ -31050,7 +31063,7 @@ function prtMascararNomePacienteTexto_(texto, opcoes) {
   }
   if (typeof QDR_PROF !== 'undefined' && QDR_PROF && QDR_PROF.quadroMeta) {
     var qm = QDR_PROF.quadroMeta, sigQ = String(qm.sigla || QDR_PROF.sigla || '').trim();
-    if ((sigUp && (!sigQ || bateSig(sigQ))) || (!sigUp && !temSigOpt)) { emp(qm.paciente_nome); emp(qm.nome_paciente); }
+    if ((sigUp && (!sigQ || bateSig(sigQ))) || (!sigUp && (!temSigOpt || !sigQ))) { emp(qm.paciente_nome); emp(qm.nome_paciente); }
   }
   if (opcoes && Array.isArray(opcoes.nomesExtras)) opcoes.nomesExtras.forEach(emp);
   if (!brutos.length) return s;
@@ -35377,7 +35390,8 @@ function gasAplicarGrade7Dias_(idx) {
     m.n_p2 = 'Em 7 dias na semana ' + crit + ' (0 ' + espD + ' — controle total).';
   } else {
     var espI = comp || 'dias livres sem ocorrência';
-    var verbo1a = /^(registro|recorro|apresento|tenho|uso|consumo|realizo|fico)\b/i.test(crit);
+    var substantivoUso = /^(uso|consumo)\s+((de|do|da|dos|das)\b|[a-záàâãéêíóôõúç]+(o|nte|al|ar)\s+(de|do|da|dos|das|em|no|na|após|antes|fora)\b)/i.test(crit);
+    var verbo1a = !substantivoUso && /^(registro|recorro|apresento|tenho|uso|consumo|realizo|fico)\b/i.test(crit);
     var nucleoI = verbo1a ? crit : ('registro ' + crit);
     m.n_m2 = 'Em 7 dias na semana ' + nucleoI + ' (0 ' + espI + ').';
     m.n_m1 = 'Em 5 ou 6 dias na semana ' + nucleoI + ' (1 ou 2 ' + espI + ').';
@@ -36694,6 +36708,8 @@ async function gasPacConfirmarEnvio_() {
     return;
   }
   GAS_PAC.planos = Array.isArray(resp.planos) ? resp.planos : GAS_PAC.planos;
+  GAS_PAC.respostas = {};
+  GAS_PAC.detalhes = {};
   INI_STATE.invalido = true;
   INI_LEM.carregado = false;
   GAS_PAC.msgOk = 'Suas respostas foram registradas e já estão disponíveis para o acompanhamento nas sessões.';
@@ -37773,15 +37789,18 @@ function qdrVoltaDecodificar_(cod) {
 
 function qdrCardResumoProfHtml_(sigla, q, volta, sessaoIdCtx) {
   var vCod = qdrVoltaCodificar_(volta);
+  var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var titCard = ocultar ? prtMascararSeOculto_(q.titulo, true, sigla) : q.titulo;
+  var resCard = q.resumo_curto ? (ocultar ? prtMascararSeOculto_(q.resumo_curto, true, sigla) : q.resumo_curto) : '';
   var sub = [q.modelo_nome || q.modelo, q.escopo === 'sessao' ? 'Quadro de sessão' : 'Quadro do caso', 'v' + q.revisao];
   if (q.paciente_preencheu_em) sub.push('Preenchido pelo paciente em ' + prtQuandoBR_(q.paciente_preencheu_em));
   return '<div class="gas-card">' +
     '<div class="gas-card-topo">' +
-      '<div><h4 class="gas-card-tit">' + esc(q.titulo) + '</h4>' +
+      '<div><h4 class="gas-card-tit">' + esc(titCard) + '</h4>' +
       '<p class="gas-card-meta">' + esc(sub.join(' · ')) + '</p></div>' +
       qdrSeloAcessoHtml_(q) +
     '</div>' +
-    (q.resumo_curto ? '<p class="prt-sub" style="margin:0 0 10px;">' + esc(q.resumo_curto) + '</p>' : '') +
+    (resCard ? '<p class="prt-sub" style="margin:0 0 10px;">' + esc(resCard) + '</p>' : '') +
     '<div class="qdr-barra-acoes" style="margin-bottom:0;">' +
       '<button type="button" class="prof-lem-btn prt-btn-pri" data-sigla="' + esc(sigla) + '" data-quadro="' + esc(q.id) + '" data-volta="' + esc(vCod) + '" onclick="qdrAbrirDetalheBtn_(this)">Abrir quadro</button>' +
       (sessaoIdCtx ? '<button type="button" class="prof-lem-btn" data-sigla="' + esc(sigla) + '" data-quadro="' + esc(q.id) + '" data-sessao="' + esc(sessaoIdCtx) + '" onclick="qdrRegistrarEvoBtn_(this)">Registrar na Evolução</button>' : '') +
@@ -37955,8 +37974,13 @@ function qdrProfRender_() {
 }
 
 function qdrAlternarPrivacidadeProf_() {
-  QDR_PROF.ocultarDados = !QDR_PROF.ocultarDados;
+  var novo = !(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  QDR_PROF.ocultarDados = novo;
+  PRT.ocultarDados = novo;
+  vmcSincronizarSwitchesPrivacidade_('qdrSwDados');
   qdrProfRender_();
+  var sw = document.getElementById('qdrSwDados');
+  if (sw && typeof sw.focus === 'function') sw.focus();
 }
 
 function qdrGeralBuscar_(el) {
@@ -37992,9 +38016,10 @@ function qdrGeralProfHtml_() {
       totalPreenchidos += (r.preenchidos_paciente || 0);
     }
   });
+  var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
   return '<div class="prt-sessao-topo">' +
       '<button type="button" class="gra-voltar prof-voltar" onclick="abrirSecao(\'sec-prof-dashboard\')">← Voltar ao Início</button>' +
-      '<button type="button" role="switch" class="prt-sw" id="qdrSwDados" aria-checked="' + (!QDR_PROF.ocultarDados ? 'true' : 'false') + '" onclick="qdrAlternarPrivacidadeProf_()">' +
+      '<button type="button" role="switch" class="prt-sw" id="qdrSwDados" aria-checked="' + (!ocultar ? 'true' : 'false') + '" onclick="qdrAlternarPrivacidadeProf_()">' +
         '<span class="prt-sw-trilho" aria-hidden="true"><span class="prt-sw-ponto"></span></span><span>Dados do paciente</span></button>' +
     '</div>' +
     '<div class="prt-cab"><h2 class="gra-titulo">Quadros e Materiais Terapêuticos</h2>' +
@@ -38017,9 +38042,10 @@ function qdrGeralProfHtml_() {
       '</div>' +
       (filtrados.length ? filtrados.map(function (p) {
         var r = p.quadros_clinicos;
+        var ultTit = (r && r.ultimo_titulo) ? (ocultar ? prtMascararSeOculto_(r.ultimo_titulo, true, p.sigla) : r.ultimo_titulo) : '';
         return '<div class="fin-item gas-geral-item">' +
           '<div><div class="fin-item-nome">' + esc(qdrNomeSensivel_(p.nome_completo || p.sigla)) + '</div>' +
-          '<span class="fin-sub">' + esc(r ? (r.total_ativos + ' quadro(s) ativo(s)' + (r.abertos_paciente ? ' · ' + r.abertos_paciente + ' aberto(s) ao paciente' : '') + (r.ultimo_titulo ? ' · Último: ' + r.ultimo_titulo : '')) : 'Sem quadros criados ainda') + '</span></div>' +
+          '<span class="fin-sub">' + esc(r ? (r.total_ativos + ' quadro(s) ativo(s)' + (r.abertos_paciente ? ' · ' + r.abertos_paciente + ' aberto(s) ao paciente' : '') + (ultTit ? ' · Último: ' + ultTit : '')) : 'Sem quadros criados ainda') + '</span></div>' +
           '<div class="qdr-barra-acoes" style="margin:0;">' +
             '<button type="button" class="prof-lem-btn' + (r ? ' prt-btn-pri' : '') + '" onclick="qdrAbrirListaPaciente_(\'' + esc(p.sigla) + '\', {secao:\'sec-prof-quadros\'}, ' + (!r ? 'true' : 'false') + ')">' + (r ? 'Ver quadros' : 'Criar primeiro quadro') + '</button>' +
           '</div>' +
@@ -38040,7 +38066,13 @@ function qdrFiltrarStatusPac_(st) {
 
 function qdrListaPacienteProfHtml_(sigla) {
   var pInfo = (PROF_LISTA || []).filter(function (p) { return p.sigla === sigla; })[0];
-  var nome = qdrNomeSensivel_((pInfo && pInfo.nome_completo) || (PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.nome) || sigla);
+  var memP = vmcPacMemPorSigla_(sigla);
+  var nomeBruto = (pInfo && pInfo.nome_completo) ||
+    ((PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.sigla === sigla && PROF_PACIENTE_SEL.nome) ? PROF_PACIENTE_SEL.nome : '') ||
+    ((memP && ((memP.anamnese && memP.anamnese.nome_completo) || memP.nome_cadastro || memP.nome)) || '') ||
+    sigla;
+  var nome = qdrNomeSensivel_(nomeBruto);
+  var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
   var todos = qdrQuadrosDoPaciente_(sigla);
   var filtrados = todos.filter(function (q) {
     if (QDR_PROF.filtroStatus === 'ativo') return q.status !== 'arquivado';
@@ -38050,7 +38082,7 @@ function qdrListaPacienteProfHtml_(sigla) {
   var voltaDet = { secao: 'sec-prof-quadros-pac', voltaPai: QDR_PROF.volta };
   return '<div class="prt-sessao-topo">' +
       '<button type="button" class="gra-voltar prof-voltar" onclick="qdrVoltarProf_()">← Voltar</button>' +
-      '<button type="button" role="switch" class="prt-sw" aria-checked="' + (!QDR_PROF.ocultarDados ? 'true' : 'false') + '" onclick="qdrAlternarPrivacidadeProf_()">' +
+      '<button type="button" role="switch" class="prt-sw" id="qdrSwDados" aria-checked="' + (!ocultar ? 'true' : 'false') + '" onclick="qdrAlternarPrivacidadeProf_()">' +
         '<span class="prt-sw-trilho" aria-hidden="true"><span class="prt-sw-ponto"></span></span><span>Dados do paciente</span></button>' +
     '</div>' +
     '<div class="prt-cab"><h2 class="gra-titulo">Quadros e Materiais · ' + esc(nome) + '</h2>' +
@@ -38178,7 +38210,15 @@ function qdrMudouProf_() {
 function qdrDetalheProfHtml_() {
   var q = QDR_PROF.quadroMeta, doc = QDR_PROF.doc, sig = QDR_PROF.sigla;
   var pInfo = (PROF_LISTA || []).filter(function (p) { return p.sigla === sig; })[0];
-  var nomePac = qdrNomeSensivel_((pInfo && pInfo.nome_completo) || (PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.nome) || sig);
+  var memP = vmcPacMemPorSigla_(sig);
+  var nomeBruto = (pInfo && pInfo.nome_completo) ||
+    ((PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.sigla === sig && PROF_PACIENTE_SEL.nome) ? PROF_PACIENTE_SEL.nome : '') ||
+    ((memP && ((memP.anamnese && memP.anamnese.nome_completo) || memP.nome_cadastro || memP.nome)) || '') ||
+    (q && q.paciente_nome) || sig;
+  var nomePac = qdrNomeSensivel_(nomeBruto);
+  var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var extrasDet = (q && q.paciente_nome) ? [q.paciente_nome] : [];
+  var tituloCab = ocultar ? prtMascararSeOculto_(doc.titulo || q.titulo, true, sig, extrasDet) : (doc.titulo || q.titulo);
   var sujo = qdrMudouProf_();
   var revPend = q.revisao_ia === 'pendente';
   var temTabela = Array.isArray(doc.colunas_tabela) && doc.colunas_tabela.length > 0;
@@ -38186,12 +38226,12 @@ function qdrDetalheProfHtml_() {
 
   var h = '<div class="prt-sessao-topo qdr-ocultar-imp">' +
       '<button type="button" class="gra-voltar prof-voltar" onclick="qdrVoltarProf_()">← Voltar</button>' +
-      '<button type="button" role="switch" class="prt-sw" aria-checked="' + (!QDR_PROF.ocultarDados ? 'true' : 'false') + '" onclick="qdrAlternarPrivacidadeProf_()">' +
+      '<button type="button" role="switch" class="prt-sw" id="qdrSwDados" aria-checked="' + (!ocultar ? 'true' : 'false') + '" onclick="qdrAlternarPrivacidadeProf_()">' +
         '<span class="prt-sw-trilho" aria-hidden="true"><span class="prt-sw-ponto"></span></span><span>Dados do paciente</span></button>' +
     '</div>' +
     '<div class="prt-cab">' +
-      '<div class="gas-card-topo"><h2 class="gra-titulo" style="margin:0;">' + esc(doc.titulo || q.titulo) + '</h2>' + qdrSeloAcessoHtml_(q) + '</div>' +
-      '<p class="prt-sub">' + esc(nomePac + ' · ' + (q.modelo_nome || q.modelo) + ' · Ref.: ' + (q.referencia || '') + ' · Versão ' + q.revisao + (sujo ? ' · Alterações não salvas' : '')) + '</p>' +
+      '<div class="gas-card-topo"><h2 class="gra-titulo" style="margin:0;">' + esc(tituloCab) + '</h2>' + qdrSeloAcessoHtml_(q) + '</div>' +
+      '<p class="prt-sub" id="qdrDetSubLinha">' + esc(nomePac + ' · ' + (q.modelo_nome || q.modelo) + ' · Ref.: ' + (q.referencia || '') + ' · Versão ' + q.revisao + (sujo ? ' · Alterações não salvas' : '')) + '</p>' +
     '</div>';
 
   if (QDR_PROF.msg) h += prtMsgHtml_(QDR_PROF.msg, 'qdrDetMsg');
@@ -39517,7 +39557,8 @@ function qdrGradeCalcularSemana_(config, semana) {
     var ctrlSet = {};
     (Array.isArray(ant.valores_em_controle) ? ant.valores_em_controle : []).forEach(function (v) { ctrlSet[String(v)] = true; });
     var diasInf = 0, diasCtrl = 0, diasForaA = 0;
-    var contOp = {}, contFora = {};
+    var contOp = {}, contFora = {}, contForaPorItem = {}, contRiscoPorItem = {};
+    itensCalc.forEach(function (itC) { contForaPorItem[itC.id] = {}; contRiscoPorItem[itC.id] = {}; });
     QDR_GRADE_DIAS_ORDEM.forEach(function (par) {
       var dKey = par[0];
       var dObj = diasMap[dKey] && typeof diasMap[dKey] === 'object' ? diasMap[dKey] : {};
@@ -39526,7 +39567,14 @@ function qdrGradeCalcularSemana_(config, semana) {
       diasInf++;
       contOp[v] = (contOp[v] || 0) + 1;
       if (chavesForaPrincipal.indexOf(dKey) !== -1) contFora[v] = (contFora[v] || 0) + 1;
-      if (ctrlSet[v]) diasCtrl++;
+      var ehCtrl = !!ctrlSet[v];
+      itensCalc.forEach(function (itC) {
+        if (Array.isArray(itC.diasForaChaves) && itC.diasForaChaves.indexOf(dKey) !== -1) {
+          contForaPorItem[itC.id][v] = (contForaPorItem[itC.id][v] || 0) + 1;
+          if (!ehCtrl) contRiscoPorItem[itC.id][v] = (contRiscoPorItem[itC.id][v] || 0) + 1;
+        }
+      });
+      if (ehCtrl) diasCtrl++;
       else diasForaA++;
     });
     var maisFreq = function (mapa) {
@@ -39536,11 +39584,18 @@ function qdrGradeCalcularSemana_(config, semana) {
       });
       return melhor || null;
     };
+    var predomGeral = maisFreq(contOp);
+    var predomPorItemFora = {}, predomRiscoPorItemFora = {};
+    itensCalc.forEach(function (itC) {
+      predomPorItemFora[itC.id] = maisFreq(contForaPorItem[itC.id]) || null;
+      predomRiscoPorItemFora[itC.id] = maisFreq(contRiscoPorItem[itC.id]) || null;
+    });
     var gasAnt = mapearNivelGas(diasCtrl, diasInf);
     return {
       id: ant.id, titulo: ant.titulo || '', tipo: ant.tipo || 'sim_nao', meta_gas_id: ant.meta_gas_id || '',
       diasInformados: diasInf, diasEmControle: diasCtrl, diasFora: diasForaA,
-      contagem: contOp, predominante: maisFreq(contOp), predominanteDiasFora: maisFreq(contFora) || maisFreq(contOp),
+      contagem: contOp, predominante: predomGeral, predominanteDiasFora: maisFreq(contFora) || predomGeral,
+      predominantePorItemFora: predomPorItemFora, predominanteRiscoPorItemFora: predomRiscoPorItemFora,
       diasEq7: gasAnt.diasEq7, nivelGasSugerido: gasAnt.nivel, semDado: diasInf === 0
     };
   });
@@ -39591,6 +39646,48 @@ function qdrGradeParseOpcoesTexto_(txt, tetoNum, pol) {
   return out;
 }
 
+function qdrGradeContextoSugeridoItem_(calc, itCalc, metaGasOpt, ocultar, sig) {
+  var ants = (calc && Array.isArray(calc.antecedentes)) ? calc.antecedentes : [];
+  if (!ants.length || !itCalc || itCalc.diasFora <= 0) return { valor: '', rotulo: '' };
+  var subCfg = (metaGasOpt && metaGasOpt.subrelato_condicional && metaGasOpt.subrelato_condicional.ativo) ? metaGasOpt.subrelato_condicional : null;
+  var opsC = (subCfg && Array.isArray(subCfg.opcoes_contexto)) ? subCfg.opcoes_contexto : [];
+  var escolhido = null, valEscolhido = '';
+  if (opsC.length) {
+    ants.some(function (an) {
+      var cand = (an.predominanteRiscoPorItemFora && an.predominanteRiscoPorItemFora[itCalc.id]) ||
+        (an.predominantePorItemFora && an.predominantePorItemFora[itCalc.id]) ||
+        an.predominante || '';
+      if (cand && opsC.indexOf(cand) !== -1) { escolhido = an; valEscolhido = cand; return true; }
+      return false;
+    });
+  }
+  if (!escolhido) {
+    ants.some(function (an) {
+      var candR = an.predominanteRiscoPorItemFora && an.predominanteRiscoPorItemFora[itCalc.id];
+      if (candR) { escolhido = an; valEscolhido = candR; return true; }
+      return false;
+    });
+  }
+  if (!escolhido) {
+    ants.some(function (an) {
+      var candF = an.predominantePorItemFora && an.predominantePorItemFora[itCalc.id];
+      if (candF && an.diasFora > 0) { escolhido = an; valEscolhido = candF; return true; }
+      return false;
+    });
+  }
+  if (!escolhido && ants[0]) {
+    var cand0 = (ants[0].predominantePorItemFora && ants[0].predominantePorItemFora[itCalc.id]) || ants[0].predominante || '';
+    if (cand0) { escolhido = ants[0]; valEscolhido = cand0; }
+  }
+  if (!escolhido || !valEscolhido) return { valor: '', rotulo: '' };
+  var titLimpo = ocultar ? prtMascararSeOculto_(escolhido.titulo, true, sig) : escolhido.titulo;
+  var valLimpo = ocultar ? prtMascararSeOculto_(valEscolhido, true, sig) : valEscolhido;
+  return {
+    valor: valEscolhido,
+    rotulo: titLimpo ? (titLimpo + ': ' + valLimpo) : valLimpo
+  };
+}
+
 function qdrGradePainelTerapeutaHtml_(q, doc, sig) {
   var g = doc.grade_semanal;
   var hist = g.historico_semanas || [];
@@ -39601,13 +39698,10 @@ function qdrGradePainelTerapeutaHtml_(q, doc, sig) {
   var focoObj = todasOpcoes.filter(function (o) { return o.ch === QDR_PROF.gradeSemFoco; })[0] || todasOpcoes[0];
   var calc = qdrGradeCalcularSemana_(g.config, focoObj.sem);
   var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
-  var ctxPredom = '';
-  (calc.antecedentes || []).forEach(function (an) {
-    if (!ctxPredom && an.diasFora > 0 && an.predominanteDiasFora) ctxPredom = an.titulo + ': ' + an.predominanteDiasFora;
+  var metasVincMapa = {};
+  gasPlanosDoPaciente_(sig).forEach(function (pl) {
+    (pl.metas || []).forEach(function (m) { metasVincMapa[pl.id + '|' + m.id] = m; metasVincMapa[m.id] = m; });
   });
-  if (!ctxPredom && calc.antecedentes && calc.antecedentes[0] && calc.antecedentes[0].predominanteDiasFora) {
-    ctxPredom = calc.antecedentes[0].predominanteDiasFora;
-  }
 
   return '<div class="qdr-grade-terapeuta qdr-ocultar-imp" id="qdrGradePainelTerapeuta">' +
     '<div class="gas-card-topo" style="align-items:center;">' +
@@ -39625,15 +39719,19 @@ function qdrGradePainelTerapeutaHtml_(q, doc, sig) {
         var nvTxt = it.nivelGasSugerido === null ? '–' : (it.nivelGasSugerido > 0 ? ('+' + it.nivelGasSugerido) : String(it.nivelGasSugerido));
         var medTxt = it.media === null ? '–' : (String(it.media).replace('.', ',') + (it.unidade_rotulo ? ' ' + it.unidade_rotulo : ''));
         var titLimpo = ocultar ? prtMascararSeOculto_(it.titulo, true, sig) : it.titulo;
+        var picoLimpo = it.picoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoRotulo, true, sig) : it.picoRotulo) : '–';
+        var picoExLimpo = it.picoExcessoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoExcessoRotulo, true, sig) : it.picoExcessoRotulo) : '';
+        var metaRef = (it.plano_gas_id && it.meta_gas_id && metasVincMapa[it.plano_gas_id + '|' + it.meta_gas_id]) || (it.meta_gas_id && metasVincMapa[it.meta_gas_id]) || null;
+        var ctxItem = qdrGradeContextoSugeridoItem_(calc, it, metaRef, ocultar, sig);
         return '<div class="qdr-grade-kpi" data-grade-terap-item="' + esc(it.id) + '">' +
           '<div class="fin-cartao-rot">' + esc(titLimpo) + '</div>' +
           '<div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-top:4px;">' +
             '<span style="font:600 20px/1.2 var(--f-title);color:var(--c-ink);">Nota ' + esc(it.notaTexto) + '</span>' +
             '<span class="gas-selo gas-selo-acao" data-grade-gas-nv="' + esc(it.id) + '">GAS sugerido: ' + esc(nvTxt) + '</span>' +
           '</div>' +
-          '<div class="fin-sub" style="margin-top:4px;">Em controle: <strong>' + it.diasEmControle + '/' + it.diasInformados + '</strong> dias informados · Média: <strong>' + esc(medTxt) + '</strong> · Pico: <strong>' + esc(it.picoRotulo || '–') + '</strong></div>' +
-          (it.diasFora > 0 && (it.picoExcessoRotulo || ctxPredom)
-            ? '<div class="fin-sub" style="margin-top:2px;color:var(--c-action-ink);">Camada 2 sugerida: ' + esc([it.picoExcessoRotulo ? ('Pico ' + it.picoExcessoRotulo) : '', ctxPredom].filter(Boolean).join(' · ')) + '</div>'
+          '<div class="fin-sub" style="margin-top:4px;">Em controle: <strong>' + it.diasEmControle + '/' + it.diasInformados + '</strong> dias informados · Média: <strong>' + esc(medTxt) + '</strong> · Pico: <strong>' + esc(picoLimpo) + '</strong></div>' +
+          (it.diasFora > 0 && (picoExLimpo || ctxItem.rotulo)
+            ? '<div class="fin-sub" style="margin-top:2px;color:var(--c-action-ink);">Camada 2 sugerida: ' + esc([picoExLimpo ? ('Pico ' + picoExLimpo) : '', ctxItem.rotulo].filter(Boolean).join(' · ')) + '</div>'
             : '') +
         '</div>';
       }).join('') +
@@ -39778,6 +39876,30 @@ function qdrGradeRemItemConfig_(idx) {
   qdrProfRender_();
 }
 
+function qdrGradeRehidratarCorpoProf_() {
+  var doc = QDR_PROF.doc, q = QDR_PROF.quadroMeta, sig = QDR_PROF.sigla;
+  if (!doc || !doc.grade_semanal || !q) return;
+  var g = doc.grade_semanal;
+  var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var wTer = document.getElementById('qdrGradePainelTerapeutaWrap');
+  if (wTer) {
+    wTer.innerHTML = qdrGradePainelTerapeutaHtml_(q, doc, sig);
+    var nt = document.getElementById('qdrGradeNotasTerapeuta');
+    if (nt) nt.value = g.config.notas_terapeuta || '';
+  }
+  var kpiBox = document.getElementById('qdrGradeKpisBox-prof');
+  if (kpiBox) kpiBox.innerHTML = qdrGradeKpisHtml_(g.config, g.semana_atual, ocultar, sig);
+  var tabBox = document.getElementById('qdrGradeTabelaBox-prof');
+  if (tabBox) tabBox.innerHTML = qdrGradeTabelaSemanaHtml_('prof', g.config, g.semana_atual, true, ocultar, sig);
+  var grafBox = document.getElementById('qdrGradeGraficosBox-prof');
+  if (grafBox) {
+    var series = (g.historico_semanas || []).concat([g.semana_atual]);
+    grafBox.innerHTML = qdrGradeGraficosHtml_(g.config, series, false, ocultar, sig);
+  }
+  var histBox = document.getElementById('qdrGradeHistBox');
+  if (histBox) histBox.outerHTML = qdrGradeHistoricoHtml_('prof', g.config, g.historico_semanas, true, ocultar, sig);
+}
+
 function qdrGradeEditarItemCfg_(idx, campo, val) {
   if (!QDR_PROF.doc || !QDR_PROF.doc.grade_semanal) return;
   var it = QDR_PROF.doc.grade_semanal.config.itens_alvo[idx];
@@ -39785,22 +39907,30 @@ function qdrGradeEditarItemCfg_(idx, campo, val) {
   if (campo === 'teto_meta_num') {
     var n = Number(val);
     it.teto_meta_num = isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0;
-    qdrProfRender_();
+    var inpTeto = document.getElementById('qdrGrItTeto-' + idx);
+    if (inpTeto) inpTeto.value = String(it.teto_meta_num);
+    qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
+    qdrGradeRehidratarCorpoProf_();
     return;
   }
   if (campo === 'polaridade') {
     it.polaridade = val === 'abstinencia' ? 'abstinencia' : 'limite_diario';
-    qdrProfRender_();
+    qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
+    qdrGradeRehidratarCorpoProf_();
     return;
   }
   if (campo === 'opcoes_txt') {
     it.opcoes_valor = qdrGradeParseOpcoesTexto_(val, it.teto_meta_num, it.polaridade);
     qdrGradeGarantirDoc_(QDR_PROF.doc);
-    qdrProfRender_();
+    var inpOps = document.getElementById('qdrGrItOps-' + idx);
+    if (inpOps) inpOps.value = qdrGradeFormatarOpcoesTexto_(it.opcoes_valor);
+    qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
+    qdrGradeRehidratarCorpoProf_();
     return;
   }
   it[campo] = String(val || '');
   qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
+  qdrGradeRehidratarCorpoProf_();
 }
 
 function qdrGradeVincularMetaItem_(idx, val) {
@@ -39848,7 +39978,12 @@ function qdrGradeEditarAntCfg_(idx, campo, val) {
       an.valores_em_controle = ['Sim'];
     }
     qdrGradeGarantirDoc_(QDR_PROF.doc);
-    qdrProfRender_();
+    var inpAnOpsT = document.getElementById('qdrGrAnOps-' + idx);
+    var inpAnCtrlT = document.getElementById('qdrGrAnCtrl-' + idx);
+    if (inpAnOpsT) inpAnOpsT.value = (an.opcoes || []).join(', ');
+    if (inpAnCtrlT) inpAnCtrlT.value = (an.valores_em_controle || []).join(', ');
+    qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
+    qdrGradeRehidratarCorpoProf_();
     return;
   }
   if (campo === 'opcoes') {
@@ -39857,17 +39992,26 @@ function qdrGradeEditarAntCfg_(idx, campo, val) {
     an.valores_em_controle = (an.valores_em_controle || []).filter(function (v) { return an.opcoes.indexOf(v) !== -1; });
     if (!an.valores_em_controle.length) an.valores_em_controle = [an.opcoes[0]];
     qdrGradeGarantirDoc_(QDR_PROF.doc);
-    qdrProfRender_();
+    var inpAnOps = document.getElementById('qdrGrAnOps-' + idx);
+    var inpAnCtrl = document.getElementById('qdrGrAnCtrl-' + idx);
+    if (inpAnOps) inpAnOps.value = (an.opcoes || []).join(', ');
+    if (inpAnCtrl) inpAnCtrl.value = (an.valores_em_controle || []).join(', ');
+    qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
+    qdrGradeRehidratarCorpoProf_();
     return;
   }
   if (campo === 'valores_em_controle') {
     var ctrl = String(val || '').split(/[,;]+/).map(function (s) { return s.trim(); }).filter(function (v) { return an.opcoes.indexOf(v) !== -1; });
     an.valores_em_controle = ctrl.length ? ctrl : [an.opcoes[0]];
-    qdrProfRender_();
+    var inpAnCtrl2 = document.getElementById('qdrGrAnCtrl-' + idx);
+    if (inpAnCtrl2) inpAnCtrl2.value = (an.valores_em_controle || []).join(', ');
+    qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
+    qdrGradeRehidratarCorpoProf_();
     return;
   }
   an[campo] = String(val || '');
   qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
+  qdrGradeRehidratarCorpoProf_();
 }
 
 function qdrGradeKpisHtml_(config, semana, ocultar, sig) {
@@ -39902,7 +40046,7 @@ function qdrGradeTabelaSemanaHtml_(modoCtx, config, semana, editavel, ocultar, s
   var cabDias = QDR_GRADE_DIAS_ORDEM.map(function (par, dIdx) {
     var isoD = qdrGradeSomarDiasIso_(semana.inicio_iso, dIdx);
     var curBr = isoD ? (isoD.slice(8, 10) + '/' + isoD.slice(5, 7)) : '';
-    return { k: par[0], rot: par[1], completo: par[1] + (curBr ? ' (' + curBr + ')' : '') };
+    return { k: par[0], rot: par[1], curBr: curBr, completo: par[1] + (curBr ? ' (' + curBr + ')' : '') };
   });
 
   var montarSelectOuTexto = function (linhaId, opcoesLista, valorAtual, rotuloLinha, diaObj) {
@@ -39952,7 +40096,9 @@ function qdrGradeTabelaSemanaHtml_(modoCtx, config, semana, editavel, ocultar, s
   return '<div class="qdr-grade-wrap">' +
     '<table class="qdr-grade-tab">' +
       '<thead><tr><th scope="col" style="min-width:154px;">Item / Rotina</th>' +
-        cabDias.map(function (d) { return '<th scope="col">' + esc(d.completo) + '</th>'; }).join('') +
+        cabDias.map(function (d) {
+          return '<th scope="col">' + esc(d.rot) + (d.curBr ? '<br><span style="font-weight:500;">' + esc(d.curBr) + '</span>' : '') + '</th>';
+        }).join('') +
         '<th scope="col" style="min-width:96px;">Síntese</th></tr></thead>' +
       '<tbody>' + linhasItens + linhasAnt + '</tbody>' +
     '</table></div>';
@@ -40114,8 +40260,8 @@ function qdrGradeSvgMarcador_(cx, cy, forma, cor, fundoStroke, r) {
   return '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + rad.toFixed(1) + '" fill="' + cor + '" stroke="' + fundoStroke + '" stroke-width="1.4"/>';
 }
 
-function qdrGradeGraficosHtml_(config, seriesSemanas, modoPdf, ocultar, sig) {
-  var sems = (Array.isArray(seriesSemanas) ? seriesSemanas : []).slice(-12);
+function qdrGradeGraficosHtml_(config, seriesSemanas, modoPdf, ocultar, sig, nomesExtrasOpt) {
+  var sems = (Array.isArray(seriesSemanas) ? seriesSemanas : []).slice(-52);
   if (!sems.length) return '';
   var calcs = sems.map(function (s) { return qdrGradeCalcularSemana_(config, s); });
   var bg = modoPdf ? 'var(--pdf-paper)' : 'var(--c-surface)';
@@ -40181,20 +40327,46 @@ function qdrGradeGraficosHtml_(config, seriesSemanas, modoPdf, ocultar, sig) {
       refSvg = '<line x1="' + padL + '" y1="' + yr.toFixed(1) + '" x2="' + (w - padR) + '" y2="' + yr.toFixed(1) + '" stroke="' + linhaRef.cor + '" stroke-width="1.4" stroke-dasharray="5 3"/>';
     }
 
-    var passoX = nS > 7 ? Math.ceil(nS / 6) : 1;
+    var meiaLargX = modoPdf ? 17 : 21;
+    var caixasX = [];
+    var indicesCandidatosX = [0];
+    if (nS > 1) indicesCandidatosX.push(nS - 1);
+    var passoX = nS > 8 ? Math.ceil((nS - 1) / 7) : 1;
+    for (var ix = passoX; ix < nS - 1; ix += passoX) {
+      if (indicesCandidatosX.indexOf(ix) === -1) indicesCandidatosX.push(ix);
+    }
+    var indicesAceitosX = {};
+    indicesCandidatosX.forEach(function (idxC) {
+      var xc = xDe(idxC);
+      var esqC = xc - meiaLargX, dirC = xc + meiaLargX;
+      var colide = caixasX.some(function (b) { return !(dirC + 4 <= b.esq || esqC - 4 >= b.dir); });
+      if (!colide) {
+        caixasX.push({ esq: esqC, dir: dirC });
+        indicesAceitosX[idxC] = true;
+      }
+    });
+
+    var meiaLargSd = modoPdf ? 21 : 25;
+    var caixasSd = [];
     var rotulosX = '';
     var temAlgumSemDado = false;
     var semDadoSvg = '';
     sems.forEach(function (s, idx) {
       var x = xDe(idx);
-      if (idx === 0 || idx === nS - 1 || idx % passoX === 0) {
+      if (indicesAceitosX[idx]) {
         rotulosX += '<text x="' + x.toFixed(1) + '" y="' + (h - 9) + '" text-anchor="middle" fill="' + muted + '" style="' + fLbl + 'font-variant-numeric:tabular-nums;">' + esc(rotSem(s)) + '</text>';
       }
       var todasNulas = seriesDef.every(function (sd) { return sd.valores[idx] === null || sd.valores[idx] === undefined; });
       if (todasNulas) {
         temAlgumSemDado = true;
-        semDadoSvg += '<line x1="' + x.toFixed(1) + '" y1="' + padT + '" x2="' + x.toFixed(1) + '" y2="' + (h - padB) + '" stroke="' + border + '" stroke-width="1.2" stroke-dasharray="3 2.5"/>' +
-          '<text x="' + x.toFixed(1) + '" y="' + Math.round(padT + utilH / 2) + '" text-anchor="middle" fill="' + muted + '" style="' + fLbl + '">sem dado</text>';
+        semDadoSvg += '<line x1="' + x.toFixed(1) + '" y1="' + padT + '" x2="' + x.toFixed(1) + '" y2="' + (h - padB) + '" stroke="' + border + '" stroke-width="1.2" stroke-dasharray="3 2.5"/>';
+        var xSd = Math.max(padL + meiaLargSd + 2, Math.min(w - padR - meiaLargSd - 2, x));
+        var esqS = xSd - meiaLargSd, dirS = xSd + meiaLargSd;
+        var colSd = caixasSd.some(function (b) { return !(dirS + 4 <= b.esq || esqS - 4 >= b.dir); });
+        if (!colSd) {
+          caixasSd.push({ esq: esqS, dir: dirS });
+          semDadoSvg += '<text x="' + xSd.toFixed(1) + '" y="' + Math.round(padT + utilH / 2) + '" text-anchor="middle" fill="' + muted + '" style="' + fLbl + 'paint-order:stroke;stroke:' + bg + ';stroke-width:3px;stroke-linejoin:round;">sem dado</text>';
+        }
       }
     });
 
@@ -40231,7 +40403,7 @@ function qdrGradeGraficosHtml_(config, seriesSemanas, modoPdf, ocultar, sig) {
             }
             var yTxt = porBaixo ? Math.min(h - padB + 9, pt.y + 13.5) : (pt.y - 7.5);
             var vFmt = String(Math.round(pt.val * 10) / 10).replace('.', ',');
-            nosSvg += '<text x="' + pt.x.toFixed(1) + '" y="' + yTxt.toFixed(1) + '" text-anchor="middle" fill="' + ink + '" style="' + fVal + 'font-variant-numeric:tabular-nums;">' + esc(vFmt) + '</text>';
+            nosSvg += '<text x="' + pt.x.toFixed(1) + '" y="' + yTxt.toFixed(1) + '" text-anchor="middle" fill="' + ink + '" style="' + fVal + 'font-variant-numeric:tabular-nums;paint-order:stroke;stroke:' + bg + ';stroke-width:3.2px;stroke-linejoin:round;">' + esc(vFmt) + '</text>';
           }
         });
       });
@@ -40257,7 +40429,7 @@ function qdrGradeGraficosHtml_(config, seriesSemanas, modoPdf, ocultar, sig) {
   };
 
   var mas = function (t) {
-    var s = ocultar ? prtMascararSeOculto_(t, true, sig) : String(t || '');
+    var s = ocultar ? prtMascararSeOculto_(t, true, sig, nomesExtrasOpt) : String(t || '');
     return modoPdf ? vmcSanitizarVocabPdf_(s) : s;
   };
 
@@ -40321,15 +40493,19 @@ function qdrGradeGraficosHtml_(config, seriesSemanas, modoPdf, ocultar, sig) {
   var g3 = desenharPainelSvg('3. Dias ou noites fora da meta por semana (0 a 7 dias)', 'Gráfico 3 — Dias fora da meta', 7, 1, seriesG3, null, []);
 
   // Gráfico 4: Antecedentes e rotinas protetoras cumpridas (0 a 7 dias)
-  var antsAtivos = (config.antecedentes || []).slice(0, 5);
+  var antsTodos = (config.antecedentes || []).map(function (an, origIdx) { return { an: an, origIdx: origIdx }; });
+  var antsComDado = antsTodos.filter(function (par) {
+    return calcs.some(function (c) { var r = c.antecedentes[par.origIdx]; return !!(r && !r.semDado); });
+  });
+  var antsAtivos = (antsComDado.length ? antsComDado : antsTodos).slice(0, 5);
   var seriesG4 = antsAtivos.length
-    ? antsAtivos.map(function (an, idx) {
+    ? antsAtivos.map(function (par, idx) {
         return {
-          nome: rotuloLimpo(an.titulo, 46),
+          nome: rotuloLimpo(par.an.titulo, 46),
           cor: cols[idx % cols.length],
           dash: dashes[idx % dashes.length],
           forma: shapes[idx % shapes.length],
-          valores: calcs.map(function (c) { var r = c.antecedentes[idx]; return (r && !r.semDado) ? r.diasEmControle : null; })
+          valores: calcs.map(function (c) { var r = c.antecedentes[par.origIdx]; return (r && !r.semDado) ? r.diasEmControle : null; })
         };
       })
     : [{
@@ -40367,10 +40543,12 @@ function qdrGradeHistoricoHtml_(perfil, config, historico, editavel, ocultar, si
         return '<tr data-grade-hist-idx="' + idx + '">' +
           '<td class="fin-principal">' + esc(per) + '</td>' +
           c.itens.map(function (it) {
+            var picoH = it.picoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoRotulo, true, sig) : it.picoRotulo) : '';
+            var titRot = ocultar ? prtMascararSeOculto_(it.titulo, true, sig) : it.titulo;
             var txt = it.semDado
               ? '– (sem dado)'
-              : ('Nota ' + it.notaTexto + ' · ' + it.diasEmControle + '/' + it.diasInformados + ' dias' + (it.picoRotulo ? ' · Pico: ' + it.picoRotulo : ''));
-            return '<td data-rot="' + esc(it.titulo.slice(0, 22)) + '" style="font-variant-numeric:tabular-nums;">' + esc(txt) + '</td>';
+              : ('Nota ' + it.notaTexto + ' · ' + it.diasEmControle + '/' + it.diasInformados + ' dias' + (picoH ? ' · Pico: ' + picoH : ''));
+            return '<td data-rot="' + esc(titRot.slice(0, 22)) + '" style="font-variant-numeric:tabular-nums;">' + esc(txt) + '</td>';
           }).join('') +
           '<td data-rot="Observação">' + esc(obs || '—') + '</td>' +
           (editavel ? '<td class="fin-acao"><button type="button" class="prof-lem-btn" data-hist-idx="' + idx + '" onclick="qdrGradeAbrirDrawerHist_(\'' + esc(perfil) + '\', ' + idx + ')"><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg> Editar semana</button></td>' : '') +
@@ -40527,16 +40705,13 @@ async function qdrGradeLevarParaAvaliacaoGas_() {
     ? semAlvo.fim_iso
     : (qdrGradeIsoValido_(semAlvo.inicio_iso) && semAlvo.inicio_iso <= hoje ? semAlvo.inicio_iso : hoje);
 
-  var ctxPred = '';
-  (calc.antecedentes || []).forEach(function (an) {
-    if (!ctxPred && an.predominanteDiasFora) ctxPred = an.predominanteDiasFora;
-  });
-
   calc.itens.forEach(function (itCalc, idx) {
     if (itCalc.semDado || itCalc.nivelGasSugerido === null) return;
     var mAlvo = (itCalc.meta_gas_id && metasPorId[itCalc.meta_gas_id]) ? metasPorId[itCalc.meta_gas_id] : metasAtivas[idx];
     if (!mAlvo) return;
     GAS_PROF.aval.notas[mAlvo.id] = itCalc.nivelGasSugerido;
+    var ctxSug = qdrGradeContextoSugeridoItem_(calc, itCalc, mAlvo, false, sig);
+    var ctxPred = ctxSug.valor;
     if (itCalc.nivelGasSugerido < 2 && (itCalc.picoExcessoRotulo || ctxPred)) {
       var subCfg = (mAlvo.subrelato_condicional && mAlvo.subrelato_condicional.ativo) ? mAlvo.subrelato_condicional : null;
       var opsI = (subCfg && Array.isArray(subCfg.opcoes_intensidade)) ? subCfg.opcoes_intensidade : [];
@@ -40549,7 +40724,7 @@ async function qdrGradeLevarParaAvaliacaoGas_() {
       }
       if (ctxPred) {
         if (!opsC.length || opsC.indexOf(ctxPred) !== -1) det.contexto = ctxPred;
-        else extras.push('Contexto: ' + ctxPred);
+        else extras.push('Contexto: ' + (ctxSug.rotulo || ctxPred));
       }
       extras.push('Grade ' + lemDataBR_(semAlvo.inicio_iso) + ' a ' + lemDataBR_(semAlvo.fim_iso) + ' (Nota ' + itCalc.notaTexto + ')');
       det.nota_curta = extras.join(' · ').slice(0, 240);
@@ -40587,7 +40762,7 @@ function qdrGradeDetalheProfCorpoHtml_(q, doc, sig) {
           '<input type="text" value="' + esc(lemDataBR_(g.semana_atual.fim_iso)) + '" disabled aria-label="Fim da semana"></div>' +
       '</div>' +
       '<div id="qdrGradeKpisBox-prof">' + qdrGradeKpisHtml_(g.config, g.semana_atual, ocultar, sig) + '</div>' +
-      qdrGradeTabelaSemanaHtml_('prof', g.config, g.semana_atual, true, ocultar, sig) +
+      '<div id="qdrGradeTabelaBox-prof">' + qdrGradeTabelaSemanaHtml_('prof', g.config, g.semana_atual, true, ocultar, sig) + '</div>' +
       '<div class="fin-campo" style="margin-top:10px;">' +
         '<label for="qdrGradeObsSem-prof">Observações da semana (compartilhadas com o paciente)</label>' +
         '<textarea id="qdrGradeObsSem-prof" rows="2" maxlength="1000" placeholder="Observações breves sobre a semana…" oninput="qdrGradeMudarObsSemana_(\'prof\', this.value)"></textarea>' +
@@ -40847,12 +41022,12 @@ function vmcResolverNomePacPorSiglaPdf_(sigla, extrasOpt) {
 
 function vmcFormatarInlinePdf_(txtEscapado) {
   return String(txtEscapado || '')
-    .replace(/\*\*([^\s*][^*]{0,120}?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*\*([^\s*](?:[^*\n]{0,118}[^\s*])?)\*\*(?!\*)/g, '$1<strong>$2</strong>')
     .replace(/(^|\n)\s*#{2,6}\s+/g, '$1');
 }
 
-function vmcTextoEditorialHtml_(txt, forcarOculto, siglaOpt) {
-  var limpo = vmcSanitizarVocabPdf_(prtMascararSeOculto_(txt, forcarOculto, siglaOpt)).trim();
+function vmcTextoEditorialHtml_(txt, forcarOculto, siglaOpt, nomesExtrasOpt) {
+  var limpo = vmcSanitizarVocabPdf_(prtMascararSeOculto_(txt, forcarOculto, siglaOpt, nomesExtrasOpt)).trim();
   if (!limpo) return '';
   var blocos = limpo.split(/\n{2,}/);
   return blocos.map(function (bl) {
@@ -42786,7 +42961,7 @@ function qdrGradeExportarPdfEditorial_(modo) {
       '<table class="editorial-table"><thead><tr><th style="width:24%;">Item / Contexto</th>' +
         cabDias.map(function (d) { return '<th>' + esc(d.t) + '</th>'; }).join('') +
         '<th class="col-num" style="width:14%;">Síntese</th></tr></thead><tbody>' + linhasTabPdf + '</tbody></table>' +
-      (semFoco.observacao_pac ? '<div class="evo-subhead">Observações registradas na semana</div>' + vmcTextoEditorialHtml_(semFoco.observacao_pac, ocultar, sig) : '') +
+      (semFoco.observacao_pac ? '<div class="evo-subhead">Observações registradas na semana</div>' + vmcTextoEditorialHtml_(semFoco.observacao_pac, ocultar, sig, extrasNome) : '') +
     '</section>'
   );
 
@@ -42806,12 +42981,12 @@ function qdrGradeExportarPdfEditorial_(modo) {
               '<td class="col-num">' + esc(nvTxt) + '</td></tr>';
           }).join('') +
         '</tbody></table>' +
-        (g.config.notas_terapeuta ? '<div class="evo-subhead">Anotações clínicas do terapeuta</div>' + vmcTextoEditorialHtml_(g.config.notas_terapeuta, ocultar, sig) : '') +
+        (g.config.notas_terapeuta ? '<div class="evo-subhead">Anotações clínicas do terapeuta</div>' + vmcTextoEditorialHtml_(g.config.notas_terapeuta, ocultar, sig, extrasNome) : '') +
       '</section>'
     );
   }
 
-  var listaGrafPdf = qdrGradeGraficosHtml_(g.config, todasSemanas, true, ocultar, sig);
+  var listaGrafPdf = qdrGradeGraficosHtml_(g.config, todasSemanas, true, ocultar, sig, extrasNome);
   if (Array.isArray(listaGrafPdf) && listaGrafPdf.length) {
     var numSecGraf = nSec();
     listaGrafPdf.forEach(function (gr, gIdx) {

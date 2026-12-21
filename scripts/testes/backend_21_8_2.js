@@ -321,6 +321,32 @@ tenta('B', () => {
     rIaGas.ok === true &&
     txtPayloadIa.indexOf('detalhe_condicional') !== -1 &&
     txtPayloadIa.indexOf('2 comprimidos (140 mg)') !== -1);
+
+  // B9: meta_id duplicado com entrada final inválida (nota: null / opcao: null) preserva detalhe_condicional da entrada válida
+  AGORA = new Real(2026, 11, 20, 20, 30, 0).getTime();
+  const rDupProf = h.post({
+    acao: 'profRegistrarRespostaGas',
+    token: tokProf,
+    siglaPaciente: P1,
+    dados: {
+      id_envio: uid('avdupprof'),
+      plano_id: planoId,
+      data: '2026-12-20',
+      respostas: [
+        { meta_id: planoId + '-m1', nota: 0, detalhe_condicional: { intensidade: '2 comprimidos (140 mg)', contexto: '14h–16h' } },
+        { meta_id: planoId + '-m1', nota: null, detalhe_condicional: null }
+      ]
+    }
+  });
+  const plPosDup = (rDupProf.planos_gas || []).find(p => p.id === planoId);
+  const ultAvDup = plPosDup.avaliacoes[plPosDup.avaliacoes.length - 1];
+  const m1Dup = ultAvDup.metas.find(x => x.meta_id === planoId + '-m1');
+  ok('B9 profRegistrarRespostaGas preserva detalhe_condicional quando array traz meta_id duplicado com nota nula ao final',
+    rDupProf.ok === true &&
+    m1Dup && m1Dup.nota === 0 &&
+    m1Dup.detalhe_condicional &&
+    m1Dup.detalhe_condicional.intensidade === '2 comprimidos (140 mg)' &&
+    m1Dup.detalhe_condicional.contexto === '14h–16h', m1Dup);
 });
 
 console.log('\nC. Parte B — Motor Matemático Puro qdrGradeCalcularSemana_ (ERR-20 corrigido)');
@@ -378,6 +404,29 @@ tenta('C', () => {
     return r.nota === notaEsp && r.nivelGasSugerido === gasEsp;
   });
   ok('C4 tabela completa 0..7 dias em controle mapeia 1:1 para notas (0,0 | 1,4 | 2,9 | 4,3 | 5,7 | 7,1 | 8,6 | 10,0) e GAS (-2..+2)', todosBatem);
+
+  // 5) Isolamento de antecedente por item: Item 1 em 7/7 controle (0 dias fora) e Item 2 com 2 noites fora ('No quarto')
+  const diasIsoItem = S('_qdrGradeDiasVazios_(_qdrGradePadraoConfig_())');
+  ['seg', 'ter', 'qua', 'qui', 'sex'].forEach(d => {
+    diasIsoItem[d].item_1 = '1';
+    diasIsoItem[d].item_2 = '0';
+    diasIsoItem[d].ant_hora = 'Até 14h';
+    diasIsoItem[d].ant_guarda = 'Fora do quarto';
+  });
+  ['sab', 'dom'].forEach(d => {
+    diasIsoItem[d].item_1 = '1';
+    diasIsoItem[d].item_2 = '1';
+    diasIsoItem[d].ant_hora = 'Até 14h';
+    diasIsoItem[d].ant_guarda = 'No quarto';
+  });
+  const calcIso = S('qdrGradeCalcularSemana_(' + JSON.stringify(cfg) + ', ' + JSON.stringify({ dias: diasIsoItem }) + ')');
+  const antHoraIso = calcIso.antecedentes.find(a => a.id === 'ant_hora');
+  const antGuardaIso = calcIso.antecedentes.find(a => a.id === 'ant_guarda');
+  ok('C5 predominantePorItemFora e predominanteRiscoPorItemFora isolam o antecedente específico dos dias fora de cada item (Item 2 -> "No quarto")',
+    antGuardaIso &&
+    antGuardaIso.predominantePorItemFora.item_2 === 'No quarto' &&
+    antGuardaIso.predominanteRiscoPorItemFora.item_2 === 'No quarto' &&
+    antHoraIso.predominanteRiscoPorItemFora.item_2 === null, { antHoraIso, antGuardaIso });
 });
 
 console.log('\nD. Parte B — Persistência Drive JSON, Blindagem Trava 1, Validação de Ano e Lembretes (grade_semanal)');
@@ -577,7 +626,91 @@ tenta('D', () => {
     gPosFechar.semana_atual.inicio_iso === '2026-12-21' &&
     gPosFechar.semana_atual.fim_iso === '2026-12-27' &&
     ['seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'].every(d => gPosFechar.semana_atual.dias[d].item_1 === '?' && gPosFechar.semana_atual.dias[d].item_2 === '?'), gPosFechar);
-  ok('D9 zero erro inesperado no console.error do servidor', logServidor.length === 0, logServidor);
+
+  // D9: validação estrita de datas top-level (sem wrapper doc.grade_semanal) rejeita '20206-12-13' e '2026-02-30'
+  const rTopAno5 = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('topano5'),
+      revisao_base: rFecharPac.quadro.revisao,
+      operacao_grade: 'editar_historico',
+      semana_historico_editada: { id_semana: 'sem_20261207', inicio_iso: '20206-12-13', fim_iso: '20206-12-19', dias: diasHist1 }
+    }
+  });
+  const rTopBissexto = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('topbis'),
+      revisao_base: rFecharPac.quadro.revisao,
+      semana_atual: { id_semana: 'sem_20261221', inicio_iso: '2026-02-30', dias: diasAtuaisIni }
+    }
+  });
+  ok('D9 salvarMeuQuadro bloqueia datas inválidas ("20206-12-13" e "2026-02-30") mesmo em payload top-level sem wrapper doc.grade_semanal',
+    rTopAno5.ok === false && rTopAno5.codigo === 'data_invalida' &&
+    rTopBissexto.ok === false && rTopBissexto.codigo === 'data_invalida', { rTopAno5, rTopBissexto });
+
+  // D10: Trava 1 — operacao_grade desconhecida é recusada e salvar_semana_atual com historico_semanas: [] não apaga histórico nem reescreve autoria 'profissional'
+  const rAddHistProf = h.post({
+    acao: 'profSalvarQuadro',
+    token: tokProf,
+    siglaPaciente: P1,
+    dados: {
+      operacao: 'salvar',
+      id: qdrId,
+      id_envio: uid('addhistprof'),
+      revisao_base: rFecharPac.quadro.revisao,
+      doc: {
+        grade_semanal: {
+          config: cfgProf,
+          semana_atual: gPosFechar.semana_atual,
+          historico_semanas: gPosFechar.historico_semanas.concat([
+            { id_semana: 'sem_prof_base', inicio_iso: '2026-11-30', fim_iso: '2026-12-06', dias: diasHist1, autoria: 'profissional' }
+          ])
+        }
+      }
+    }
+  });
+  const rOpInvalida = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('opinv'),
+      revisao_base: rAddHistProf.quadro.revisao,
+      operacao_grade: 'apagar_historico',
+      doc: { grade_semanal: { historico_semanas: [] } }
+    }
+  });
+  const rTentativaWipe = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('nowipe'),
+      revisao_base: rAddHistProf.quadro.revisao,
+      operacao_grade: 'salvar_semana_atual',
+      doc: {
+        grade_semanal: {
+          semana_atual: gPosFechar.semana_atual,
+          historico_semanas: []
+        }
+      }
+    }
+  });
+  const rProfPosWipe = h.post({ acao: 'profLerQuadro', token: tokProf, siglaPaciente: P1, id: qdrId });
+  const histPosWipe = rProfPosWipe.doc.grade_semanal.historico_semanas;
+  const semProfBase = histPosWipe.find(s => s.id_semana === 'sem_prof_base');
+  ok('D10 Trava 1: operacao_grade desconhecida retorna operacao_invalida e salvar_semana_atual jamais apaga historico_semanas nem adultera autoria "profissional"',
+    rOpInvalida.ok === false && rOpInvalida.codigo === 'operacao_invalida' &&
+    rTentativaWipe.ok === true &&
+    histPosWipe.length === 3 &&
+    semProfBase && semProfBase.autoria === 'profissional', { rOpInvalida, len: histPosWipe.length, semProfBase });
+
+  ok('D11 zero erro inesperado no console.error do servidor', logServidor.length === 0, logServidor);
 });
 
 console.log('\nTotal: ' + passo + ' provas · Falhas: ' + falhas);

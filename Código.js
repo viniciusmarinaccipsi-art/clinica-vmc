@@ -13872,14 +13872,9 @@ function profRegistrarRespostaGas(s, siglaPaciente, dados) {
   var mapaMetas = {};
   metasAtivas.forEach(function (m) { mapaMetas[m.id] = m; });
 
-  var mapaBrutoProf = {};
-  (Array.isArray(d.respostas) ? d.respostas : []).forEach(function (it) {
-    if (it && typeof it === 'object' && it.meta_id) mapaBrutoProf[String(it.meta_id).trim()] = it;
-  });
   var dedup = _gasDeduplicarNotas_(d.respostas).filter(function (x) { return !!mapaMetas[x.meta_id]; }).map(function (x) {
     var mDef = mapaMetas[x.meta_id];
-    var bruto = mapaBrutoProf[x.meta_id] || x;
-    var detVal = _gasHigienizarDetalheNota_(bruto.detalhe_condicional, mDef, x.nota);
+    var detVal = _gasHigienizarDetalheNota_(x.detalhe_condicional, mDef, x.nota);
     var outN = { meta_id: x.meta_id, nota: x.nota, versao_meta: mDef.versao_atual || 1 };
     if (detVal) outN.detalhe_condicional = detVal;
     return outN;
@@ -14034,15 +14029,10 @@ function salvarRespostaGas(sigla, dados) {
   var mapaMetas = {};
   metasAtivas.forEach(function (m) { mapaMetas[m.id] = m; });
 
-  var mapaBrutoPac = {};
-  (Array.isArray(d.respostas) ? d.respostas : []).forEach(function (it) {
-    if (it && typeof it === 'object' && it.meta_id) mapaBrutoPac[String(it.meta_id).trim()] = it;
-  });
   var dedup = _gasDeduplicarNotas_(d.respostas).filter(function (x) { return !!mapaMetas[x.meta_id]; }).map(function (x) {
     var mDef = mapaMetas[x.meta_id];
-    var bruto = mapaBrutoPac[x.meta_id] || x;
     var detVal = (mDef.subrelato_condicional && mDef.subrelato_condicional.ativo)
-      ? _gasHigienizarDetalheNota_(bruto.detalhe_condicional, mDef, x.nota)
+      ? _gasHigienizarDetalheNota_(x.detalhe_condicional, mDef, x.nota)
       : null;
     var outN = { meta_id: x.meta_id, nota: x.nota, versao_meta: mDef.versao_atual || 1 };
     if (detVal) outN.detalhe_condicional = detVal;
@@ -15019,14 +15009,13 @@ function _qdrGradeHigienizarSemana_(semRaw, config, idxFallback, autoriaPadrao, 
     atualizado_em: String(s.atualizado_em || agoraCarimbo || '').slice(0, 25),
     fechado_em: String(s.fechado_em || '').slice(0, 25),
     editado_em: String(s.editado_em || '').slice(0, 25),
-    autoria: s.autoria === 'paciente' ? 'paciente' : (autoriaPadrao === 'paciente' ? 'paciente' : 'profissional')
+    autoria: s.autoria === 'paciente' ? 'paciente' : (s.autoria === 'profissional' ? 'profissional' : (autoriaPadrao === 'paciente' ? 'paciente' : 'profissional'))
   };
 }
 
 function _qdrValidarDatasGradePayload_(docRaw) {
   var d = docRaw && typeof docRaw === 'object' ? docRaw : {};
-  var g = d.grade_semanal && typeof d.grade_semanal === 'object' ? d.grade_semanal : null;
-  if (!g) return { ok: true };
+  var g = (d.grade_semanal && typeof d.grade_semanal === 'object') ? d.grade_semanal : d;
   var checar = function (sem, rotulo) {
     if (!sem || typeof sem !== 'object') return null;
     if (sem.inicio_iso !== undefined && sem.inicio_iso !== null && String(sem.inicio_iso).trim() !== '') {
@@ -15044,13 +15033,16 @@ function _qdrValidarDatasGradePayload_(docRaw) {
     }
     return null;
   };
-  var errAt = checar(g.semana_atual, 'semana atual');
+  var errAt = checar(g.semana_atual, 'semana atual') || (g !== d ? checar(d.semana_atual, 'semana atual') : null);
   if (errAt) return errAt;
-  var errEd = checar(g.semana_historico_editada || d.semana_historico_editada, 'semana do histórico');
+  var errEd = checar(g.semana_historico_editada, 'semana do histórico') || (g !== d ? checar(d.semana_historico_editada, 'semana do histórico') : null);
   if (errEd) return errEd;
-  if (Array.isArray(g.historico_semanas)) {
-    for (var i = 0; i < g.historico_semanas.length; i++) {
-      var errH = checar(g.historico_semanas[i], 'histórico semanal');
+  var listasHist = [];
+  if (Array.isArray(g.historico_semanas)) listasHist.push(g.historico_semanas);
+  if (g !== d && Array.isArray(d.historico_semanas)) listasHist.push(d.historico_semanas);
+  for (var l = 0; l < listasHist.length; l++) {
+    for (var i = 0; i < listasHist[l].length; i++) {
+      var errH = checar(listasHist[l][i], 'histórico semanal');
       if (errH) return errH;
     }
   }
@@ -15162,8 +15154,14 @@ function _qdrMesclarGradePaciente_(gradeOrig, envPayload, agoraCarimbo) {
     }
     var proxIni = _qdrGradeSomarDiasIso_(paraFechar.inicio_iso, 7) || paraFechar.inicio_iso;
     var proxFim = _qdrGradeSomarDiasIso_(proxIni, 6) || proxIni;
+    var novoIdSem = 'sem_' + proxIni.replace(/-/g, '') + '_' + (historico.length + 1);
+    var sufId = 1;
+    while (historico.some(function (h) { return h && h.id_semana === novoIdSem; })) {
+      sufId++;
+      novoIdSem = 'sem_' + proxIni.replace(/-/g, '') + '_' + (historico.length + sufId);
+    }
     semanaAtual = {
-      id_semana: 'sem_' + proxIni.replace(/-/g, '') + '_' + (historico.length + 1),
+      id_semana: novoIdSem,
       inicio_iso: proxIni,
       fim_iso: proxFim,
       dias: _qdrGradeDiasVazios_(configBlindada),
@@ -15174,19 +15172,11 @@ function _qdrMesclarGradePaciente_(gradeOrig, envPayload, agoraCarimbo) {
       autoria: 'paciente'
     };
   } else {
+    // Trava 1: rascunho da semana_atual jamais apaga nem reescreve historico_semanas (nem autoria 'profissional')
     if (gEnv.semana_atual && typeof gEnv.semana_atual === 'object') {
       semanaAtual = _qdrGradeHigienizarSemana_(gEnv.semana_atual, configBlindada, 1, 'paciente', agoraCarimbo);
       semanaAtual.atualizado_em = agoraCarimbo;
       semanaAtual.autoria = 'paciente';
-    }
-    if (Array.isArray(gEnv.historico_semanas)) {
-      var vistosH = {};
-      historico = gEnv.historico_semanas.slice(0, 52).map(function (sh, idxH) {
-        var hl = _qdrGradeHigienizarSemana_(sh, configBlindada, idxH + 1, 'paciente', agoraCarimbo);
-        while (vistosH[hl.id_semana]) hl.id_semana = hl.id_semana + '_' + (idxH + 1);
-        vistosH[hl.id_semana] = true;
-        return hl;
-      });
     }
   }
 
@@ -15316,7 +15306,8 @@ function qdrGradeCalcularSemana_(config, semana) {
     var ctrlSet = {};
     (Array.isArray(ant.valores_em_controle) ? ant.valores_em_controle : []).forEach(function (v) { ctrlSet[String(v)] = true; });
     var diasInf = 0, diasCtrl = 0, diasForaA = 0;
-    var contOp = {}, contFora = {};
+    var contOp = {}, contFora = {}, contForaPorItem = {}, contRiscoPorItem = {};
+    itensCalc.forEach(function (itC) { contForaPorItem[itC.id] = {}; contRiscoPorItem[itC.id] = {}; });
     QDR_GRADE_DIAS.forEach(function (dKey) {
       var dObj = diasMap[dKey] && typeof diasMap[dKey] === 'object' ? diasMap[dKey] : {};
       var v = dObj[ant.id] !== undefined && dObj[ant.id] !== null ? String(dObj[ant.id]).trim() : '?';
@@ -15324,7 +15315,14 @@ function qdrGradeCalcularSemana_(config, semana) {
       diasInf++;
       contOp[v] = (contOp[v] || 0) + 1;
       if (chavesForaPrincipal.indexOf(dKey) !== -1) contFora[v] = (contFora[v] || 0) + 1;
-      if (ctrlSet[v]) diasCtrl++;
+      var ehCtrl = !!ctrlSet[v];
+      itensCalc.forEach(function (itC) {
+        if (Array.isArray(itC.diasForaChaves) && itC.diasForaChaves.indexOf(dKey) !== -1) {
+          contForaPorItem[itC.id][v] = (contForaPorItem[itC.id][v] || 0) + 1;
+          if (!ehCtrl) contRiscoPorItem[itC.id][v] = (contRiscoPorItem[itC.id][v] || 0) + 1;
+        }
+      });
+      if (ehCtrl) diasCtrl++;
       else diasForaA++;
     });
     var maisFreq = function (mapa) {
@@ -15334,6 +15332,12 @@ function qdrGradeCalcularSemana_(config, semana) {
       });
       return melhor || null;
     };
+    var predomGeral = maisFreq(contOp);
+    var predomPorItemFora = {}, predomRiscoPorItemFora = {};
+    itensCalc.forEach(function (itC) {
+      predomPorItemFora[itC.id] = maisFreq(contForaPorItem[itC.id]) || null;
+      predomRiscoPorItemFora[itC.id] = maisFreq(contRiscoPorItem[itC.id]) || null;
+    });
     var gasAnt = mapearNivelGas(diasCtrl, diasInf);
     return {
       id: ant.id,
@@ -15344,8 +15348,10 @@ function qdrGradeCalcularSemana_(config, semana) {
       diasEmControle: diasCtrl,
       diasFora: diasForaA,
       contagem: contOp,
-      predominante: maisFreq(contOp),
-      predominanteDiasFora: maisFreq(contFora) || maisFreq(contOp),
+      predominante: predomGeral,
+      predominanteDiasFora: maisFreq(contFora) || predomGeral,
+      predominantePorItemFora: predomPorItemFora,
+      predominanteRiscoPorItemFora: predomRiscoPorItemFora,
       diasEq7: gasAnt.diasEq7,
       nivelGasSugerido: gasAnt.nivel,
       semDado: diasInf === 0
@@ -16310,9 +16316,15 @@ function salvarMeuQuadro(sigla, dados) {
   }
 
   var envPacEfetivo = (d.doc && typeof d.doc === 'object')
-    ? Object.assign({ operacao_grade: d.operacao_grade, semana_historico_editada: d.semana_historico_editada }, d.doc)
+    ? Object.assign({}, d.doc, d.operacao_grade !== undefined ? { operacao_grade: d.operacao_grade } : {}, d.semana_historico_editada !== undefined ? { semana_historico_editada: d.semana_historico_editada } : {})
     : d;
   if (docOrig.modelo === 'grade_semanal') {
+    var opGradeVal = String(envPacEfetivo.operacao_grade !== undefined && envPacEfetivo.operacao_grade !== null
+      ? envPacEfetivo.operacao_grade
+      : ((envPacEfetivo.grade_semanal && envPacEfetivo.grade_semanal.operacao_grade) || '')).trim();
+    if (opGradeVal !== '' && opGradeVal !== 'salvar_semana_atual' && opGradeVal !== 'fechar_semana' && opGradeVal !== 'editar_historico') {
+      return { ok: false, codigo: 'operacao_invalida', erro: 'Operação inválida na grade semanal.' };
+    }
     var valDtPac = _qdrValidarDatasGradePayload_(envPacEfetivo);
     if (!valDtPac.ok) return valDtPac;
   }
