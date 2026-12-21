@@ -81,8 +81,8 @@ console.log('\nA. Baseline Pacote 21.8.2 (OS-4B)');
 tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   const cat = S('QDR_CATALOGO_MODELOS');
-  ok('A1 VERSAO_PACOTE === 21.8.2, 146 ações no doPost e 12 abas em _loteProntuario_() preservadas',
-    S('VERSAO_PACOTE') === '21.8.2' &&
+  ok('A1 VERSAO_PACOTE >= 21.8.2, 146 ações no doPost e 12 abas em _loteProntuario_() preservadas',
+    /^(21\.(8\.([2-9]|\d{2})|9\.\d+|\d{2}\.\d+)|2[2-9]\.\d+)(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
     (src.match(/\n      case '/g) || []).length === 146 &&
     S('_loteProntuario_()').length === 12);
   ok('A2 QDR_CATALOGO_MODELOS registra grade_semanal na categoria Monitoramento com referências primárias',
@@ -477,7 +477,7 @@ tenta('D', () => {
           config: cfgProf,
           semana_atual: { id_semana: 'sem_20261214', inicio_iso: '2026-12-14', fim_iso: '2026-12-20', dias: diasAtuaisIni },
           historico_semanas: [
-            { id_semana: 'sem_20261207', inicio_iso: '2026-12-07', fim_iso: '2026-12-13', dias: diasHist1 }
+            { id_semana: 'sem_20261207', inicio_iso: '2026-12-07', fim_iso: '2026-12-13', dias: diasHist1, autoria: 'paciente' }
           ]
         }
       }
@@ -709,6 +709,228 @@ tenta('D', () => {
     rTentativaWipe.ok === true &&
     histPosWipe.length === 3 &&
     semProfBase && semProfBase.autoria === 'profissional', { rOpInvalida, len: histPosWipe.length, semProfBase });
+
+  // D10b (VAC-020): editar_historico sobre semana com autoria: 'profissional' retorna autoria_profissional antes do Drive (zero JSON órfão, revisao e autoria intactas)
+  const revAntesD10b = rProfPosWipe.quadro.revisao;
+  const arqCountAntesD10b = Object.keys(h.FILES || {}).length;
+  const diasHackProf = JSON.parse(JSON.stringify(diasHist1));
+  diasHackProf.seg.item_1 = '3';
+  const rEditarProfBloq = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('editprofbloq'),
+      revisao_base: revAntesD10b,
+      operacao_grade: 'editar_historico',
+      semana_historico_editada: {
+        id_semana: 'sem_prof_base',
+        inicio_iso: '2026-11-30',
+        fim_iso: '2026-12-06',
+        dias: diasHackProf,
+        observacao_pac: 'TENTATIVA SOBRESCRITA PROFISSIONAL'
+      }
+    }
+  });
+  const rProfPosD10b = h.post({ acao: 'profLerQuadro', token: tokProf, siglaPaciente: P1, id: qdrId });
+  const semProfPosD10b = rProfPosD10b.doc.grade_semanal.historico_semanas.find(s => s.id_semana === 'sem_prof_base');
+  ok('D10b VAC-020: editar_historico sobre sem_prof_base retorna autoria_profissional antes do Drive, sem incrementar revisao e mantendo autoria "profissional" 100% intacta',
+    rEditarProfBloq.ok === false &&
+    rEditarProfBloq.codigo === 'autoria_profissional' &&
+    rProfPosD10b.quadro.revisao === revAntesD10b &&
+    Object.keys(h.FILES || {}).length === arqCountAntesD10b &&
+    semProfPosD10b &&
+    semProfPosD10b.autoria === 'profissional' &&
+    semProfPosD10b.dias.seg.item_1 === diasHist1.seg.item_1 &&
+    semProfPosD10b.observacao_pac !== 'TENTATIVA SOBRESCRITA PROFISSIONAL',
+    { rEditarProfBloq, rev: rProfPosD10b.quadro.revisao, semProfPosD10b });
+
+  // D10c (VAC-020): editar_historico com id_semana inexistente retorna semana_nao_encontrada (sem .push()), e semana_historico_editada sem operacao_grade explícita retorna operacao_invalida
+  const rEditFantasma = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('editfantasma'),
+      revisao_base: revAntesD10b,
+      operacao_grade: 'editar_historico',
+      semana_historico_editada: {
+        id_semana: 'sem_fantasma',
+        inicio_iso: '2026-11-23',
+        fim_iso: '2026-11-29',
+        dias: diasHist1
+      }
+    }
+  });
+  const rEditSemId = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('editsemid'),
+      revisao_base: revAntesD10b,
+      operacao_grade: 'editar_historico',
+      semana_historico_editada: {
+        id_semana: '   ',
+        inicio_iso: '2026-11-23',
+        fim_iso: '2026-11-29',
+        dias: diasHist1
+      }
+    }
+  });
+  const rHistImplicito = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('histimplicito'),
+      revisao_base: revAntesD10b,
+      doc: {
+        grade_semanal: {
+          semana_historico_editada: {
+            id_semana: 'sem_20261207',
+            inicio_iso: '2026-12-07',
+            fim_iso: '2026-12-13',
+            dias: diasHist1
+          }
+        }
+      }
+    }
+  });
+  const rProfPosD10c = h.post({ acao: 'profLerQuadro', token: tokProf, siglaPaciente: P1, id: qdrId });
+  ok('D10c VAC-020: editar_historico com id_semana inexistente/vazio retorna semana_nao_encontrada (zero .push() e zero arquivo órfão) e semana_historico_editada sem operacao_grade explícita retorna operacao_invalida',
+    rEditFantasma.ok === false && rEditFantasma.codigo === 'semana_nao_encontrada' &&
+    rEditSemId.ok === false && rEditSemId.codigo === 'semana_nao_encontrada' &&
+    rHistImplicito.ok === false && rHistImplicito.codigo === 'operacao_invalida' &&
+    rProfPosD10c.quadro.revisao === revAntesD10b &&
+    Object.keys(h.FILES || {}).length === arqCountAntesD10b &&
+    rProfPosD10c.doc.grade_semanal.historico_semanas.length === 3,
+    { rEditFantasma, rEditSemId, rHistImplicito });
+
+  // D10d (VAC-020): fechar_semana colidindo id_semana com 'sem_prof_base' preserva sem_prof_base intacta, arquiva sob novo id_semana sufixado, e evicção de 52 semanas preserva semanas 'profissional' (bloqueando limite_historico quando todas as 52 são 'profissional')
+  const diasColisaoPac = JSON.parse(JSON.stringify(diasAtuaisIni));
+  diasColisaoPac.seg.item_1 = '2';
+  const rColisaoFechar = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('colisaofechar'),
+      revisao_base: revAntesD10b,
+      operacao_grade: 'fechar_semana',
+      doc: {
+        grade_semanal: {
+          semana_atual: {
+            id_semana: 'sem_prof_base',
+            inicio_iso: '2026-11-30',
+            fim_iso: '2026-12-06',
+            dias: diasColisaoPac,
+            observacao_pac: 'Fechada pelo paciente com colisão de ID'
+          }
+        }
+      }
+    }
+  });
+  const histPosColisao = rColisaoFechar.ok ? rColisaoFechar.doc.grade_semanal.historico_semanas : [];
+  const semProfAposCol = histPosColisao.find(s => s.id_semana === 'sem_prof_base');
+  const semPacSufixada = histPosColisao.find(s => s.id_semana.indexOf('sem_prof_base_pac_') === 0);
+
+  // Cenário capacidade 52 com 51 semanas 'profissional' + 1 semana 'paciente' -> fechar_semana evicta a única semana 'paciente' preservando todas as 51 'profissional'
+  const hist52Misto = [];
+  for (let w = 0; w < 52; w++) {
+    const dtIni = S(`_qdrGradeSomarDiasIso_('2025-12-01', ${w * 7})`);
+    const dtFim = S(`_qdrGradeSomarDiasIso_('${dtIni}', 6)`);
+    hist52Misto.push({
+      id_semana: 'sem_cap_' + (w + 1),
+      inicio_iso: dtIni,
+      fim_iso: dtFim,
+      dias: diasHist1,
+      autoria: w === 10 ? 'paciente' : 'profissional'
+    });
+  }
+  const rSeed52Misto = h.post({
+    acao: 'profSalvarQuadro',
+    token: tokProf,
+    siglaPaciente: P1,
+    dados: {
+      operacao: 'salvar',
+      id: qdrId,
+      id_envio: uid('seed52misto'),
+      revisao_base: rColisaoFechar.quadro.revisao,
+      doc: {
+        grade_semanal: {
+          config: cfgProf,
+          semana_atual: { id_semana: 'sem_20261228', inicio_iso: '2026-12-28', fim_iso: '2027-01-03', dias: diasAtuaisIni },
+          historico_semanas: hist52Misto
+        }
+      }
+    }
+  });
+  const rFechar52Misto = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('fechar52misto'),
+      revisao_base: rSeed52Misto.quadro.revisao,
+      operacao_grade: 'fechar_semana',
+      doc: {
+        grade_semanal: {
+          semana_atual: { id_semana: 'sem_20261228', inicio_iso: '2026-12-28', fim_iso: '2027-01-03', dias: diasColisaoPac }
+        }
+      }
+    }
+  });
+  const histPos52Misto = rFechar52Misto.ok ? rFechar52Misto.doc.grade_semanal.historico_semanas : [];
+  const qtdProfPos52Misto = histPos52Misto.filter(s => s.autoria === 'profissional').length;
+  const evictouPac = !histPos52Misto.some(s => s.id_semana === 'sem_cap_11');
+
+  // Cenário 52/52 semanas 'profissional' -> fechar_semana recusa antes do Drive com codigo: 'limite_historico'
+  const hist52TodoProf = hist52Misto.map(s => Object.assign({}, s, { autoria: 'profissional' }));
+  const rSeed52Prof = h.post({
+    acao: 'profSalvarQuadro',
+    token: tokProf,
+    siglaPaciente: P1,
+    dados: {
+      operacao: 'salvar',
+      id: qdrId,
+      id_envio: uid('seed52prof'),
+      revisao_base: rFechar52Misto.quadro.revisao,
+      doc: {
+        grade_semanal: {
+          config: cfgProf,
+          semana_atual: { id_semana: 'sem_20270104', inicio_iso: '2027-01-04', fim_iso: '2027-01-10', dias: diasAtuaisIni },
+          historico_semanas: hist52TodoProf
+        }
+      }
+    }
+  });
+  const arqAntesLim52 = Object.keys(h.FILES || {}).length;
+  const rFechar52Bloq = h.post({
+    acao: 'salvarMeuQuadro',
+    token: tokPac,
+    dados: {
+      id: qdrId,
+      id_envio: uid('fechar52bloq'),
+      revisao_base: rSeed52Prof.quadro.revisao,
+      operacao_grade: 'fechar_semana',
+      doc: {
+        grade_semanal: {
+          semana_atual: { id_semana: 'sem_20270104', inicio_iso: '2027-01-04', fim_iso: '2027-01-10', dias: diasColisaoPac }
+        }
+      }
+    }
+  });
+
+  ok('D10d VAC-020: fechar_semana não sobrescreve sem_prof_base em colisão de ID (gera id_semana sufixado), preserva 51/51 semanas "profissional" na evicção de 52 e recusa com limite_historico quando 52/52 são "profissional"',
+    rColisaoFechar.ok === true &&
+    histPosColisao.length === 4 &&
+    !!semProfAposCol && semProfAposCol.autoria === 'profissional' && semProfAposCol.dias.seg.item_1 === diasHist1.seg.item_1 &&
+    !!semPacSufixada && semPacSufixada.autoria === 'paciente' && semPacSufixada.dias.seg.item_1 === '2' &&
+    rFechar52Misto.ok === true && histPos52Misto.length === 52 && qtdProfPos52Misto === 51 && evictouPac &&
+    rFechar52Bloq.ok === false && rFechar52Bloq.codigo === 'limite_historico' &&
+    Object.keys(h.FILES || {}).length === arqAntesLim52,
+    { rColisaoFecharOk: rColisaoFechar.ok, semProfAposCol, semPacSufixada, qtdProfPos52Misto, evictouPac, rFechar52Bloq });
 
   ok('D11 zero erro inesperado no console.error do servidor', logServidor.length === 0, logServidor);
 });

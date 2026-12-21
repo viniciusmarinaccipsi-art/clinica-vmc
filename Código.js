@@ -102,7 +102,8 @@
 // Pacote 21.8.1 (OS-4) — Conclusao Editorial PDF Familias 5A/5B/5C/6A, emissor em lerHistorico, compartilhamento opt-in de Arquivos_Comp (OBS-35: +3 acoes) e janela dual de Automonitoramento + fimSessaoMs (OBS-36 / VAC-016) (20/12/2026)
 // Pacote 21.8.1.1 — Hotfix Pos-QA OS-4: paridade de versao com preservacao de irmaos nao-tabulares e recibos multi-sessao (VAC-017), precedencia de sigla na mascara LGPD 5A/5B/5C e switches Dados do paciente em Anamnese e modal de Automonitoramento (20/12/2026)
 // Pacote 21.8.2 (OS-4B) — Camada 2 aditiva nas Metas GAS (subrelato_condicional + detalhe_condicional sem alterar _gasTScore_), Grade Semanal Reativa (Seg..Dom) integrada em Quadros_Clinicos (modelo grade_semanal, ? vs 0, nota 0-10 alinhada 1:1 a GAS e Trava 1) e cabecalho editorial limpo da ficha do paciente (OBS-37 / OBS-38 / ERR-20 / KEEP-14 / HT-15) (20/12/2026)
-var VERSAO_PACOTE = '21.8.2';
+// Pacote 21.8.2.1 — Hotfix Pos-QA OS-4B: fechamento integral da Trava 1 de autoria multi-operacao em _qdrValidarOperacaoGradePaciente_, _qdrMesclarGradePaciente_ e salvarMeuQuadro antes do Drive (ACHADO-01 P1 / VAC-020) (21/12/2026)
+var VERSAO_PACOTE = '21.8.2.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -15107,39 +15108,97 @@ function _qdrGradeParaPaciente_(gradeDoc) {
   };
 }
 
+function _qdrExtrairOpGradePaciente_(envObj, gEnv) {
+  var opTop = (envObj && envObj.operacao_grade !== undefined && envObj.operacao_grade !== null) ? String(envObj.operacao_grade).trim() : null;
+  var opSub = (gEnv && gEnv !== envObj && gEnv.operacao_grade !== undefined && gEnv.operacao_grade !== null) ? String(gEnv.operacao_grade).trim() : null;
+  if (opTop !== null && opSub !== null && opTop !== opSub) return '__divergente__';
+  if (opTop !== null && opTop !== '') return opTop;
+  if (opSub !== null && opSub !== '') return opSub;
+  return opTop !== null ? opTop : (opSub !== null ? opSub : '');
+}
+
+function _qdrValidarOperacaoGradePaciente_(docOrig, envPacEfetivo) {
+  var envObj = envPacEfetivo && typeof envPacEfetivo === 'object' ? envPacEfetivo : {};
+  var gEnv = (envObj.grade_semanal && typeof envObj.grade_semanal === 'object') ? envObj.grade_semanal : envObj;
+  var opGradeVal = _qdrExtrairOpGradePaciente_(envObj, gEnv);
+  if (opGradeVal !== '' && opGradeVal !== 'salvar_semana_atual' && opGradeVal !== 'fechar_semana' && opGradeVal !== 'editar_historico') {
+    return { ok: false, codigo: 'operacao_invalida', erro: 'Operação inválida na grade semanal.' };
+  }
+  var temSemHist = (envObj.semana_historico_editada !== undefined && envObj.semana_historico_editada !== null) ||
+    (gEnv.semana_historico_editada !== undefined && gEnv.semana_historico_editada !== null);
+  if (temSemHist && opGradeVal !== 'editar_historico') {
+    return { ok: false, codigo: 'operacao_invalida', erro: 'Operação de histórico exige operacao_grade explícita.' };
+  }
+  var valDtPac = _qdrValidarDatasGradePayload_(envObj);
+  if (!valDtPac.ok) return valDtPac;
+
+  var baseOrig = _qdrHigienizarGradeSemanalProf_(docOrig && docOrig.grade_semanal, null);
+  var histOrig = baseOrig.historico_semanas || [];
+
+  if (opGradeVal === 'editar_historico') {
+    var alvoBruto = gEnv.semana_historico_editada || envObj.semana_historico_editada;
+    var idAlvo = (alvoBruto && typeof alvoBruto === 'object' && alvoBruto.id_semana !== undefined && alvoBruto.id_semana !== null)
+      ? String(alvoBruto.id_semana).trim()
+      : '';
+    if (!alvoBruto || typeof alvoBruto !== 'object' || !idAlvo) {
+      return { ok: false, codigo: 'semana_nao_encontrada', erro: 'Semana do histórico não informada.' };
+    }
+    var achouIdx = -1;
+    for (var i = 0; i < histOrig.length; i++) {
+      if (histOrig[i].id_semana === idAlvo) { achouIdx = i; break; }
+    }
+    if (achouIdx === -1) {
+      return { ok: false, codigo: 'semana_nao_encontrada', erro: 'Semana do histórico não encontrada.' };
+    }
+    if (histOrig[achouIdx].autoria === 'profissional') {
+      return { ok: false, codigo: 'autoria_profissional', erro: 'Esta semana foi consolidada em sessão pelo profissional e não pode ser alterada.' };
+    }
+  } else if (opGradeVal === 'fechar_semana') {
+    if (histOrig.length >= 52 && histOrig.every(function (h) { return h && h.autoria === 'profissional'; })) {
+      return { ok: false, codigo: 'limite_historico', erro: 'O limite de 52 semanas consolidadas pelo profissional foi atingido.' };
+    }
+  }
+
+  return { ok: true, operacao_grade: opGradeVal };
+}
+
 function _qdrMesclarGradePaciente_(gradeOrig, envPayload, agoraCarimbo) {
   var base = _qdrHigienizarGradeSemanalProf_(gradeOrig, null);
   var configBlindada = base.config; // Trava 1: config do profissional (incluindo notas_terapeuta e vínculos GAS) é 100% imutável pelo paciente
   var envObj = envPayload && typeof envPayload === 'object' ? envPayload : {};
   var gEnv = envObj.grade_semanal && typeof envObj.grade_semanal === 'object' ? envObj.grade_semanal : envObj;
-  var opGrade = String(envObj.operacao_grade || gEnv.operacao_grade || '').trim();
+  var opGrade = _qdrExtrairOpGradePaciente_(envObj, gEnv);
+  var semAtualEnv = (gEnv.semana_atual && typeof gEnv.semana_atual === 'object')
+    ? gEnv.semana_atual
+    : ((envObj.semana_atual && typeof envObj.semana_atual === 'object') ? envObj.semana_atual : null);
 
   var semanaAtual = JSON.parse(JSON.stringify(base.semana_atual));
   var historico = JSON.parse(JSON.stringify(base.historico_semanas || []));
 
-  if (opGrade === 'editar_historico' || ((gEnv.semana_historico_editada || envObj.semana_historico_editada) && !gEnv.semana_atual)) {
-    // Preserva 100% semana_atual em preenchimento e atualiza apenas a semana histórica editada no Drawer isolado
+  if (opGrade === 'editar_historico') {
+    // Preserva 100% semana_atual em preenchimento e atualiza exclusivamente semana existente com autoria !== 'profissional' (VAC-020)
     var alvoBruto = gEnv.semana_historico_editada || envObj.semana_historico_editada;
-    if (alvoBruto && typeof alvoBruto === 'object') {
-      var alvoLimpo = _qdrGradeHigienizarSemana_(alvoBruto, configBlindada, historico.length + 1, 'paciente', agoraCarimbo);
-      alvoLimpo.editado_em = agoraCarimbo;
-      alvoLimpo.autoria = 'paciente';
+    var idAlvoM = (alvoBruto && typeof alvoBruto === 'object' && alvoBruto.id_semana !== undefined && alvoBruto.id_semana !== null)
+      ? String(alvoBruto.id_semana).trim()
+      : '';
+    if (idAlvoM) {
       var achouIdx = -1;
       for (var i = 0; i < historico.length; i++) {
-        if (historico[i].id_semana === alvoLimpo.id_semana) { achouIdx = i; break; }
+        if (historico[i].id_semana === idAlvoM) { achouIdx = i; break; }
       }
-      if (achouIdx >= 0) {
+      if (achouIdx >= 0 && historico[achouIdx].autoria !== 'profissional') {
+        var alvoLimpo = _qdrGradeHigienizarSemana_(alvoBruto, configBlindada, achouIdx + 1, 'paciente', agoraCarimbo);
+        alvoLimpo.id_semana = historico[achouIdx].id_semana;
+        alvoLimpo.editado_em = agoraCarimbo;
+        alvoLimpo.autoria = 'paciente';
         alvoLimpo.fechado_em = historico[achouIdx].fechado_em || agoraCarimbo;
         historico[achouIdx] = alvoLimpo;
-      } else if (historico.length < 52) {
-        alvoLimpo.fechado_em = alvoLimpo.fechado_em || agoraCarimbo;
-        historico.push(alvoLimpo);
       }
     }
   } else if (opGrade === 'fechar_semana') {
-    var paraFechar = gEnv.semana_atual
-      ? _qdrGradeHigienizarSemana_(gEnv.semana_atual, configBlindada, historico.length + 1, 'paciente', agoraCarimbo)
-      : semanaAtual;
+    var paraFechar = semAtualEnv
+      ? _qdrGradeHigienizarSemana_(semAtualEnv, configBlindada, historico.length + 1, 'paciente', agoraCarimbo)
+      : JSON.parse(JSON.stringify(semanaAtual));
     paraFechar.fechado_em = agoraCarimbo;
     paraFechar.atualizado_em = agoraCarimbo;
     paraFechar.autoria = 'paciente';
@@ -15147,10 +15206,31 @@ function _qdrMesclarGradePaciente_(gradeOrig, envPayload, agoraCarimbo) {
     for (var j = 0; j < historico.length; j++) {
       if (historico[j].id_semana === paraFechar.id_semana) { idxExist = j; break; }
     }
-    if (idxExist >= 0) historico[idxExist] = paraFechar;
-    else {
-      if (historico.length >= 52) historico.shift();
-      historico.push(paraFechar);
+    if (idxExist >= 0 && historico[idxExist].autoria !== 'profissional') {
+      historico[idxExist] = paraFechar;
+    } else {
+      if (idxExist >= 0 && historico[idxExist].autoria === 'profissional') {
+        var prefPac = String(paraFechar.id_semana || 'sem').slice(0, 50);
+        var sufPac = 1;
+        var idPacNovo = prefPac + '_pac_' + sufPac;
+        while (historico.some(function (h) { return h && h.id_semana === idPacNovo; })) {
+          sufPac++;
+          idPacNovo = prefPac + '_pac_' + sufPac;
+        }
+        paraFechar.id_semana = idPacNovo;
+      }
+      if (historico.length >= 52) {
+        var idxEvict = -1;
+        for (var k = 0; k < historico.length; k++) {
+          if (historico[k].autoria !== 'profissional') { idxEvict = k; break; }
+        }
+        if (idxEvict >= 0) {
+          historico.splice(idxEvict, 1);
+          historico.push(paraFechar);
+        }
+      } else {
+        historico.push(paraFechar);
+      }
     }
     var proxIni = _qdrGradeSomarDiasIso_(paraFechar.inicio_iso, 7) || paraFechar.inicio_iso;
     var proxFim = _qdrGradeSomarDiasIso_(proxIni, 6) || proxIni;
@@ -15171,10 +15251,10 @@ function _qdrMesclarGradePaciente_(gradeOrig, envPayload, agoraCarimbo) {
       editado_em: '',
       autoria: 'paciente'
     };
-  } else {
+  } else if (opGrade === '' || opGrade === 'salvar_semana_atual') {
     // Trava 1: rascunho da semana_atual jamais apaga nem reescreve historico_semanas (nem autoria 'profissional')
-    if (gEnv.semana_atual && typeof gEnv.semana_atual === 'object') {
-      semanaAtual = _qdrGradeHigienizarSemana_(gEnv.semana_atual, configBlindada, 1, 'paciente', agoraCarimbo);
+    if (semAtualEnv) {
+      semanaAtual = _qdrGradeHigienizarSemana_(semAtualEnv, configBlindada, 1, 'paciente', agoraCarimbo);
       semanaAtual.atualizado_em = agoraCarimbo;
       semanaAtual.autoria = 'paciente';
     }
@@ -16316,17 +16396,22 @@ function salvarMeuQuadro(sigla, dados) {
   }
 
   var envPacEfetivo = (d.doc && typeof d.doc === 'object')
-    ? Object.assign({}, d.doc, d.operacao_grade !== undefined ? { operacao_grade: d.operacao_grade } : {}, d.semana_historico_editada !== undefined ? { semana_historico_editada: d.semana_historico_editada } : {})
+    ? Object.assign(
+        {},
+        d.doc,
+        d.operacao_grade !== undefined
+          ? {
+              operacao_grade: (d.doc.operacao_grade !== undefined && d.doc.operacao_grade !== null && String(d.operacao_grade).trim() !== String(d.doc.operacao_grade).trim())
+                ? '__divergente__'
+                : d.operacao_grade
+            }
+          : {},
+        d.semana_historico_editada !== undefined ? { semana_historico_editada: d.semana_historico_editada } : {}
+      )
     : d;
   if (docOrig.modelo === 'grade_semanal') {
-    var opGradeVal = String(envPacEfetivo.operacao_grade !== undefined && envPacEfetivo.operacao_grade !== null
-      ? envPacEfetivo.operacao_grade
-      : ((envPacEfetivo.grade_semanal && envPacEfetivo.grade_semanal.operacao_grade) || '')).trim();
-    if (opGradeVal !== '' && opGradeVal !== 'salvar_semana_atual' && opGradeVal !== 'fechar_semana' && opGradeVal !== 'editar_historico') {
-      return { ok: false, codigo: 'operacao_invalida', erro: 'Operação inválida na grade semanal.' };
-    }
-    var valDtPac = _qdrValidarDatasGradePayload_(envPacEfetivo);
-    if (!valDtPac.ok) return valDtPac;
+    var valOpPac = _qdrValidarOperacaoGradePaciente_(docOrig, envPacEfetivo);
+    if (!valOpPac.ok) return valOpPac;
   }
 
   var agora = _lemAgora_();
