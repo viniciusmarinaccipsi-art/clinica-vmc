@@ -10150,9 +10150,10 @@ function vmcFecharSobreposicoes_() {
   ['.p5-modal-overlay', '.hist-modal-overlay', '.pev-modal-overlay', '.p11-mov', '.rr-submodal-overlay', '#sairFolha'].forEach(function (sel) {
     document.querySelectorAll(sel).forEach(function (m) { m.classList.remove('show'); });
   });
-  ['histModalConteudo', 'eschModalConteudo', 'rrSubmodalBody', 'pevModalLista', 'bibCorpo', 'gasAvalCorpo', 'prtConsolCorpo', 'qdrGradeHistCorpo'].forEach(function (id) { // 19.3 + 21.6 + 21.8.0 + 21.8.2
+  ['histModalConteudo', 'eschModalConteudo', 'rrSubmodalBody', 'pevModalLista', 'bibCorpo', 'gasAvalCorpo', 'gasAvalAcoes', 'prtConsolCorpo', 'prtConsolAcoes', 'qdrGradeHistCorpo', 'qdrGradeHistAcoes'].forEach(function (id) { // 19.3 + 21.6 + 21.8.0 + 21.8.2
     const el = document.getElementById(id); if (el) el.innerHTML = '';
   });
+  if (typeof qdrGradeFecharDrawerHist_ === 'function') qdrGradeFecharDrawerHist_();
   if (typeof pacMenuGerenciarFechar_ === 'function') pacMenuGerenciarFechar_(false);
   if (typeof gasMenuFechar_ === 'function') gasMenuFechar_(false);
   var hData = document.getElementById('histModalData'), hHum = document.getElementById('histModalHumor'), hEmo = document.getElementById('histModalEmoji');
@@ -11222,6 +11223,7 @@ function loginConcluir_(tipo, resposta) {
   ANAM_PROF_STATE = { sigla: '', nome: '', dados: null };
   descartarCachesPaciente_();
   if (typeof pacMenuGerenciarFechar_ === 'function') pacMenuGerenciarFechar_(false);
+  if (typeof gasZerar_ === 'function') gasZerar_();
   if (typeof qdrZerar_ === 'function') qdrZerar_();
   prtZerar_();
   histFecharModal();
@@ -12530,6 +12532,8 @@ function profCarimbarContextoPac_(sigla, resp) {
   if (resp.anamnese) marcar(resp.anamnese);
   if (Array.isArray(resp.automonitoramento)) resp.automonitoramento.forEach(marcar);
   if (Array.isArray(resp.escalas)) resp.escalas.forEach(marcar);
+  if (Array.isArray(resp.planos_gas)) resp.planos_gas.forEach(marcar);
+  if (Array.isArray(resp.quadros_clinicos)) resp.quadros_clinicos.forEach(marcar);
 }
 
 function profAnamBarraAcoesHtml_(siglaOpt) {
@@ -12570,6 +12574,9 @@ function vmcSincronizarSwitchesPrivacidade_(focoIdOpt) {
   });
   if (focoIdOpt !== 'qdrSwDados' && typeof secaoAtivaId === 'function' && secaoAtivaId() === 'sec-prof-quadros' && typeof PROF_SESSAO !== 'undefined' && PROF_SESSAO && typeof qdrProfRender_ === 'function') {
     qdrProfRender_();
+  }
+  if (typeof QDR_GRADE_DRAWER !== 'undefined' && QDR_GRADE_DRAWER && QDR_GRADE_DRAWER.aberto && typeof qdrGradeRenderDrawerHist_ === 'function') {
+    qdrGradeRenderDrawerHist_();
   }
   var anamCont = document.getElementById('profAnamConteudo');
   if (anamCont && typeof PROF_SESSAO !== 'undefined' && PROF_SESSAO) {
@@ -30614,7 +30621,9 @@ function prtZerar_() {
   PRT.gerandoIA = ''; PRT.iaIdNotas = ''; PRT.iaIdEvo = ''; PRT.evoSubstituirIA = false; PRT.notasSubstituirIA = false; PRT.iaModo = ''; PRT.iaMenu = ''; PRT.conferindoBatch = ''; // 21.4.3 + 21.4.5 + 21.5.1 + 21.7.1
   PRT.fonteMudou = {}; PRT.notasAutoStatus = {}; PRT.notasAutoHora = {}; PRT.notasAutoVooPorSid = {}; PRT.notasAutoPendPorSid = {}; PRT.notasAutoPausarPorSid = {}; // 21.7.3 + 21.7.3.1
   PRT.ocultarDados = false; PRT.modoFocado = false; PRT.evoRevisar = {}; prtAplicarFoco_(); PRT_RT_RANGE = null; // 21.4.4 (1B)
-  ['prtSwDados', 'prtListaSwDados', 'escpSwDados', 'pevSwDados', 'gasSwDados', 'anamSwDados', 'histSwDados'].forEach(function (idSw) {
+  if (typeof QDR_PROF !== 'undefined' && QDR_PROF) QDR_PROF.ocultarDados = false;
+  if (typeof GAS_PROF !== 'undefined' && GAS_PROF) GAS_PROF.ocultarDados = false;
+  ['prtSwDados', 'prtListaSwDados', 'escpSwDados', 'pevSwDados', 'gasSwDados', 'anamSwDados', 'histSwDados', 'qdrSwDados'].forEach(function (idSw) {
     var elSw = document.getElementById(idSw);
     if (elSw) elSw.setAttribute('aria-checked', 'true');
   });
@@ -31061,9 +31070,37 @@ function prtMascararNomePacienteTexto_(texto, opcoes) {
   if (typeof ANAM_PROF_STATE !== 'undefined' && ANAM_PROF_STATE && ANAM_PROF_STATE.nome && ((sigUp && bateSig(ANAM_PROF_STATE.sigla)) || (!sigUp && !temExtrasOpt && ANAM_PROF_STATE.sigla))) {
     emp(ANAM_PROF_STATE.nome);
   }
-  if (typeof QDR_PROF !== 'undefined' && QDR_PROF && QDR_PROF.quadroMeta) {
-    var qm = QDR_PROF.quadroMeta, sigQ = String(qm.sigla || QDR_PROF.sigla || '').trim();
-    if ((sigUp && (!sigQ || bateSig(sigQ))) || (!sigUp && (!temSigOpt || !sigQ))) { emp(qm.paciente_nome); emp(qm.nome_paciente); }
+  if (typeof GAS_PROF !== 'undefined' && GAS_PROF && GAS_PROF.pacienteNome) {
+    var sigGp = String(GAS_PROF.sigla || '').trim();
+    if ((sigUp && (!sigGp || bateSig(sigGp))) || (!sigUp && (!temSigOpt || !sigGp))) emp(GAS_PROF.pacienteNome);
+  }
+  if (sigUp && typeof gasPlanosDoPaciente_ === 'function') {
+    (gasPlanosDoPaciente_(sig) || []).forEach(function (plG) {
+      if (!plG) return;
+      var sPl = String(plG.sigla || plG._vmcSigla || (typeof GAS_PROF !== 'undefined' && GAS_PROF && GAS_PROF.sigla) || '').trim();
+      if (!sPl || bateSig(sPl)) { emp(plG.paciente_nome); emp(plG.nome_paciente); emp(plG._vmcNome); }
+    });
+  }
+  if (typeof QDR_PROF !== 'undefined' && QDR_PROF) {
+    if (QDR_PROF.quadroMeta) {
+      var qm = QDR_PROF.quadroMeta, sigQ = String(qm.sigla || qm._vmcSigla || QDR_PROF.sigla || '').trim();
+      if ((sigUp && (!sigQ || bateSig(sigQ))) || (!sigUp && (!temSigOpt || !sigQ))) { emp(qm.paciente_nome); emp(qm.nome_paciente); emp(qm._vmcNome); }
+    }
+    if (QDR_PROF.doc) {
+      var dcQ = QDR_PROF.doc, sigDc = String(dcQ.sigla || dcQ._vmcSigla || (QDR_PROF.quadroMeta && QDR_PROF.quadroMeta.sigla) || QDR_PROF.sigla || '').trim();
+      if ((sigUp && (!sigDc || bateSig(sigDc))) || (!sigUp && (!temSigOpt || !sigDc))) { emp(dcQ.paciente_nome); emp(dcQ.nome_paciente); emp(dcQ._vmcNome); }
+    }
+    if (QDR_PROF.pacienteNome) {
+      var sigQp = String(QDR_PROF.sigla || '').trim();
+      if ((sigUp && (!sigQp || bateSig(sigQp))) || (!sigUp && (!temSigOpt || !sigQp))) emp(QDR_PROF.pacienteNome);
+    }
+  }
+  if (sigUp && typeof qdrQuadrosDoPaciente_ === 'function') {
+    (qdrQuadrosDoPaciente_(sig) || []).forEach(function (qi) {
+      if (!qi) return;
+      var sQi = String(qi.sigla || qi._vmcSigla || '').trim();
+      if (!sQi || bateSig(sQi)) { emp(qi.paciente_nome); emp(qi.nome_paciente); emp(qi._vmcNome); }
+    });
   }
   if (opcoes && Array.isArray(opcoes.nomesExtras)) opcoes.nomesExtras.forEach(emp);
   if (!brutos.length) return s;
@@ -34281,6 +34318,8 @@ async function finMeuPedirRecibo_() {
 var GAS_PROF = {
   visao: 'geral', // 'geral' | 'form' | 'detalhe'
   sigla: '',
+  pacienteNome: '',
+  ocultarDados: false,
   planoId: '',
   busca: '',
   filtroStatus: 'ativo',
@@ -34309,6 +34348,7 @@ var GAS_PAC = {
   etapa: 'boas_vindas', // 'boas_vindas' | 'meta' | 'revisao' | 'evolucao'
   metaIdx: 0,
   respostas: {}, // { meta_id: 0..4 }
+  detalhes: {}, // { meta_id: { intensidade, contexto, nota_curta } }
   pedindoPular: false,
   enviando: false,
   erro: '',
@@ -34324,14 +34364,16 @@ var GAS_ROTULOS_NIVEL = {
 };
 
 function gasZerar_() {
-  GAS_PROF.visao = 'geral'; GAS_PROF.sigla = ''; GAS_PROF.planoId = ''; GAS_PROF.busca = ''; GAS_PROF.filtroStatus = 'ativo';
+  GAS_PROF.visao = 'geral'; GAS_PROF.sigla = ''; GAS_PROF.pacienteNome = ''; GAS_PROF.ocultarDados = false; GAS_PROF.planoId = ''; GAS_PROF.busca = ''; GAS_PROF.filtroStatus = 'ativo';
   GAS_PROF.periodoSvg = 'tudo'; GAS_PROF.metaFiltroSvg = 'todas'; GAS_PROF.volta = null; GAS_PROF.msg = null;
   GAS_PROF.confirmarStatus = ''; GAS_PROF.confirmarExcluirPlano = false; GAS_PROF.confirmarExcluirResp = '';
   GAS_PROF.gerandoIa = ''; GAS_PROF.batchJobId = ''; GAS_PROF.menuAcoes = false; GAS_PROF.menuAcoesTeclado = false; GAS_PROF.form = null; GAS_PROF.aval = null;
   GAS_PAC.carregando = false; GAS_PAC.planos = []; GAS_PAC.hoje = ''; GAS_PAC.planoId = '';
-  GAS_PAC.etapa = 'boas_vindas'; GAS_PAC.metaIdx = 0; GAS_PAC.respostas = {}; GAS_PAC.pedindoPular = false;
+  GAS_PAC.etapa = 'boas_vindas'; GAS_PAC.metaIdx = 0; GAS_PAC.respostas = {}; GAS_PAC.detalhes = {}; GAS_PAC.pedindoPular = false;
   GAS_PAC.enviando = false; GAS_PAC.erro = ''; GAS_PAC.msgOk = '';
   GAS_PLANOS_CACHE = {};
+  if (typeof gasAvalFechar_ === 'function') gasAvalFechar_();
+  if (typeof gasMenuFechar_ === 'function') gasMenuFechar_(false);
   var c1 = document.getElementById('gasProfConteudo'), c2 = document.getElementById('gasPacConteudo');
   if (c1) c1.innerHTML = '';
   if (c2) c2.innerHTML = '';
@@ -34381,8 +34423,45 @@ function gasPlanosDoPaciente_(sigla) {
   return [];
 }
 
+function gasCarimbarPlanosPac_(sigla, listaPlanos) {
+  var sig = String(sigla || '').trim();
+  var sigUp = sig.toUpperCase();
+  if (!sigUp || !Array.isArray(listaPlanos)) return;
+  var nm = typeof gasNomePacientePorSigla_ === 'function' ? String(gasNomePacientePorSigla_(sig) || '').trim() : '';
+  if (nm && nm.toUpperCase() === sigUp) nm = '';
+  if (nm && GAS_PROF && String(GAS_PROF.sigla || '').trim().toUpperCase() === sigUp) GAS_PROF.pacienteNome = nm;
+  listaPlanos.forEach(function (pl) {
+    if (!pl || typeof pl !== 'object') return;
+    var nmPl = nm || String(pl.paciente_nome || pl.nome_paciente || pl._vmcNome || '').trim();
+    try {
+      Object.defineProperty(pl, '_vmcSigla', { value: sig, enumerable: false, configurable: true, writable: true });
+      if (nmPl && nmPl.toUpperCase() !== sigUp) {
+        Object.defineProperty(pl, '_vmcNome', { value: nmPl, enumerable: false, configurable: true, writable: true });
+      }
+    } catch (e) {}
+  });
+}
+
+function gasExtrasNome_(sigla, plOpt) {
+  var sigUp = String(sigla || '').trim().toUpperCase();
+  var bate = function (c) { var cu = String(c || '').trim().toUpperCase(); return !sigUp || !cu || cu === sigUp; };
+  var out = [];
+  var add = function (v) {
+    var s = String(v || '').trim();
+    if (s && (!sigUp || s.toUpperCase() !== sigUp) && out.indexOf(s) === -1) out.push(s);
+  };
+  if (plOpt && bate(plOpt.sigla || plOpt._vmcSigla || (GAS_PROF && GAS_PROF.sigla))) {
+    add(plOpt.paciente_nome); add(plOpt.nome_paciente); add(plOpt._vmcNome);
+  }
+  if (GAS_PROF && GAS_PROF.pacienteNome && bate(GAS_PROF.sigla)) {
+    add(GAS_PROF.pacienteNome);
+  }
+  return out;
+}
+
 function gasSincronizarDeHis_(sigla) {
   if (!HIS.dados || !Array.isArray(HIS.dados.planos_gas)) return;
+  gasCarimbarPlanosPac_(sigla, HIS.dados.planos_gas);
   GAS_PLANOS_CACHE[String(sigla || '').trim().toUpperCase()] = HIS.dados.planos_gas;
   if (PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.sigla === sigla) {
     PROF_PACIENTE_SEL.planos_gas = HIS.dados.planos_gas;
@@ -34395,6 +34474,7 @@ function gasAplicarRespostaServidor_(sigla, resp) {
   if (!resp || !resp.ok) return;
   var sigKey = String(sigla || '').trim().toUpperCase();
   if (Array.isArray(resp.planos_gas)) {
+    gasCarimbarPlanosPac_(sigla, resp.planos_gas);
     GAS_PLANOS_CACHE[sigKey] = resp.planos_gas;
     if (PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.sigla === sigla) PROF_PACIENTE_SEL.planos_gas = resp.planos_gas;
     if (PROF_PACIENTES_MEM[sigla]) PROF_PACIENTES_MEM[sigla].planos_gas = resp.planos_gas;
@@ -34952,10 +35032,11 @@ function gasSvgPorMetaDetalhe_(pl) {
   }).join('');
 
   var legenda = [];
+  var extrasDetMeta = gasExtrasNome_(GAS_PROF.sigla, pl);
   var linhas = metasAtivas.map(function (m, idx) {
     if (filtro !== 'todas' && filtro !== m.id) return '';
     var cor = cores[idx % cores.length];
-    legenda.push('<span class="gas-leg-item"><svg class="gas-leg-cor" width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><line x1="1" y1="6" x2="23" y2="6" stroke="' + cor + '" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="6" r="3.3" fill="var(--c-surface)" stroke="' + cor + '" stroke-width="1.7"/></svg><span>Meta ' + m.ordem + ': ' + esc(prtMascararSeOculto_(m.titulo, PRT.ocultarDados, GAS_PROF.sigla)) + '</span></span>');
+    legenda.push('<span class="gas-leg-item"><svg class="gas-leg-cor" width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><line x1="1" y1="6" x2="23" y2="6" stroke="' + cor + '" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="6" r="3.3" fill="var(--c-surface)" stroke="' + cor + '" stroke-width="1.7"/></svg><span>Meta ' + m.ordem + ': ' + esc(prtMascararSeOculto_(m.titulo, !!(PRT.ocultarDados || GAS_PROF.ocultarDados), GAS_PROF.sigla, extrasDetMeta)) + '</span></span>');
     var pts = [{ x: xDe(0), y: yDe(m.nivel_inicial), tip: 'Meta ' + m.ordem + ' (Partida): ' + (m.nivel_inicial > 0 ? '+' + m.nivel_inicial : m.nivel_inicial), ini: true }];
     avals.forEach(function (av, aIdx) {
       var item = (av.metas || []).filter(function (x) { return x.meta_id === m.id; })[0];
@@ -35003,6 +35084,7 @@ function gasProfAbrirVisaoGeral() {
   if (!PROF_SESSAO) return;
   GAS_PROF.visao = 'geral';
   GAS_PROF.sigla = '';
+  GAS_PROF.pacienteNome = '';
   GAS_PROF.planoId = '';
   GAS_PROF.msg = null;
   abrirSecao('sec-prof-gas');
@@ -35037,6 +35119,9 @@ async function gasAbrirDetalhe_(sigla, planoId, volta) {
   await gasGarantirPlanosCarregados_(sigla);
   GAS_PROF.visao = 'detalhe';
   GAS_PROF.sigla = sigla;
+  var nmDet = gasNomePacientePorSigla_(sigla);
+  GAS_PROF.pacienteNome = (nmDet && nmDet.toUpperCase() !== String(sigla).trim().toUpperCase()) ? nmDet : '';
+  gasCarimbarPlanosPac_(sigla, gasPlanosDoPaciente_(sigla));
   GAS_PROF.planoId = planoId;
   GAS_PROF.volta = volta || { secao: 'sec-prof-gas' };
   GAS_PROF.periodoSvg = 'tudo';
@@ -35085,9 +35170,29 @@ function gasVoltarDeProf_() {
 }
 
 function gasNomePacientePorSigla_(sigla) {
-  if (PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.sigla === sigla && PROF_PACIENTE_SEL.nome) return PROF_PACIENTE_SEL.nome;
-  var p = (PROF_LISTA || []).filter(function (x) { return x.sigla === sigla; })[0];
-  return (p && (p.nome_completo || p.sigla)) || sigla;
+  var sig = String(sigla || '').trim();
+  var sigUp = sig.toUpperCase();
+  if (!sigUp) return '';
+  if (PROF_PACIENTE_SEL && String(PROF_PACIENTE_SEL.sigla || '').trim().toUpperCase() === sigUp) {
+    var nmSel = String((PROF_PACIENTE_SEL.anamnese && PROF_PACIENTE_SEL.anamnese.nome_completo) || PROF_PACIENTE_SEL.nome || '').trim();
+    if (nmSel) return nmSel;
+  }
+  var mem = typeof vmcPacMemPorSigla_ === 'function' ? vmcPacMemPorSigla_(sig) : null;
+  if (mem) {
+    var nmMem = String((mem.anamnese && mem.anamnese.nome_completo) || mem.nome_cadastro || mem.nome || '').trim();
+    if (nmMem) return nmMem;
+  }
+  var p = (PROF_LISTA || []).filter(function (x) { return x && String(x.sigla || '').trim().toUpperCase() === sigUp; })[0];
+  if (p && p.nome_completo) return p.nome_completo;
+  if (GAS_PROF && GAS_PROF.pacienteNome && String(GAS_PROF.sigla || '').trim().toUpperCase() === sigUp) return GAS_PROF.pacienteNome;
+  var cac = GAS_PLANOS_CACHE[sigUp];
+  if (Array.isArray(cac)) {
+    for (var i = 0; i < cac.length; i++) {
+      var nmPl = cac[i] && String(cac[i].paciente_nome || cac[i].nome_paciente || cac[i]._vmcNome || '').trim();
+      if (nmPl && nmPl.toUpperCase() !== sigUp) return nmPl;
+    }
+  }
+  return sig;
 }
 
 function gasProfRender_() {
@@ -35274,6 +35379,8 @@ function gasIniciarForm_(sigla, plExistente, volta) {
   if (!metas.length) metas = [gasMetaVazia_(novoId.slice(0, 24), 1)];
 
   GAS_PROF.sigla = sigla;
+  var nmForm = gasNomePacientePorSigla_(sigla);
+  GAS_PROF.pacienteNome = (nmForm && nmForm.toUpperCase() !== String(sigla).trim().toUpperCase()) ? nmForm : '';
   GAS_PROF.planoId = plExistente ? plExistente.id : '';
   GAS_PROF.volta = volta || { secao: 'sec-prof-gas' };
   GAS_PROF.visao = 'form';
@@ -37394,7 +37501,7 @@ var QDR_MODELOS = {
 };
 
 var QDR_PROF = {
-  visao: 'geral', sigla: '', quadroId: '', busca: '', filtroStatus: 'ativo',
+  visao: 'geral', sigla: '', pacienteNome: '', quadroId: '', busca: '', filtroStatus: 'ativo',
   volta: null, msg: null, msgSessao: null, ocultarDados: false,
   mostrandoBib: false, bibEscopo: 'paciente', bibSessaoId: '',
   menuMais: false, menuIaSessao: false, modeloIaSessao: 'mapa_clinico',
@@ -37437,7 +37544,7 @@ function qdrRascLimparSessao_(perfil, qid) {
 
 function qdrZerar_() {
   qdrRascLimparSessao_('', '');
-  QDR_PROF.visao = 'geral'; QDR_PROF.sigla = ''; QDR_PROF.quadroId = ''; QDR_PROF.busca = '';
+  QDR_PROF.visao = 'geral'; QDR_PROF.sigla = ''; QDR_PROF.pacienteNome = ''; QDR_PROF.quadroId = ''; QDR_PROF.busca = '';
   QDR_PROF.filtroStatus = 'ativo'; QDR_PROF.volta = null; QDR_PROF.msg = null; QDR_PROF.msgSessao = null;
   QDR_PROF.ocultarDados = false; QDR_PROF.mostrandoBib = false; QDR_PROF.bibEscopo = 'paciente';
   QDR_PROF.bibSessaoId = ''; QDR_PROF.menuMais = false; QDR_PROF.menuIaSessao = false;
@@ -37474,9 +37581,52 @@ function qdrQuadrosDoPaciente_(sigla) {
   return [];
 }
 
+function qdrCarimbarMetaPac_(sigla, metaOuLista) {
+  var sig = String(sigla || '').trim();
+  var sigUp = sig.toUpperCase();
+  if (!sigUp || !metaOuLista) return;
+  var nm = typeof vmcResolverNomePacPorSiglaPdf_ === 'function' ? String(vmcResolverNomePacPorSiglaPdf_(sig) || '').trim() : '';
+  if (nm && nm.toUpperCase() === sigUp) nm = '';
+  if (nm && QDR_PROF && String(QDR_PROF.sigla || '').trim().toUpperCase() === sigUp) QDR_PROF.pacienteNome = nm;
+  var itens = Array.isArray(metaOuLista) ? metaOuLista : [metaOuLista];
+  itens.forEach(function (q) {
+    if (!q || typeof q !== 'object') return;
+    var nmQ = nm || String(q.paciente_nome || q.nome_paciente || q._vmcNome || '').trim();
+    try {
+      Object.defineProperty(q, '_vmcSigla', { value: sig, enumerable: false, configurable: true, writable: true });
+      if (nmQ && nmQ.toUpperCase() !== sigUp) {
+        Object.defineProperty(q, '_vmcNome', { value: nmQ, enumerable: false, configurable: true, writable: true });
+      }
+    } catch (e) {}
+  });
+}
+
+function qdrGradeExtrasNome_(sigla, qOpt, docOpt) {
+  var sigUp = String(sigla || '').trim().toUpperCase();
+  var bate = function (c) { var cu = String(c || '').trim().toUpperCase(); return !sigUp || !cu || cu === sigUp; };
+  var qm = qOpt || (typeof QDR_PROF !== 'undefined' && QDR_PROF && QDR_PROF.quadroMeta) || null;
+  var dc = docOpt || (typeof QDR_PROF !== 'undefined' && QDR_PROF && QDR_PROF.doc) || null;
+  var out = [];
+  var add = function (v) {
+    var s = String(v || '').trim();
+    if (s && (!sigUp || s.toUpperCase() !== sigUp) && out.indexOf(s) === -1) out.push(s);
+  };
+  if (qm && bate(qm.sigla || qm._vmcSigla || (typeof QDR_PROF !== 'undefined' && QDR_PROF && QDR_PROF.sigla))) {
+    add(qm.paciente_nome); add(qm.nome_paciente); add(qm._vmcNome);
+  }
+  if (dc && bate(dc.sigla || dc._vmcSigla || (qm && (qm.sigla || qm._vmcSigla)) || (typeof QDR_PROF !== 'undefined' && QDR_PROF && QDR_PROF.sigla))) {
+    add(dc.paciente_nome); add(dc.nome_paciente); add(dc._vmcNome);
+  }
+  if (typeof QDR_PROF !== 'undefined' && QDR_PROF && QDR_PROF.pacienteNome && bate(QDR_PROF.sigla)) {
+    add(QDR_PROF.pacienteNome);
+  }
+  return out;
+}
+
 function qdrSincronizarLista_(sigla, lista) {
   var sig = String(sigla || '').trim();
   if (!Array.isArray(lista)) return;
+  qdrCarimbarMetaPac_(sig, lista);
   if (PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.sigla === sig) {
     PROF_PACIENTE_SEL.quadros_clinicos = lista;
     if (HIS.dados) HIS.dados.quadros_clinicos = lista;
@@ -37790,8 +37940,9 @@ function qdrVoltaDecodificar_(cod) {
 function qdrCardResumoProfHtml_(sigla, q, volta, sessaoIdCtx) {
   var vCod = qdrVoltaCodificar_(volta);
   var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
-  var titCard = ocultar ? prtMascararSeOculto_(q.titulo, true, sigla) : q.titulo;
-  var resCard = q.resumo_curto ? (ocultar ? prtMascararSeOculto_(q.resumo_curto, true, sigla) : q.resumo_curto) : '';
+  var extrasCard = ocultar ? qdrGradeExtrasNome_(sigla, q, null) : [];
+  var titCard = ocultar ? prtMascararSeOculto_(q.titulo, true, sigla, extrasCard) : q.titulo;
+  var resCard = q.resumo_curto ? (ocultar ? prtMascararSeOculto_(q.resumo_curto, true, sigla, extrasCard) : q.resumo_curto) : '';
   var sub = [q.modelo_nome || q.modelo, q.escopo === 'sessao' ? 'Quadro de sessão' : 'Quadro do caso', 'v' + q.revisao];
   if (q.paciente_preencheu_em) sub.push('Preenchido pelo paciente em ' + prtQuandoBR_(q.paciente_preencheu_em));
   return '<div class="gas-card">' +
@@ -37811,7 +37962,7 @@ function qdrCardResumoProfHtml_(sigla, q, volta, sessaoIdCtx) {
 /* ---- 3. Visão Global (#profAtalhoQuadros -> #sec-prof-quadros) e Biblioteca de 20 Modelos ---- */
 function qdrProfAbrirVisaoGeral() {
   if (!PROF_SESSAO) return;
-  QDR_PROF.visao = 'geral'; QDR_PROF.sigla = ''; QDR_PROF.quadroId = '';
+  QDR_PROF.visao = 'geral'; QDR_PROF.sigla = ''; QDR_PROF.pacienteNome = ''; QDR_PROF.quadroId = '';
   QDR_PROF.mostrandoBib = false; QDR_PROF.msg = null; QDR_PROF.volta = null;
   abrirSecao('sec-prof-quadros');
   window.scrollTo(0, 0);
@@ -37821,6 +37972,8 @@ function qdrProfAbrirVisaoGeral() {
 async function qdrAbrirListaPaciente_(sigla, volta, abrirBib) {
   if (!PROF_SESSAO || !sigla) return;
   QDR_PROF.sigla = sigla;
+  var nmIni = typeof vmcResolverNomePacPorSiglaPdf_ === 'function' ? String(vmcResolverNomePacPorSiglaPdf_(sigla) || '').trim() : '';
+  QDR_PROF.pacienteNome = (nmIni && nmIni.toUpperCase() !== String(sigla).trim().toUpperCase()) ? nmIni : '';
   QDR_PROF.visao = 'paciente';
   QDR_PROF.volta = volta || { secao: 'sec-prof-quadros' };
   QDR_PROF.mostrandoBib = !!abrirBib;
@@ -37833,6 +37986,7 @@ async function qdrAbrirListaPaciente_(sigla, volta, abrirBib) {
     var r = await chamarServidor('profLerDadosPaciente', { siglaPaciente: sigla });
     if (r && r.ok) { profCarimbarContextoPac_(sigla, r); PROF_PACIENTES_MEM[sigla] = r; }
   }
+  qdrCarimbarMetaPac_(sigla, qdrQuadrosDoPaciente_(sigla));
   qdrProfRender_();
 }
 
@@ -37847,7 +38001,7 @@ function qdrVoltarProf_() {
   }
   if (!v || !v.secao || v.secao === 'sec-prof-quadros') {
     if (QDR_PROF.visao === 'detalhe' || QDR_PROF.visao === 'paciente') {
-      QDR_PROF.visao = 'geral'; QDR_PROF.sigla = ''; QDR_PROF.quadroId = '';
+      QDR_PROF.visao = 'geral'; QDR_PROF.sigla = ''; QDR_PROF.pacienteNome = ''; QDR_PROF.quadroId = '';
       qdrProfRender_();
       return;
     }
@@ -37937,9 +38091,13 @@ async function qdrAbrirDetalheBtn_(btn) {
 
 function qdrAbrirDetalheCarregado_(sigla, meta, doc, volta, msgTxt) {
   QDR_PROF.sigla = sigla;
+  var nmCar = typeof vmcResolverNomePacPorSiglaPdf_ === 'function' ? String(vmcResolverNomePacPorSiglaPdf_(sigla, [meta && meta.paciente_nome]) || '').trim() : '';
+  QDR_PROF.pacienteNome = (nmCar && nmCar.toUpperCase() !== String(sigla || '').trim().toUpperCase()) ? nmCar : '';
+  qdrCarimbarMetaPac_(sigla, meta);
   QDR_PROF.quadroId = meta.id;
   QDR_PROF.quadroMeta = meta;
   QDR_PROF.doc = JSON.parse(JSON.stringify(doc || {}));
+  qdrCarimbarMetaPac_(sigla, QDR_PROF.doc);
   if (QDR_PROF.doc.modelo === 'grade_semanal') qdrGradeGarantirDoc_(QDR_PROF.doc);
   QDR_PROF.inicioJson = JSON.stringify(QDR_PROF.doc);
   QDR_PROF.gradeCfgAberta = false;
@@ -38211,13 +38369,13 @@ function qdrDetalheProfHtml_() {
   var q = QDR_PROF.quadroMeta, doc = QDR_PROF.doc, sig = QDR_PROF.sigla;
   var pInfo = (PROF_LISTA || []).filter(function (p) { return p.sigla === sig; })[0];
   var memP = vmcPacMemPorSigla_(sig);
+  var extrasDet = qdrGradeExtrasNome_(sig, q, doc);
   var nomeBruto = (pInfo && pInfo.nome_completo) ||
     ((PROF_PACIENTE_SEL && PROF_PACIENTE_SEL.sigla === sig && PROF_PACIENTE_SEL.nome) ? PROF_PACIENTE_SEL.nome : '') ||
     ((memP && ((memP.anamnese && memP.anamnese.nome_completo) || memP.nome_cadastro || memP.nome)) || '') ||
-    (q && q.paciente_nome) || sig;
+    extrasDet[0] || sig;
   var nomePac = qdrNomeSensivel_(nomeBruto);
   var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
-  var extrasDet = (q && q.paciente_nome) ? [q.paciente_nome] : [];
   var tituloCab = ocultar ? prtMascararSeOculto_(doc.titulo || q.titulo, true, sig, extrasDet) : (doc.titulo || q.titulo);
   var sujo = qdrMudouProf_();
   var revPend = q.revisao_ia === 'pendente';
@@ -38440,36 +38598,40 @@ function qdrTabelaProfHtml_(doc) {
 function qdrPreencherCamposDomProf_() {
   var doc = QDR_PROF.doc;
   if (!doc) return;
-  var elTit = document.getElementById('qdrCampoTitulo');
-  var elFoco = document.getElementById('qdrCampoFoco');
-  var elOri = document.getElementById('qdrCampoOrient');
-  if (elTit) elTit.value = doc.titulo || '';
-  if (elFoco) elFoco.value = doc.foco_terapeutico || '';
-  if (elOri) elOri.value = doc.orientacao_paciente || '';
+  var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var sig = String(QDR_PROF.sigla || (QDR_PROF.quadroMeta && QDR_PROF.quadroMeta.sigla) || '').trim();
+  var extras = ocultar ? qdrGradeExtrasNome_(sig, QDR_PROF.quadroMeta, doc) : [];
+  var setCampoTxt = function (el, val) {
+    if (!el) return;
+    var s = String(val || '');
+    el.value = ocultar ? prtMascararSeOculto_(s, true, sig, extras) : s;
+    el.readOnly = ocultar;
+  };
+  setCampoTxt(document.getElementById('qdrCampoTitulo'), doc.titulo || '');
+  setCampoTxt(document.getElementById('qdrCampoFoco'), doc.foco_terapeutico || '');
+  setCampoTxt(document.getElementById('qdrCampoOrient'), doc.orientacao_paciente || '');
   (doc.blocos || []).forEach(function (b, idx) {
-    var t1 = document.getElementById('qdrBlTit-' + idx);
-    var t2 = document.getElementById('qdrBlInst-' + idx);
-    var t3 = document.getElementById('qdrBlTxt-' + idx);
-    if (t1) t1.value = b.titulo || '';
-    if (t2) t2.value = b.instrucao || '';
-    if (t3) t3.value = b.texto_prof || '';
+    setCampoTxt(document.getElementById('qdrBlTit-' + idx), b.titulo || '');
+    setCampoTxt(document.getElementById('qdrBlInst-' + idx), b.instrucao || '');
+    setCampoTxt(document.getElementById('qdrBlTxt-' + idx), b.texto_prof || '');
   });
   document.querySelectorAll('[data-qdr-celp]').forEach(function (inp) {
     var p = String(inp.dataset.qdrCelp || '').split('|');
     var lin = (doc.linhas || [])[parseInt(p[0], 10)];
-    inp.value = (lin && lin.celulas_prof && lin.celulas_prof[p[1]] !== undefined) ? String(lin.celulas_prof[p[1]]) : '';
+    var vCel = (lin && lin.celulas_prof && lin.celulas_prof[p[1]] !== undefined) ? String(lin.celulas_prof[p[1]]) : '';
+    setCampoTxt(inp, vCel);
   });
   if (doc.modelo === 'grade_semanal') qdrGradePreencherDom_('prof');
 }
 
 function qdrEditarMetaCampo_(campo, valor) {
-  if (!QDR_PROF.doc) return;
+  if (!QDR_PROF.doc || QDR_PROF.ocultarDados || PRT.ocultarDados) return;
   QDR_PROF.doc[campo] = valor;
   qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
 }
 
 function qdrEditarBlocoProf_(idx, campo, valor) {
-  if (!QDR_PROF.doc || !QDR_PROF.doc.blocos[idx]) return;
+  if (!QDR_PROF.doc || !QDR_PROF.doc.blocos[idx] || QDR_PROF.ocultarDados || PRT.ocultarDados) return;
   QDR_PROF.doc.blocos[idx][campo] = valor;
   qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
 }
@@ -39646,7 +39808,7 @@ function qdrGradeParseOpcoesTexto_(txt, tetoNum, pol) {
   return out;
 }
 
-function qdrGradeContextoSugeridoItem_(calc, itCalc, metaGasOpt, ocultar, sig) {
+function qdrGradeContextoSugeridoItem_(calc, itCalc, metaGasOpt, ocultar, sig, extrasOpt) {
   var ants = (calc && Array.isArray(calc.antecedentes)) ? calc.antecedentes : [];
   if (!ants.length || !itCalc || itCalc.diasFora <= 0) return { valor: '', rotulo: '' };
   var subCfg = (metaGasOpt && metaGasOpt.subrelato_condicional && metaGasOpt.subrelato_condicional.ativo) ? metaGasOpt.subrelato_condicional : null;
@@ -39680,15 +39842,16 @@ function qdrGradeContextoSugeridoItem_(calc, itCalc, metaGasOpt, ocultar, sig) {
     if (cand0) { escolhido = ants[0]; valEscolhido = cand0; }
   }
   if (!escolhido || !valEscolhido) return { valor: '', rotulo: '' };
-  var titLimpo = ocultar ? prtMascararSeOculto_(escolhido.titulo, true, sig) : escolhido.titulo;
-  var valLimpo = ocultar ? prtMascararSeOculto_(valEscolhido, true, sig) : valEscolhido;
+  var extras = ocultar ? (Array.isArray(extrasOpt) && extrasOpt.length ? extrasOpt : qdrGradeExtrasNome_(sig)) : [];
+  var titLimpo = ocultar ? prtMascararSeOculto_(escolhido.titulo, true, sig, extras) : escolhido.titulo;
+  var valLimpo = ocultar ? prtMascararSeOculto_(valEscolhido, true, sig, extras) : valEscolhido;
   return {
     valor: valEscolhido,
     rotulo: titLimpo ? (titLimpo + ': ' + valLimpo) : valLimpo
   };
 }
 
-function qdrGradePainelTerapeutaHtml_(q, doc, sig) {
+function qdrGradePainelTerapeutaHtml_(q, doc, sig, extrasOpt) {
   var g = doc.grade_semanal;
   var hist = g.historico_semanas || [];
   var todasOpcoes = [{ ch: 'atual', sem: g.semana_atual, rot: 'Semana atual (' + lemDataBR_(g.semana_atual.inicio_iso) + ' a ' + lemDataBR_(g.semana_atual.fim_iso) + ')' }];
@@ -39698,6 +39861,7 @@ function qdrGradePainelTerapeutaHtml_(q, doc, sig) {
   var focoObj = todasOpcoes.filter(function (o) { return o.ch === QDR_PROF.gradeSemFoco; })[0] || todasOpcoes[0];
   var calc = qdrGradeCalcularSemana_(g.config, focoObj.sem);
   var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var extras = ocultar ? (Array.isArray(extrasOpt) && extrasOpt.length ? extrasOpt : qdrGradeExtrasNome_(sig, q, doc)) : [];
   var metasVincMapa = {};
   gasPlanosDoPaciente_(sig).forEach(function (pl) {
     (pl.metas || []).forEach(function (m) { metasVincMapa[pl.id + '|' + m.id] = m; metasVincMapa[m.id] = m; });
@@ -39717,12 +39881,13 @@ function qdrGradePainelTerapeutaHtml_(q, doc, sig) {
     '<div class="qdr-grade-kpis">' +
       calc.itens.map(function (it) {
         var nvTxt = it.nivelGasSugerido === null ? '–' : (it.nivelGasSugerido > 0 ? ('+' + it.nivelGasSugerido) : String(it.nivelGasSugerido));
-        var medTxt = it.media === null ? '–' : (String(it.media).replace('.', ',') + (it.unidade_rotulo ? ' ' + it.unidade_rotulo : ''));
-        var titLimpo = ocultar ? prtMascararSeOculto_(it.titulo, true, sig) : it.titulo;
-        var picoLimpo = it.picoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoRotulo, true, sig) : it.picoRotulo) : '–';
-        var picoExLimpo = it.picoExcessoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoExcessoRotulo, true, sig) : it.picoExcessoRotulo) : '';
+        var uniLimpa = it.unidade_rotulo ? (ocultar ? prtMascararSeOculto_(it.unidade_rotulo, true, sig, extras) : it.unidade_rotulo) : '';
+        var medTxt = it.media === null ? '–' : (String(it.media).replace('.', ',') + (uniLimpa ? ' ' + uniLimpa : ''));
+        var titLimpo = ocultar ? prtMascararSeOculto_(it.titulo, true, sig, extras) : it.titulo;
+        var picoLimpo = it.picoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoRotulo, true, sig, extras) : it.picoRotulo) : '–';
+        var picoExLimpo = it.picoExcessoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoExcessoRotulo, true, sig, extras) : it.picoExcessoRotulo) : '';
         var metaRef = (it.plano_gas_id && it.meta_gas_id && metasVincMapa[it.plano_gas_id + '|' + it.meta_gas_id]) || (it.meta_gas_id && metasVincMapa[it.meta_gas_id]) || null;
-        var ctxItem = qdrGradeContextoSugeridoItem_(calc, it, metaRef, ocultar, sig);
+        var ctxItem = qdrGradeContextoSugeridoItem_(calc, it, metaRef, ocultar, sig, extras);
         return '<div class="qdr-grade-kpi" data-grade-terap-item="' + esc(it.id) + '">' +
           '<div class="fin-cartao-rot">' + esc(titLimpo) + '</div>' +
           '<div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-top:4px;">' +
@@ -39747,14 +39912,20 @@ function qdrGradeMudarSemFocoProf_(val) {
   QDR_PROF.gradeSemFoco = val || 'atual';
   var w = document.getElementById('qdrGradePainelTerapeutaWrap');
   if (w && QDR_PROF.quadroMeta && QDR_PROF.doc) {
-    w.innerHTML = qdrGradePainelTerapeutaHtml_(QDR_PROF.quadroMeta, QDR_PROF.doc, QDR_PROF.sigla);
+    var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+    var extras = ocultar ? qdrGradeExtrasNome_(QDR_PROF.sigla, QDR_PROF.quadroMeta, QDR_PROF.doc) : [];
+    w.innerHTML = qdrGradePainelTerapeutaHtml_(QDR_PROF.quadroMeta, QDR_PROF.doc, QDR_PROF.sigla, extras);
     var nt = document.getElementById('qdrGradeNotasTerapeuta');
-    if (nt) nt.value = (QDR_PROF.doc.grade_semanal && QDR_PROF.doc.grade_semanal.config && QDR_PROF.doc.grade_semanal.config.notas_terapeuta) || '';
+    if (nt) {
+      var rawNt = (QDR_PROF.doc.grade_semanal && QDR_PROF.doc.grade_semanal.config && QDR_PROF.doc.grade_semanal.config.notas_terapeuta) || '';
+      nt.value = ocultar ? prtMascararSeOculto_(rawNt, true, QDR_PROF.sigla, extras) : rawNt;
+      nt.readOnly = ocultar;
+    }
   }
 }
 
 function qdrGradeEditarNotasTerapeuta_(val) {
-  if (!QDR_PROF.doc || !QDR_PROF.doc.grade_semanal) return;
+  if (!QDR_PROF.doc || !QDR_PROF.doc.grade_semanal || QDR_PROF.ocultarDados || PRT.ocultarDados) return;
   QDR_PROF.doc.grade_semanal.config.notas_terapeuta = String(val || '');
   qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
 }
@@ -39764,13 +39935,17 @@ function qdrGradeToggleCfgProf_() {
   qdrProfRender_();
 }
 
-function qdrGradeConfigProfHtml_(doc, sig) {
+function qdrGradeConfigProfHtml_(doc, sig, extrasOpt) {
   var cfg = doc.grade_semanal.config;
+  var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var extras = ocultar ? (Array.isArray(extrasOpt) && extrasOpt.length ? extrasOpt : qdrGradeExtrasNome_(sig, QDR_PROF.quadroMeta, doc)) : [];
   var planosAtivos = gasPlanosDoPaciente_(sig).filter(function (pl) { return pl.status === 'ativo'; });
   var opcoesMetasGas = ['<option value="">Sem vínculo direto</option>'];
   planosAtivos.forEach(function (pl) {
+    var plTit = ocultar ? prtMascararSeOculto_(pl.titulo || 'Plano GAS', true, sig, extras) : (pl.titulo || 'Plano GAS');
     (pl.metas || []).filter(function (m) { return m.ativa !== false; }).forEach(function (m) {
-      opcoesMetasGas.push('<option value="' + esc(pl.id + '|' + m.id) + '">' + esc((pl.titulo || 'Plano GAS') + ' · M' + m.ordem + ': ' + m.titulo.slice(0, 48)) + '</option>');
+      var mTit = ocultar ? prtMascararSeOculto_(m.titulo, true, sig, extras) : m.titulo;
+      opcoesMetasGas.push('<option value="' + esc(pl.id + '|' + m.id) + '">' + esc(plTit + ' · M' + m.ordem + ': ' + mTit.slice(0, 48)) + '</option>');
     });
   });
 
@@ -39881,27 +40056,33 @@ function qdrGradeRehidratarCorpoProf_() {
   if (!doc || !doc.grade_semanal || !q) return;
   var g = doc.grade_semanal;
   var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var extras = ocultar ? qdrGradeExtrasNome_(sig, q, doc) : [];
   var wTer = document.getElementById('qdrGradePainelTerapeutaWrap');
   if (wTer) {
-    wTer.innerHTML = qdrGradePainelTerapeutaHtml_(q, doc, sig);
+    wTer.innerHTML = qdrGradePainelTerapeutaHtml_(q, doc, sig, extras);
     var nt = document.getElementById('qdrGradeNotasTerapeuta');
-    if (nt) nt.value = g.config.notas_terapeuta || '';
+    if (nt) {
+      var rawNt = g.config.notas_terapeuta || '';
+      nt.value = ocultar ? prtMascararSeOculto_(rawNt, true, sig, extras) : rawNt;
+      nt.readOnly = ocultar;
+    }
   }
   var kpiBox = document.getElementById('qdrGradeKpisBox-prof');
-  if (kpiBox) kpiBox.innerHTML = qdrGradeKpisHtml_(g.config, g.semana_atual, ocultar, sig);
+  if (kpiBox) kpiBox.innerHTML = qdrGradeKpisHtml_(g.config, g.semana_atual, ocultar, sig, extras);
   var tabBox = document.getElementById('qdrGradeTabelaBox-prof');
-  if (tabBox) tabBox.innerHTML = qdrGradeTabelaSemanaHtml_('prof', g.config, g.semana_atual, true, ocultar, sig);
+  if (tabBox) tabBox.innerHTML = qdrGradeTabelaSemanaHtml_('prof', g.config, g.semana_atual, true, ocultar, sig, extras);
   var grafBox = document.getElementById('qdrGradeGraficosBox-prof');
   if (grafBox) {
     var series = (g.historico_semanas || []).concat([g.semana_atual]);
-    grafBox.innerHTML = qdrGradeGraficosHtml_(g.config, series, false, ocultar, sig);
+    grafBox.innerHTML = qdrGradeGraficosHtml_(g.config, series, false, ocultar, sig, extras);
   }
   var histBox = document.getElementById('qdrGradeHistBox');
-  if (histBox) histBox.outerHTML = qdrGradeHistoricoHtml_('prof', g.config, g.historico_semanas, true, ocultar, sig);
+  if (histBox) histBox.outerHTML = qdrGradeHistoricoHtml_('prof', g.config, g.historico_semanas, true, ocultar, sig, extras);
 }
 
 function qdrGradeEditarItemCfg_(idx, campo, val) {
   if (!QDR_PROF.doc || !QDR_PROF.doc.grade_semanal) return;
+  if ((QDR_PROF.ocultarDados || PRT.ocultarDados) && campo !== 'teto_meta_num' && campo !== 'polaridade') return;
   var it = QDR_PROF.doc.grade_semanal.config.itens_alvo[idx];
   if (!it) return;
   if (campo === 'teto_meta_num') {
@@ -39969,6 +40150,7 @@ function qdrGradeRemAntConfig_(idx) {
 
 function qdrGradeEditarAntCfg_(idx, campo, val) {
   if (!QDR_PROF.doc || !QDR_PROF.doc.grade_semanal) return;
+  if ((QDR_PROF.ocultarDados || PRT.ocultarDados) && campo !== 'tipo') return;
   var an = QDR_PROF.doc.grade_semanal.config.antecedentes[idx];
   if (!an) return;
   if (campo === 'tipo') {
@@ -40014,14 +40196,16 @@ function qdrGradeEditarAntCfg_(idx, campo, val) {
   qdrGradeRehidratarCorpoProf_();
 }
 
-function qdrGradeKpisHtml_(config, semana, ocultar, sig) {
+function qdrGradeKpisHtml_(config, semana, ocultar, sig, extrasOpt) {
   var calc = qdrGradeCalcularSemana_(config, semana);
+  var extras = ocultar ? (Array.isArray(extrasOpt) && extrasOpt.length ? extrasOpt : qdrGradeExtrasNome_(sig)) : [];
   return '<div class="qdr-grade-kpis">' +
     calc.itens.map(function (it) {
-      var tit = ocultar ? prtMascararSeOculto_(it.titulo, true, sig) : it.titulo;
+      var tit = ocultar ? prtMascararSeOculto_(it.titulo, true, sig, extras) : it.titulo;
+      var picoTxt = it.picoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoRotulo, true, sig, extras) : it.picoRotulo) : '';
       var subTxt = it.semDado
         ? 'Nenhum dia informado (7/7 = ?)'
-        : (it.diasEmControle + ' de ' + it.diasInformados + ' dia(s) dentro da meta' + (it.picoRotulo ? ' · Maior dia: ' + it.picoRotulo : ''));
+        : (it.diasEmControle + ' de ' + it.diasInformados + ' dia(s) dentro da meta' + (picoTxt ? ' · Maior dia: ' + picoTxt : ''));
       return '<div class="qdr-grade-kpi" data-grade-kpi="' + esc(it.id) + '">' +
         '<div class="fin-cartao-rot">' + esc(tit) + '</div>' +
         '<div class="fin-cartao-num" data-grade-nota-val="' + esc(it.id) + '" style="font-size:22px;">' + esc(it.notaTexto) + (it.semDado ? '' : ' / 10') + '</div>' +
@@ -40031,14 +40215,19 @@ function qdrGradeKpisHtml_(config, semana, ocultar, sig) {
   '</div>';
 }
 
-function qdrGradeTextoSinteseLinha_(calcLinha, ehAnt) {
+function qdrGradeTextoSinteseLinha_(calcLinha, ehAnt, ocultar, sig, extrasOpt) {
   if (!calcLinha || calcLinha.semDado) return '– (sem dado)';
-  if (ehAnt) return calcLinha.diasEmControle + '/' + calcLinha.diasInformados + ' em rotina' + (calcLinha.predominante ? ' · ' + calcLinha.predominante : '');
+  if (ehAnt) {
+    var extras = ocultar ? (Array.isArray(extrasOpt) && extrasOpt.length ? extrasOpt : qdrGradeExtrasNome_(sig)) : [];
+    var pred = calcLinha.predominante ? (ocultar ? prtMascararSeOculto_(calcLinha.predominante, true, sig, extras) : calcLinha.predominante) : '';
+    return calcLinha.diasEmControle + '/' + calcLinha.diasInformados + ' em rotina' + (pred ? ' · ' + pred : '');
+  }
   return 'Nota ' + calcLinha.notaTexto + ' · ' + calcLinha.diasEmControle + '/' + calcLinha.diasInformados + ' em meta';
 }
 
-function qdrGradeTabelaSemanaHtml_(modoCtx, config, semana, editavel, ocultar, sig) {
+function qdrGradeTabelaSemanaHtml_(modoCtx, config, semana, editavel, ocultar, sig, extrasOpt) {
   var calc = qdrGradeCalcularSemana_(config, semana);
+  var extras = ocultar ? (Array.isArray(extrasOpt) && extrasOpt.length ? extrasOpt : qdrGradeExtrasNome_(sig)) : [];
   var mapaIt = {}, mapaAn = {};
   calc.itens.forEach(function (x) { mapaIt[x.id] = x; });
   calc.antecedentes.forEach(function (x) { mapaAn[x.id] = x; });
@@ -40053,7 +40242,8 @@ function qdrGradeTabelaSemanaHtml_(modoCtx, config, semana, editavel, ocultar, s
     var valStr = (valorAtual !== undefined && valorAtual !== null && String(valorAtual).trim() !== '') ? String(valorAtual).trim() : '?';
     if (!editavel) {
       var opAchada = opcoesLista.filter(function (o) { return String(o.v) === valStr; })[0];
-      return '<span style="font-variant-numeric:tabular-nums;">' + esc(opAchada ? opAchada.t : valStr) + '</span>';
+      var txtExib = opAchada ? opAchada.t : (ocultar ? prtMascararSeOculto_(valStr, true, sig, extras) : valStr);
+      return '<span style="font-variant-numeric:tabular-nums;">' + esc(txtExib) + '</span>';
     }
     return '<select aria-label="' + esc(rotuloLinha + ' — ' + diaObj.completo) + '" data-grade-cel="' + esc(modoCtx + '|' + diaObj.k + '|' + linhaId) + '" onchange="qdrGradeMudarCelula_(this)">' +
       opcoesLista.map(function (o) {
@@ -40067,29 +40257,34 @@ function qdrGradeTabelaSemanaHtml_(modoCtx, config, semana, editavel, ocultar, s
   };
 
   var linhasItens = (config.itens_alvo || []).map(function (it) {
-    var tit = ocultar ? prtMascararSeOculto_(it.titulo, true, sig) : it.titulo;
-    var sub = ocultar ? prtMascararSeOculto_(it.subtitulo || '', true, sig) : (it.subtitulo || '');
-    var opsSel = (it.opcoes_valor || []).map(function (op) { return { v: op.codigo, t: op.codigo === '?' ? '?' : compactarRotSelect(op.rotulo) }; });
+    var tit = ocultar ? prtMascararSeOculto_(it.titulo, true, sig, extras) : it.titulo;
+    var sub = ocultar ? prtMascararSeOculto_(it.subtitulo || '', true, sig, extras) : (it.subtitulo || '');
+    var opsSel = (it.opcoes_valor || []).map(function (op) {
+      var rotComp = compactarRotSelect(op.rotulo);
+      return { v: op.codigo, t: op.codigo === '?' ? '?' : (ocultar ? prtMascararSeOculto_(rotComp, true, sig, extras) : rotComp) };
+    });
     return '<tr data-grade-row="' + esc(it.id) + '">' +
       '<th scope="row"><strong>' + esc(tit) + '</strong>' + (sub ? '<div class="fin-sub">' + esc(sub) + '</div>' : '') + '</th>' +
       cabDias.map(function (d) {
         var vAt = (semana.dias && semana.dias[d.k]) ? semana.dias[d.k][it.id] : '?';
         return '<td data-dia-rot="' + esc(d.completo) + '">' + montarSelectOuTexto(it.id, opsSel, vAt, tit, d) + '</td>';
       }).join('') +
-      '<td data-dia-rot="Síntese da semana" id="qdrGradeSint-' + esc(modoCtx + '-' + it.id) + '" style="font-weight:600;font-variant-numeric:tabular-nums;min-width:96px;">' + esc(qdrGradeTextoSinteseLinha_(mapaIt[it.id], false)) + '</td>' +
+      '<td data-dia-rot="Síntese da semana" id="qdrGradeSint-' + esc(modoCtx + '-' + it.id) + '" style="font-weight:600;font-variant-numeric:tabular-nums;min-width:96px;">' + esc(qdrGradeTextoSinteseLinha_(mapaIt[it.id], false, ocultar, sig, extras)) + '</td>' +
     '</tr>';
   }).join('');
 
   var linhasAnt = (config.antecedentes || []).map(function (an) {
-    var tit = ocultar ? prtMascararSeOculto_(an.titulo, true, sig) : an.titulo;
-    var opsSel = [{ v: '?', t: '?' }].concat((an.opcoes || []).map(function (op) { return { v: op, t: op }; }));
+    var tit = ocultar ? prtMascararSeOculto_(an.titulo, true, sig, extras) : an.titulo;
+    var opsSel = [{ v: '?', t: '?' }].concat((an.opcoes || []).map(function (op) {
+      return { v: op, t: ocultar ? prtMascararSeOculto_(op, true, sig, extras) : op };
+    }));
     return '<tr data-grade-row="' + esc(an.id) + '">' +
       '<th scope="row"><span style="font-weight:600;">' + esc(tit) + '</span><div class="fin-sub">Contexto / rotina</div></th>' +
       cabDias.map(function (d) {
         var vAt = (semana.dias && semana.dias[d.k]) ? semana.dias[d.k][an.id] : '?';
         return '<td data-dia-rot="' + esc(d.completo) + '">' + montarSelectOuTexto(an.id, opsSel, vAt, tit, d) + '</td>';
       }).join('') +
-      '<td data-dia-rot="Síntese da semana" id="qdrGradeSint-' + esc(modoCtx + '-' + an.id) + '" style="font-variant-numeric:tabular-nums;color:var(--c-ink-2);min-width:96px;">' + esc(qdrGradeTextoSinteseLinha_(mapaAn[an.id], true)) + '</td>' +
+      '<td data-dia-rot="Síntese da semana" id="qdrGradeSint-' + esc(modoCtx + '-' + an.id) + '" style="font-variant-numeric:tabular-nums;color:var(--c-ink-2);min-width:96px;">' + esc(qdrGradeTextoSinteseLinha_(mapaAn[an.id], true, ocultar, sig, extras)) + '</td>' +
     '</tr>';
   }).join('');
 
@@ -40111,29 +40306,34 @@ function qdrGradeAtualizarPaineisVivos_(perfil) {
   var g = doc.grade_semanal;
   var sig = ehProf ? QDR_PROF.sigla : '';
   var ocultar = ehProf && !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var extras = ocultar ? qdrGradeExtrasNome_(sig, QDR_PROF.quadroMeta, doc) : [];
   var calcAt = qdrGradeCalcularSemana_(g.config, g.semana_atual);
   calcAt.itens.forEach(function (it) {
     var cel = document.getElementById('qdrGradeSint-' + perfil + '-' + it.id);
-    if (cel) cel.textContent = qdrGradeTextoSinteseLinha_(it, false);
+    if (cel) cel.textContent = qdrGradeTextoSinteseLinha_(it, false, ocultar, sig, extras);
   });
   calcAt.antecedentes.forEach(function (an) {
     var cel = document.getElementById('qdrGradeSint-' + perfil + '-' + an.id);
-    if (cel) cel.textContent = qdrGradeTextoSinteseLinha_(an, true);
+    if (cel) cel.textContent = qdrGradeTextoSinteseLinha_(an, true, ocultar, sig, extras);
   });
   var kpiBox = document.getElementById('qdrGradeKpisBox-' + perfil);
-  if (kpiBox) kpiBox.innerHTML = qdrGradeKpisHtml_(g.config, g.semana_atual, ocultar, sig);
+  if (kpiBox) kpiBox.innerHTML = qdrGradeKpisHtml_(g.config, g.semana_atual, ocultar, sig, extras);
   if (ehProf) {
     var wTer = document.getElementById('qdrGradePainelTerapeutaWrap');
     if (wTer && QDR_PROF.quadroMeta) {
-      wTer.innerHTML = qdrGradePainelTerapeutaHtml_(QDR_PROF.quadroMeta, doc, sig);
+      wTer.innerHTML = qdrGradePainelTerapeutaHtml_(QDR_PROF.quadroMeta, doc, sig, extras);
       var nt = document.getElementById('qdrGradeNotasTerapeuta');
-      if (nt) nt.value = g.config.notas_terapeuta || '';
+      if (nt) {
+        var rawNt = g.config.notas_terapeuta || '';
+        nt.value = ocultar ? prtMascararSeOculto_(rawNt, true, sig, extras) : rawNt;
+        nt.readOnly = ocultar;
+      }
     }
   }
   var grafBox = document.getElementById('qdrGradeGraficosBox-' + perfil);
   if (grafBox) {
     var series = (g.historico_semanas || []).concat([g.semana_atual]);
-    grafBox.innerHTML = qdrGradeGraficosHtml_(g.config, series, false, ocultar, sig);
+    grafBox.innerHTML = qdrGradeGraficosHtml_(g.config, series, false, ocultar, sig, extras);
   }
 }
 
@@ -40144,19 +40344,23 @@ function qdrGradeMudarCelula_(el) {
   if (modo === 'drawer') {
     if (!QDR_GRADE_DRAWER.semanaClone || !QDR_GRADE_DRAWER.semanaClone.dias[dia]) return;
     QDR_GRADE_DRAWER.semanaClone.dias[dia][linhaId] = val;
-    var docDr = QDR_GRADE_DRAWER.perfil === 'prof' ? QDR_PROF.doc : QDR_PAC.doc;
+    var ehProfDr = QDR_GRADE_DRAWER.perfil === 'prof';
+    var docDr = ehProfDr ? QDR_PROF.doc : QDR_PAC.doc;
     if (docDr && docDr.grade_semanal) {
+      var ocultarDr = ehProfDr && !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+      var sigDr = ehProfDr ? String(QDR_PROF.sigla || (QDR_PROF.quadroMeta && QDR_PROF.quadroMeta.sigla) || '').trim() : '';
+      var extrasDr = ocultarDr ? qdrGradeExtrasNome_(sigDr, QDR_PROF.quadroMeta, docDr) : [];
       var calcD = qdrGradeCalcularSemana_(docDr.grade_semanal.config, QDR_GRADE_DRAWER.semanaClone);
       calcD.itens.forEach(function (it) {
         var c1 = document.getElementById('qdrGradeSint-drawer-' + it.id);
-        if (c1) c1.textContent = qdrGradeTextoSinteseLinha_(it, false);
+        if (c1) c1.textContent = qdrGradeTextoSinteseLinha_(it, false, ocultarDr, sigDr, extrasDr);
       });
       calcD.antecedentes.forEach(function (an) {
         var c2 = document.getElementById('qdrGradeSint-drawer-' + an.id);
-        if (c2) c2.textContent = qdrGradeTextoSinteseLinha_(an, true);
+        if (c2) c2.textContent = qdrGradeTextoSinteseLinha_(an, true, ocultarDr, sigDr, extrasDr);
       });
       var prevDr = document.getElementById('qdrGradeDrawerKpis');
-      if (prevDr) prevDr.innerHTML = qdrGradeKpisHtml_(docDr.grade_semanal.config, QDR_GRADE_DRAWER.semanaClone, false, '');
+      if (prevDr) prevDr.innerHTML = qdrGradeKpisHtml_(docDr.grade_semanal.config, QDR_GRADE_DRAWER.semanaClone, ocultarDr, sigDr, extrasDr);
     }
     return;
   }
@@ -40199,6 +40403,7 @@ function qdrGradeMudarInicioSemana_(perfil, val) {
 }
 
 function qdrGradeMudarObsSemana_(perfil, val) {
+  if (perfil === 'prof' && (QDR_PROF.ocultarDados || PRT.ocultarDados)) return;
   var doc = perfil === 'prof' ? QDR_PROF.doc : QDR_PAC.doc;
   if (!doc || !doc.grade_semanal) return;
   doc.grade_semanal.semana_atual.observacao_pac = String(val || '');
@@ -40428,8 +40633,9 @@ function qdrGradeGraficosHtml_(config, seriesSemanas, modoPdf, ocultar, sig, nom
     '</div>';
   };
 
+  var extrasGraf = ocultar ? (Array.isArray(nomesExtrasOpt) && nomesExtrasOpt.length ? nomesExtrasOpt : qdrGradeExtrasNome_(sig)) : [];
   var mas = function (t) {
-    var s = ocultar ? prtMascararSeOculto_(t, true, sig, nomesExtrasOpt) : String(t || '');
+    var s = ocultar ? prtMascararSeOculto_(t, true, sig, extrasGraf) : String(t || '');
     return modoPdf ? vmcSanitizarVocabPdf_(s) : s;
   };
 
@@ -40519,19 +40725,20 @@ function qdrGradeGraficosHtml_(config, seriesSemanas, modoPdf, ocultar, sig, nom
   return '<div class="qdr-grade-graficos">' + g1 + g2 + g3 + g4 + '</div>';
 }
 
-function qdrGradeHistoricoHtml_(perfil, config, historico, editavel, ocultar, sig) {
+function qdrGradeHistoricoHtml_(perfil, config, historico, editavel, ocultar, sig, extrasOpt) {
   var hist = Array.isArray(historico) ? historico : [];
   if (!hist.length) {
     return '<div class="fin-painel" id="qdrGradeHistBox"><h3 class="fin-painel-tit">Histórico semanal (0)</h3>' +
       '<p class="prt-sub" style="margin:0;">Nenhuma semana arquivada ainda. Quando concluir os registros de segunda a domingo, use "Fechar semana e iniciar próxima" para guardar a semana aqui.</p></div>';
   }
+  var extras = ocultar ? (Array.isArray(extrasOpt) && extrasOpt.length ? extrasOpt : qdrGradeExtrasNome_(sig)) : [];
   return '<div class="fin-painel" id="qdrGradeHistBox">' +
     '<div class="fin-painel-topo"><h3 class="fin-painel-tit">Histórico semanal (' + hist.length + ')</h3>' +
     '<span class="prt-sub" style="margin:0;">A edição de semanas anteriores ocorre em janela isolada, sem alterar a semana atual.</span></div>' +
     '<div class="fin-rolagem"><table class="fin-tabela fin-empilha"><thead><tr>' +
       '<th>Período (Seg–Dom)</th>' +
       (config.itens_alvo || []).map(function (it) {
-        return '<th>' + esc(ocultar ? prtMascararSeOculto_(it.titulo, true, sig) : it.titulo) + '</th>';
+        return '<th>' + esc(ocultar ? prtMascararSeOculto_(it.titulo, true, sig, extras) : it.titulo) + '</th>';
       }).join('') +
       '<th>Observação</th>' +
       (editavel ? '<th>Ação</th>' : '') +
@@ -40539,12 +40746,12 @@ function qdrGradeHistoricoHtml_(perfil, config, historico, editavel, ocultar, si
       hist.map(function (sh, idx) {
         var c = qdrGradeCalcularSemana_(config, sh);
         var per = lemDataBR_(sh.inicio_iso) + ' a ' + lemDataBR_(sh.fim_iso);
-        var obs = ocultar ? prtMascararSeOculto_(sh.observacao_pac || '', true, sig) : (sh.observacao_pac || '');
+        var obs = ocultar ? prtMascararSeOculto_(sh.observacao_pac || '', true, sig, extras) : (sh.observacao_pac || '');
         return '<tr data-grade-hist-idx="' + idx + '">' +
           '<td class="fin-principal">' + esc(per) + '</td>' +
           c.itens.map(function (it) {
-            var picoH = it.picoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoRotulo, true, sig) : it.picoRotulo) : '';
-            var titRot = ocultar ? prtMascararSeOculto_(it.titulo, true, sig) : it.titulo;
+            var picoH = it.picoRotulo ? (ocultar ? prtMascararSeOculto_(it.picoRotulo, true, sig, extras) : it.picoRotulo) : '';
+            var titRot = ocultar ? prtMascararSeOculto_(it.titulo, true, sig, extras) : it.titulo;
             var txt = it.semDado
               ? '– (sem dado)'
               : ('Nota ' + it.notaTexto + ' · ' + it.diasEmControle + '/' + it.diasInformados + ' dias' + (picoH ? ' · Pico: ' + picoH : ''));
@@ -40582,15 +40789,23 @@ function qdrGradeFecharDrawerHist_() {
   QDR_GRADE_DRAWER.salvando = false;
   var modal = document.getElementById('qdrGradeHistModal');
   if (modal) modal.classList.remove('show');
+  var corpo = document.getElementById('qdrGradeHistCorpo');
+  if (corpo) corpo.innerHTML = '';
+  var acoes = document.getElementById('qdrGradeHistAcoes');
+  if (acoes) acoes.innerHTML = '';
 }
 
 function qdrGradeRenderDrawerHist_() {
   var corpo = document.getElementById('qdrGradeHistCorpo');
   var acoes = document.getElementById('qdrGradeHistAcoes');
-  var doc = QDR_GRADE_DRAWER.perfil === 'prof' ? QDR_PROF.doc : QDR_PAC.doc;
+  var ehProfDr = QDR_GRADE_DRAWER.perfil === 'prof';
+  var doc = ehProfDr ? QDR_PROF.doc : QDR_PAC.doc;
   var sem = QDR_GRADE_DRAWER.semanaClone;
   if (!corpo || !acoes || !doc || !doc.grade_semanal || !sem) return;
   var cfg = doc.grade_semanal.config;
+  var ocultarDr = ehProfDr && !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var sigDr = ehProfDr ? String(QDR_PROF.sigla || (QDR_PROF.quadroMeta && QDR_PROF.quadroMeta.sigla) || '').trim() : '';
+  var extrasDr = ocultarDr ? qdrGradeExtrasNome_(sigDr, QDR_PROF.quadroMeta, doc) : [];
 
   corpo.innerHTML =
     '<p class="prt-sub" style="margin:0 0 10px;">Edição isolada da semana selecionada. Os dados em preenchimento na <strong>semana atual</strong> permanecem intactos.</p>' +
@@ -40601,15 +40816,19 @@ function qdrGradeRenderDrawerHist_() {
       '<div class="fin-campo"><label>Fim da semana (+6 dias)</label>' +
         '<input type="text" value="' + esc(lemDataBR_(sem.fim_iso)) + '" disabled aria-label="Fim da semana"></div>' +
     '</div>' +
-    '<div id="qdrGradeDrawerKpis">' + qdrGradeKpisHtml_(cfg, sem, false, '') + '</div>' +
-    qdrGradeTabelaSemanaHtml_('drawer', cfg, sem, true, false, '') +
+    '<div id="qdrGradeDrawerKpis">' + qdrGradeKpisHtml_(cfg, sem, ocultarDr, sigDr, extrasDr) + '</div>' +
+    qdrGradeTabelaSemanaHtml_('drawer', cfg, sem, true, ocultarDr, sigDr, extrasDr) +
     '<div class="fin-campo" style="margin-top:10px;">' +
       '<label for="qdrGradeHistObs">Observações da semana</label>' +
-      '<textarea id="qdrGradeHistObs" rows="2" maxlength="1000" oninput="qdrGradeMudarObsDrawer_(this.value)"></textarea>' +
+      '<textarea id="qdrGradeHistObs" rows="2" maxlength="1000"' + (ocultarDr ? ' readonly aria-readonly="true"' : '') + ' oninput="qdrGradeMudarObsDrawer_(this.value)"></textarea>' +
+      (ocultarDr ? '<span class="fin-sub">Modo de privacidade ativo: nomes ocultos na visualização (texto original preservado).</span>' : '') +
     '</div>';
 
   var obsEl = document.getElementById('qdrGradeHistObs');
-  if (obsEl) obsEl.value = sem.observacao_pac || '';
+  if (obsEl) {
+    var rawObs = sem.observacao_pac || '';
+    obsEl.value = ocultarDr ? prtMascararSeOculto_(rawObs, true, sigDr, extrasDr) : rawObs;
+  }
 
   acoes.innerHTML =
     '<button type="button" class="p5-btn p5-btn-secondary" onclick="qdrGradeFecharDrawerHist_()"' + (QDR_GRADE_DRAWER.salvando ? ' disabled' : '') + '>Cancelar</button>' +
@@ -40632,6 +40851,7 @@ function qdrGradeMudarInicioDrawer_(val) {
 
 function qdrGradeMudarObsDrawer_(val) {
   if (!QDR_GRADE_DRAWER.semanaClone) return;
+  if (QDR_GRADE_DRAWER.perfil === 'prof' && (QDR_PROF.ocultarDados || PRT.ocultarDados)) return;
   QDR_GRADE_DRAWER.semanaClone.observacao_pac = String(val || '');
 }
 
@@ -40746,9 +40966,10 @@ async function qdrGradeLevarParaAvaliacaoGas_() {
 function qdrGradeDetalheProfCorpoHtml_(q, doc, sig) {
   var g = doc.grade_semanal;
   var ocultar = !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var extras = ocultar ? qdrGradeExtrasNome_(sig, q, doc) : [];
   var series = (g.historico_semanas || []).concat([g.semana_atual]);
-  return '<div id="qdrGradePainelTerapeutaWrap">' + qdrGradePainelTerapeutaHtml_(q, doc, sig) + '</div>' +
-    qdrGradeConfigProfHtml_(doc, sig) +
+  return '<div id="qdrGradePainelTerapeutaWrap">' + qdrGradePainelTerapeutaHtml_(q, doc, sig, extras) + '</div>' +
+    qdrGradeConfigProfHtml_(doc, sig, extras) +
     '<div class="fin-painel">' +
       '<div class="fin-painel-topo">' +
         '<div><h3 class="fin-painel-tit">Semana atual (' + esc(lemDataBR_(g.semana_atual.inicio_iso) + ' a ' + lemDataBR_(g.semana_atual.fim_iso)) + ')</h3>' +
@@ -40761,17 +40982,17 @@ function qdrGradeDetalheProfCorpoHtml_(q, doc, sig) {
         '<div class="fin-campo"><label>Fim da semana (+6 dias)</label>' +
           '<input type="text" value="' + esc(lemDataBR_(g.semana_atual.fim_iso)) + '" disabled aria-label="Fim da semana"></div>' +
       '</div>' +
-      '<div id="qdrGradeKpisBox-prof">' + qdrGradeKpisHtml_(g.config, g.semana_atual, ocultar, sig) + '</div>' +
-      '<div id="qdrGradeTabelaBox-prof">' + qdrGradeTabelaSemanaHtml_('prof', g.config, g.semana_atual, true, ocultar, sig) + '</div>' +
+      '<div id="qdrGradeKpisBox-prof">' + qdrGradeKpisHtml_(g.config, g.semana_atual, ocultar, sig, extras) + '</div>' +
+      '<div id="qdrGradeTabelaBox-prof">' + qdrGradeTabelaSemanaHtml_('prof', g.config, g.semana_atual, true, ocultar, sig, extras) + '</div>' +
       '<div class="fin-campo" style="margin-top:10px;">' +
         '<label for="qdrGradeObsSem-prof">Observações da semana (compartilhadas com o paciente)</label>' +
         '<textarea id="qdrGradeObsSem-prof" rows="2" maxlength="1000" placeholder="Observações breves sobre a semana…" oninput="qdrGradeMudarObsSemana_(\'prof\', this.value)"></textarea>' +
       '</div>' +
     '</div>' +
     '<div class="fin-painel"><h3 class="fin-painel-tit">Painel Longitudinal (4 Gráficos Semanais)</h3>' +
-      '<div id="qdrGradeGraficosBox-prof">' + qdrGradeGraficosHtml_(g.config, series, false, ocultar, sig) + '</div>' +
+      '<div id="qdrGradeGraficosBox-prof">' + qdrGradeGraficosHtml_(g.config, series, false, ocultar, sig, extras) + '</div>' +
     '</div>' +
-    qdrGradeHistoricoHtml_('prof', g.config, g.historico_semanas, true, ocultar, sig);
+    qdrGradeHistoricoHtml_('prof', g.config, g.historico_semanas, true, ocultar, sig, extras);
 }
 
 function qdrGradePacCorpoHtml_(q, doc, editavel) {
@@ -40815,32 +41036,40 @@ function qdrGradePreencherDom_(perfil) {
   var doc = ehProf ? QDR_PROF.doc : QDR_PAC.doc;
   if (!doc || !doc.grade_semanal) return;
   var g = doc.grade_semanal;
-  var obsEl = document.getElementById('qdrGradeObsSem-' + perfil);
-  if (obsEl) obsEl.value = (g.semana_atual && g.semana_atual.observacao_pac) || '';
+  var ocultar = ehProf && !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var sig = ehProf ? String(QDR_PROF.sigla || (QDR_PROF.quadroMeta && QDR_PROF.quadroMeta.sigla) || '').trim() : '';
+  var extras = ocultar ? qdrGradeExtrasNome_(sig, QDR_PROF.quadroMeta, doc) : [];
+  var setTxt = function (el, val) {
+    if (!el) return;
+    var s = String(val === undefined || val === null ? '' : val);
+    if (el.type === 'number') { el.value = s; return; }
+    el.value = ocultar ? prtMascararSeOculto_(s, true, sig, extras) : s;
+    if (ehProf) el.readOnly = ocultar;
+  };
+  setTxt(document.getElementById('qdrGradeObsSem-' + perfil), (g.semana_atual && g.semana_atual.observacao_pac) || '');
   if (ehProf) {
-    var nt = document.getElementById('qdrGradeNotasTerapeuta');
-    if (nt) nt.value = (g.config && g.config.notas_terapeuta) || '';
+    setTxt(document.getElementById('qdrGradeNotasTerapeuta'), (g.config && g.config.notas_terapeuta) || '');
     document.querySelectorAll('[data-qdr-gr-it]').forEach(function (inp) {
       var p = String(inp.dataset.qdrGrIt || '').split('|');
       var it = g.config.itens_alvo[parseInt(p[0], 10)];
-      if (it) inp.value = it[p[1]] !== undefined ? String(it[p[1]]) : '';
+      if (it) setTxt(inp, it[p[1]] !== undefined ? String(it[p[1]]) : '');
     });
     document.querySelectorAll('[data-qdr-gr-ops]').forEach(function (inp) {
       var it = g.config.itens_alvo[parseInt(inp.dataset.qdrGrOps, 10)];
-      if (it) inp.value = qdrGradeFormatarOpcoesTexto_(it.opcoes_valor);
+      if (it) setTxt(inp, qdrGradeFormatarOpcoesTexto_(it.opcoes_valor));
     });
     document.querySelectorAll('[data-qdr-gr-an]').forEach(function (inp) {
       var p = String(inp.dataset.qdrGrAn || '').split('|');
       var an = g.config.antecedentes[parseInt(p[0], 10)];
-      if (an) inp.value = an[p[1]] !== undefined ? String(an[p[1]]) : '';
+      if (an) setTxt(inp, an[p[1]] !== undefined ? String(an[p[1]]) : '');
     });
     document.querySelectorAll('[data-qdr-gr-anops]').forEach(function (inp) {
       var an = g.config.antecedentes[parseInt(inp.dataset.qdrGrAnops, 10)];
-      if (an) inp.value = (an.opcoes || []).join(', ');
+      if (an) setTxt(inp, (an.opcoes || []).join(', '));
     });
     document.querySelectorAll('[data-qdr-gr-anctrl]').forEach(function (inp) {
       var an = g.config.antecedentes[parseInt(inp.dataset.qdrGrAnctrl, 10)];
-      if (an) inp.value = (an.valores_em_controle || []).join(', ');
+      if (an) setTxt(inp, (an.valores_em_controle || []).join(', '));
     });
   }
 }
@@ -42373,7 +42602,7 @@ function gasSvgTScoreEditorial_(pl) {
     fundo + grades + curva + traj + nos + '</svg>';
 }
 
-function gasSvgPorMetaEditorial_(pl, ocultarOpt, siglaOpt) {
+function gasSvgPorMetaEditorial_(pl, ocultarOpt, siglaOpt, extrasOpt) {
   var metasAtivas = (pl.metas || []).filter(function (m) { return m.ativa !== false; });
   var avals = Array.isArray(pl.avaliacoes) ? pl.avaliacoes : [];
   var cores = ['var(--pdf-primary)', 'var(--pdf-chart-teal)', 'var(--pdf-chart-plum)', 'var(--pdf-chart-amber)', 'var(--pdf-chart-blue)'];
@@ -42424,7 +42653,7 @@ function gasSvgPorMetaEditorial_(pl, ocultarOpt, siglaOpt) {
   var legHtml = [];
   var seriesSvg = metasAtivas.map(function (m, idx) {
     var cor = cores[idx % cores.length];
-    legHtml.push('<span class="pdf-chip" style="border-color:' + cor + ';color:var(--pdf-ink);"><svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true" style="display:block;flex:none;"><line x1="1" y1="5" x2="19" y2="5" stroke="' + cor + '" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="5" r="2.9" fill="var(--pdf-paper)" stroke="' + cor + '" stroke-width="1.5"/></svg><span>Meta ' + m.ordem + ': ' + esc(prtMascararSeOculto_(m.titulo, ocultarOpt, siglaOpt)) + '</span></span>');
+    legHtml.push('<span class="pdf-chip" style="border-color:' + cor + ';color:var(--pdf-ink);"><svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true" style="display:block;flex:none;"><line x1="1" y1="5" x2="19" y2="5" stroke="' + cor + '" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="5" r="2.9" fill="var(--pdf-paper)" stroke="' + cor + '" stroke-width="1.5"/></svg><span>Meta ' + m.ordem + ': ' + esc(prtMascararSeOculto_(m.titulo, ocultarOpt, siglaOpt, extrasOpt)) + '</span></span>');
     var pts = [{ x: xDe(0), y: yDe(m.nivel_inicial), ini: true }];
     avals.forEach(function (av, aIdx) {
       var it = (av.metas || []).filter(function (x) { return x.meta_id === m.id; })[0];
@@ -42464,15 +42693,18 @@ function gasLegendaTScorePdfHtml_(pl) {
 }
 
 function gasExportarPdfProf_() {
-  var sigla = GAS_PROF.sigla;
+  var sigla = String(GAS_PROF.sigla || '').trim();
   var pl = gasPlanosDoPaciente_(sigla).filter(function (x) { return x.id === GAS_PROF.planoId; })[0];
   if (!pl) return;
+  if (!sigla) sigla = String(pl.sigla || pl._vmcSigla || '').trim();
   var ocultarGas = !!(PRT.ocultarDados || GAS_PROF.ocultarDados);
-  var masGas = function (t) { return prtMascararSeOculto_(t, ocultarGas, sigla); };
+  var extrasGas = gasExtrasNome_(sigla, pl);
+  var masGas = function (t) { return prtMascararSeOculto_(t, ocultarGas, sigla, extrasGas); };
   var metasAtivas = (pl.metas || []).filter(function (m) { return m.ativa !== false; });
   var metasMap = {};
   (pl.metas || []).forEach(function (m) { metasMap[m.id] = m; });
-  var nomePac = ocultarGas ? '************************' : gasNomePacientePorSigla_(sigla);
+  var nomeResGas = vmcResolverNomePacPorSiglaPdf_(sigla, extrasGas) || gasNomePacientePorSigla_(sigla);
+  var nomePac = ocultarGas ? '************************' : nomeResGas;
   var periodoTxt = [pl.data_inicio ? ('Início ' + lemDataBR_(pl.data_inicio)) : '', pl.data_alvo ? ('Alvo ' + lemDataBR_(pl.data_alvo)) : ''].filter(Boolean).join(' → ') || 'Em acompanhamento';
 
   var meta = [
@@ -42504,8 +42736,8 @@ function gasExportarPdfProf_() {
     blocos.push(
       '<section class="editorial-section editorial-block">' +
         '<h2 class="sec-title"><span class="sec-num">' + nSec() + '</span>Objetivos Gerais e Lista de Problemas</h2>' +
-        (pl.objetivos ? '<div class="evo-subhead">Objetivos gerais</div>' + vmcTextoEditorialHtml_(pl.objetivos, ocultarGas, sigla) : '') +
-        (pl.problemas ? '<div class="evo-subhead">Lista de problemas</div>' + vmcTextoEditorialHtml_(pl.problemas, ocultarGas, sigla) : '') +
+        (pl.objetivos ? '<div class="evo-subhead">Objetivos gerais</div>' + vmcTextoEditorialHtml_(pl.objetivos, ocultarGas, sigla, extrasGas) : '') +
+        (pl.problemas ? '<div class="evo-subhead">Lista de problemas</div>' + vmcTextoEditorialHtml_(pl.problemas, ocultarGas, sigla, extrasGas) : '') +
       '</section>'
     );
   }
@@ -42523,7 +42755,7 @@ function gasExportarPdfProf_() {
   blocos.push(
     '<section class="editorial-section editorial-block">' +
       '<h2 class="sec-title"><span class="sec-num">' + nSec() + '</span>Evolução por Meta Individual (-2 a +2)</h2>' +
-      '<div class="chart-svg-wrap">' + gasSvgPorMetaEditorial_(pl, ocultarGas, sigla) +
+      '<div class="chart-svg-wrap">' + gasSvgPorMetaEditorial_(pl, ocultarGas, sigla, extrasGas) +
         '<p class="diagram-caption">Exibe apenas as datas em que cada meta foi efetivamente respondida, sem interpolar pontos artificiais em datas puladas.</p>' +
       '</div>' +
     '</section>'
@@ -42558,14 +42790,14 @@ function gasExportarPdfProf_() {
       '<section class="editorial-section editorial-block">' +
         '<h2 class="sec-title"><span class="sec-num">' + nSec() + '</span>Síntese Longitudinal Clínica</h2>' +
         (dtAn ? '<p class="sec-sub">Síntese registrada em ' + esc(lemDataBR_(dtAn)) + '</p>' : '') +
-        (an.sintese_geral ? '<div class="evo-subhead">Síntese geral</div>' + vmcTextoEditorialHtml_(an.sintese_geral, ocultarGas, sigla) : '') +
+        (an.sintese_geral ? '<div class="evo-subhead">Síntese geral</div>' + vmcTextoEditorialHtml_(an.sintese_geral, ocultarGas, sigla, extrasGas) : '') +
         (Array.isArray(an.analise_por_meta) && an.analise_por_meta.length
           ? '<div class="evo-subhead">Leitura por objetivo</div>' + an.analise_por_meta.map(function (am) {
               return '<p><strong>Meta ' + esc(String(am.ordem)) + ' — ' + esc(masGas(am.titulo || '')) + ':</strong> ' +
                 vmcFormatarInlinePdf_(esc(vmcSanitizarVocabPdf_(masGas(am.analise || '')))) + '</p>';
             }).join('')
           : '') +
-        (an.tendencias_padroes ? '<div class="evo-subhead">Tendências e padrões observados</div>' + vmcTextoEditorialHtml_(an.tendencias_padroes, ocultarGas, sigla) : '') +
+        (an.tendencias_padroes ? '<div class="evo-subhead">Tendências e padrões observados</div>' + vmcTextoEditorialHtml_(an.tendencias_padroes, ocultarGas, sigla, extrasGas) : '') +
         (Array.isArray(an.recomendacoes_clinicas) && an.recomendacoes_clinicas.length
           ? '<div class="evo-subhead">Recomendações clínicas baseadas em evidências</div>' + an.recomendacoes_clinicas.map(function (rc) {
               return '<p><span class="pdf-chip">Evidência ' + esc(rc.nivel_evidencia || 'A') + '</span> <strong>' +
@@ -42852,9 +43084,9 @@ function qdrGradeExportarPdfEditorial_(modo) {
   if (!q || !doc) return;
   qdrGradeGarantirDoc_(doc);
   var g = doc.grade_semanal;
-  var sig = ehPac ? '' : String(QDR_PROF.sigla || (q && q.sigla) || '').trim();
+  var sig = ehPac ? '' : String(QDR_PROF.sigla || (q && (q.sigla || q._vmcSigla)) || '').trim();
   var ocultar = !ehPac && !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
-  var extrasNome = q.paciente_nome ? [q.paciente_nome] : [];
+  var extrasNome = ehPac ? [] : qdrGradeExtrasNome_(sig, q, doc);
   var mas = function (txt) {
     return vmcSanitizarVocabPdf_(prtMascararSeOculto_(txt, ocultar, sig, extrasNome));
   };
@@ -43054,19 +43286,20 @@ function qdrExportarPdfEditorial_(modo) {
   var q = ehPac ? QDR_PAC.quadroMeta : QDR_PROF.quadroMeta;
   if (!q || !doc) return;
 
-  var sig = ehPac ? '' : String(QDR_PROF.sigla || (q && q.sigla) || '').trim();
+  var sig = ehPac ? '' : String(QDR_PROF.sigla || (q && (q.sigla || q._vmcSigla)) || '').trim();
   var ocultar = !ehPac && !!(QDR_PROF.ocultarDados || PRT.ocultarDados);
+  var extrasQdr = ehPac ? [] : qdrGradeExtrasNome_(sig, q, doc);
   var nomePac = '';
   if (ehPac) {
     var pac = carregarSessao() || {};
     nomePac = String(pac.nome_completo || pac.nome || pac.sigla || 'Paciente').trim();
   } else {
     var pInfo = (PROF_LISTA || []).filter(function (p) { return p.sigla === sig; })[0];
-    var candNome = (pInfo && pInfo.nome_completo) || (PROF_PACIENTE_SEL && (!sig || PROF_PACIENTE_SEL.sigla === sig) && PROF_PACIENTE_SEL.nome) || q.paciente_nome || sig;
+    var candNome = (pInfo && pInfo.nome_completo) || (PROF_PACIENTE_SEL && (!sig || PROF_PACIENTE_SEL.sigla === sig) && PROF_PACIENTE_SEL.nome) || extrasQdr[0] || sig;
     nomePac = qdrNomeSensivel_(candNome);
   }
 
-  var tituloQdr = vmcSanitizarVocabPdf_(prtMascararSeOculto_(doc.titulo || q.titulo || 'Material Terapêutico', ocultar, sig));
+  var tituloQdr = vmcSanitizarVocabPdf_(prtMascararSeOculto_(doc.titulo || q.titulo || 'Material Terapêutico', ocultar, sig, extrasQdr));
   var modeloTxt = vmcSanitizarVocabPdf_(q.modelo_nome || q.modelo || 'Quadro estruturado');
   var dispTxt = q.acesso_paciente === 'preencher'
     ? 'Compartilhado para preenchimento'
