@@ -12567,6 +12567,7 @@ function vmcPacMemPorSigla_(sigla) {
 function vmcSincronizarSwitchesPrivacidade_(focoIdOpt) {
   var oculto = !!(typeof PRT !== 'undefined' && PRT && PRT.ocultarDados);
   if (typeof QDR_PROF !== 'undefined' && QDR_PROF) QDR_PROF.ocultarDados = oculto;
+  if (typeof GAS_PROF !== 'undefined' && GAS_PROF) GAS_PROF.ocultarDados = oculto;
   var valAria = !oculto ? 'true' : 'false';
   ['prtSwDados', 'prtListaSwDados', 'escpSwDados', 'pevSwDados', 'gasSwDados', 'anamSwDados', 'histSwDados', 'qdrSwDados'].forEach(function (id) {
     var sw = document.getElementById(id);
@@ -12575,8 +12576,16 @@ function vmcSincronizarSwitchesPrivacidade_(focoIdOpt) {
   if (focoIdOpt !== 'qdrSwDados' && typeof secaoAtivaId === 'function' && secaoAtivaId() === 'sec-prof-quadros' && typeof PROF_SESSAO !== 'undefined' && PROF_SESSAO && typeof qdrProfRender_ === 'function') {
     qdrProfRender_();
   }
+  if (focoIdOpt !== 'gasSwDados' && typeof secaoAtivaId === 'function' && secaoAtivaId() === 'sec-prof-gas' && typeof PROF_SESSAO !== 'undefined' && PROF_SESSAO && typeof gasProfRender_ === 'function') {
+    if (typeof GAS_PROF !== 'undefined' && GAS_PROF && GAS_PROF.visao === 'form' && typeof gasFormLerDom_ === 'function') gasFormLerDom_();
+    gasProfRender_();
+  }
   if (typeof QDR_GRADE_DRAWER !== 'undefined' && QDR_GRADE_DRAWER && QDR_GRADE_DRAWER.aberto && typeof qdrGradeRenderDrawerHist_ === 'function') {
     qdrGradeRenderDrawerHist_();
+  }
+  var mGasAval = document.getElementById('gasAvalModal');
+  if (mGasAval && mGasAval.classList.contains('show') && typeof GAS_PROF !== 'undefined' && GAS_PROF && GAS_PROF.aval && typeof gasAvalRender_ === 'function') {
+    gasAvalRender_();
   }
   var anamCont = document.getElementById('profAnamConteudo');
   if (anamCont && typeof PROF_SESSAO !== 'undefined' && PROF_SESSAO) {
@@ -30631,6 +30640,7 @@ function prtZerar_() {
   prtAnotZerar_(); // 21.5: anotações complementares e arquivos não passam de um paciente para outro
   gasAvalFechar_(); // 21.6: modal de avaliação GAS em sessão não passa de um paciente para outro
   prtFecharModalConsolidado_(); // 21.8.0 (OS-3): modal do prontuário consolidado não passa de um paciente para outro
+  if (typeof qdrGradeFecharDrawerHist_ === 'function') qdrGradeFecharDrawerHist_(); // 21.8.2 (OS-4B): drawer de histórico da grade semanal não passa de um paciente para outro
   var c = document.getElementById('prtConteudo');
   if (c) c.innerHTML = '';
 }
@@ -34671,8 +34681,16 @@ function gasItensPreparacao_(antRef, sesRef) {
   return { tem: cards.length > 0, itens: itens, cards: cards };
 }
 
+function gasOcultoProf_() {
+  return !!(PRT.ocultarDados || (typeof GAS_PROF !== 'undefined' && GAS_PROF && GAS_PROF.ocultarDados));
+}
+
+function gasSensivel_(texto) {
+  return gasOcultoProf_() ? '************************' : String(texto || '');
+}
+
 function gasCardResumoHtml_(sigla, pl, volta, comPrivacidade) {
-  var mask = function (t) { return comPrivacidade ? prtSensivel_(t) : String(t || ''); };
+  var mask = function (t) { return (comPrivacidade || gasOcultoProf_()) ? gasSensivel_(t) : String(t || ''); };
   var stCls = pl.status === 'ativo' ? 'gas-selo gas-selo-ok' : 'gas-selo';
   var metasAtivasCount = pl.metas_ativas_count !== undefined
     ? pl.metas_ativas_count
@@ -35233,14 +35251,17 @@ function gasProfGeralHtml_() {
     });
   });
 
+  var ocultarGeral = gasOcultoProf_();
   var opcoesPac = ativosPac.map(function (p) {
-    return '<option value="' + esc(p.sigla) + '">' + esc(p.nome_completo || p.sigla) + '</option>';
+    return '<option value="' + esc(p.sigla) + '">' + esc(gasSensivel_(p.nome_completo || p.sigla)) + '</option>';
   }).join('');
 
-  var h = '<div class="gra-topo">' +
+  var h = '<div class="prt-sessao-topo">' +
       '<button class="gra-voltar prof-voltar" type="button" onclick="abrirSecao(\'sec-prof-dashboard\')">← Voltar</button>' +
-      '<h2 class="gra-titulo"><svg class="ico" aria-hidden="true"><use href="#i-target"/></svg> Metas Terapêuticas (GAS)</h2>' +
+      '<button type="button" role="switch" class="prt-sw" id="gasSwDados" aria-checked="' + (!ocultarGeral ? 'true' : 'false') + '" onclick="gasAlternarPrivacidadeTela_()">' +
+        '<span class="prt-sw-trilho" aria-hidden="true"><span class="prt-sw-ponto"></span></span><span>Dados do paciente</span></button>' +
     '</div>' +
+    '<div class="prt-cab"><h2 class="gra-titulo"><svg class="ico" aria-hidden="true"><use href="#i-target"/></svg> Metas Terapêuticas (GAS)</h2></div>' +
     '<div class="fin-painel">' +
       '<div class="fin-barra">' +
         '<div class="fin-campo"><label for="gasGeralBusca">Buscar por paciente ou plano</label><input type="search" id="gasGeralBusca" placeholder="Digite o nome ou título…" oninput="gasGeralFiltrar_()"></div>' +
@@ -35251,8 +35272,9 @@ function gasProfGeralHtml_() {
       (linhas.length
         ? '<div class="gas-lista" id="gasGeralLista">' + linhas.map(function (item) {
             var p = item.pac, pl = item.pl;
+            var titGeral = ocultarGeral ? prtMascararSeOculto_(pl.titulo || 'Plano', true, p.sigla, p.nome_completo ? [p.nome_completo] : []) : (pl.titulo || 'Plano');
             return '<div class="fin-item gas-geral-item">' +
-              '<div><div class="fin-item-nome">' + esc(p.nome_completo || p.sigla) + ' — ' + esc(pl.titulo || 'Plano') + '</div>' +
+              '<div><div class="fin-item-nome">' + esc(gasSensivel_(p.nome_completo || p.sigla)) + ' — ' + esc(titGeral) + '</div>' +
               '<span class="fin-sub">T inicial ' + esc(String(pl.t_inicial !== null && pl.t_inicial !== undefined ? pl.t_inicial : '—')) +
               ' → T atual ' + esc(String(pl.t_atual !== null && pl.t_atual !== undefined ? pl.t_atual : '—')) +
               ' (' + esc(gasDeltaTxt_(pl.delta_t)) + ') · ' + esc(pl.faixa_rotulo || 'Aguardando avaliação') +
@@ -35550,7 +35572,7 @@ function gasProfFormHtml_() {
   var f = GAS_PROF.form;
   if (!f) return '';
   var busy = !!(f.salvando || f.gerandoMetaIdx >= -1);
-  var nomePac = prtSensivel_(gasNomePacientePorSigla_(GAS_PROF.sigla));
+  var nomePac = gasSensivel_(gasNomePacientePorSigla_(GAS_PROF.sigla));
 
   var metasHtml = f.metas.map(function (m, i) {
     return '<div class="gas-meta-bloco" data-meta-idx="' + i + '">' +
@@ -35565,7 +35587,7 @@ function gasProfFormHtml_() {
         '</div>' +
       '</div>' +
       (m.tem_respostas ? '<p class="fin-nota-forte"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg> Esta meta já possui avaliações registradas: o nível de partida está travado e qualquer ajuste de redação guardará a versão anterior no histórico de auditoria. Para encerrar esta meta preservando seu histórico e abrir outra no lugar, use "Substituir meta".</p>' : '') +
-      (m.substituiu_titulo ? '<p class="fin-nota-forte" role="status"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg> Nova meta aberta na posição da meta anterior (' + esc(prtSensivel_(m.substituiu_titulo)) + '), que permanecerá arquivada no histórico documental ao salvar.</p>' : '') +
+      (m.substituiu_titulo ? '<p class="fin-nota-forte" role="status"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg> Nova meta aberta na posição da meta anterior (' + esc(gasSensivel_(m.substituiu_titulo)) + '), que permanecerá arquivada no histórico documental ao salvar.</p>' : '') +
       '<div class="fin-form fin-duas">' +
         '<div class="fin-campo"><label for="gasMetaTit-' + i + '">Título observável da meta *</label><input type="text" id="gasMetaTit-' + i + '" maxlength="255" placeholder="Ex.: Retomar caminhadas semanais ao ar livre"></div>' +
         '<div class="fin-campo"><label for="gasMetaNi-' + i + '">Nível de partida (linha de base) *</label>' +
@@ -35845,7 +35867,10 @@ async function gasSalvarFormPlano_() {
 
 /* ---- 3. Tela de Detalhe Longitudinal do Plano GAS ---- */
 function gasAlternarPrivacidadeTela_() {
-  PRT.ocultarDados = !PRT.ocultarDados;
+  var novo = !gasOcultoProf_();
+  PRT.ocultarDados = novo;
+  GAS_PROF.ocultarDados = novo;
+  if (GAS_PROF.visao === 'form') gasFormLerDom_();
   gasProfRender_();
   vmcSincronizarSwitchesPrivacidade_('gasSwDados');
 }
@@ -36186,12 +36211,13 @@ function gasProfDetalheHtml_() {
   var metasAtivas = (pl.metas || []).filter(function (m) { return m.ativa !== false; });
   var metasMap = {};
   (pl.metas || []).forEach(function (m) { metasMap[m.id] = m; });
-  var nomePac = prtSensivel_(gasNomePacientePorSigla_(sigla));
+  var ocultarDet = gasOcultoProf_();
+  var nomePac = gasSensivel_(gasNomePacientePorSigla_(sigla));
   var rec = gasRecorrenciaPaciente_(sigla);
   var jobFila = (HIS.sigla === sigla && HIS.dados && HIS.dados.fila_ia && HIS.dados.fila_ia[pl.id] && HIS.dados.fila_ia[pl.id].gas_analise) || null;
   var emBatch = !!(GAS_PROF.batchJobId || (jobFila && (jobFila.estado === 'processando' || jobFila.estado === 'pronto')));
 
-  var sw = '<button type="button" role="switch" class="prt-sw" id="gasSwDados" aria-checked="' + (!PRT.ocultarDados ? 'true' : 'false') + '" onclick="gasAlternarPrivacidadeTela_()">' +
+  var sw = '<button type="button" role="switch" class="prt-sw" id="gasSwDados" aria-checked="' + (!ocultarDet ? 'true' : 'false') + '" onclick="gasAlternarPrivacidadeTela_()">' +
     '<span class="prt-sw-trilho" aria-hidden="true"><span class="prt-sw-ponto"></span></span><span>Dados do paciente</span></button>';
 
   var confirmBox = '';
@@ -36233,16 +36259,16 @@ function gasProfDetalheHtml_() {
     (pl.analise_desatualizada ? '<div class="gas-pac-pular" id="gasAnaliseDesatualizada" role="status"><svg class="ico" aria-hidden="true"><use href="#i-alert-circle"/></svg> <strong>Há novas avaliações registradas desde esta análise</strong> — gere novamente para atualizar a leitura longitudinal.</div>' : '') +
     (an
       ? '<p class="prt-sub">Gerada em ' + esc(lemDataBR_(String(an.gerada_em || '').slice(0, 10)) + ((String(an.gerada_em || '').match(/(\d{2}:\d{2})/) || [])[1] ? ' ' + (String(an.gerada_em || '').match(/(\d{2}:\d{2})/) || [])[1] : '')) + '</p>' +
-        '<div class="gas-ia-sec"><h4 class="prt-evo-h">Síntese Geral</h4><p class="prt-evo-txt">' + esc(prtSensivel_(an.sintese_geral || '')) + '</p></div>' +
+        '<div class="gas-ia-sec"><h4 class="prt-evo-h">Síntese Geral</h4><p class="prt-evo-txt">' + esc(gasSensivel_(an.sintese_geral || '')) + '</p></div>' +
         (Array.isArray(an.analise_por_meta) && an.analise_por_meta.length
           ? '<div class="gas-ia-sec"><h4 class="prt-evo-h">Análise por Objetivo</h4>' + an.analise_por_meta.map(function (m) {
-              return '<p class="prt-evo-txt" style="margin-bottom:8px;"><strong>Meta ' + esc(String(m.ordem)) + ' — ' + esc(prtSensivel_(m.titulo || '')) + ':</strong> ' + esc(prtSensivel_(m.analise || '')) + '</p>';
+              return '<p class="prt-evo-txt" style="margin-bottom:8px;"><strong>Meta ' + esc(String(m.ordem)) + ' — ' + esc(gasSensivel_(m.titulo || '')) + ':</strong> ' + esc(gasSensivel_(m.analise || '')) + '</p>';
             }).join('') + '</div>'
           : '') +
-        (an.tendencias_padroes ? '<div class="gas-ia-sec"><h4 class="prt-evo-h">Tendências e Padrões</h4><p class="prt-evo-txt">' + esc(prtSensivel_(an.tendencias_padroes)) + '</p></div>' : '') +
+        (an.tendencias_padroes ? '<div class="gas-ia-sec"><h4 class="prt-evo-h">Tendências e Padrões</h4><p class="prt-evo-txt">' + esc(gasSensivel_(an.tendencias_padroes)) + '</p></div>' : '') +
         (Array.isArray(an.recomendacoes_clinicas) && an.recomendacoes_clinicas.length
           ? '<div class="gas-ia-sec"><h4 class="prt-evo-h">Recomendações Clínicas (Evidência Nível A/B)</h4>' + an.recomendacoes_clinicas.map(function (r) {
-              return '<p class="prt-evo-txt" style="margin-bottom:8px;"><span class="gas-selo gas-selo-acao">Evidência ' + esc(r.nivel_evidencia || 'A') + '</span> <strong>' + esc(prtSensivel_(r.titulo || '')) + ':</strong> ' + esc(prtSensivel_(r.intervencao || '')) + '</p>';
+              return '<p class="prt-evo-txt" style="margin-bottom:8px;"><span class="gas-selo gas-selo-acao">Evidência ' + esc(r.nivel_evidencia || 'A') + '</span> <strong>' + esc(gasSensivel_(r.titulo || '')) + ':</strong> ' + esc(gasSensivel_(r.intervencao || '')) + '</p>';
             }).join('') + '</div>'
           : '')
       : '') +
@@ -36254,7 +36280,7 @@ function gasProfDetalheHtml_() {
       var notaTxt = est.nota_atual !== null && est.nota_atual !== undefined ? (est.nota_atual > 0 ? '+' + est.nota_atual : String(est.nota_atual)) : 'Sem resposta';
       return '<div class="gas-meta-bloco">' +
         '<div class="gas-meta-cab">' +
-          '<strong>Meta ' + m.ordem + ' — ' + esc(prtSensivel_(m.titulo)) + '</strong>' +
+          '<strong>Meta ' + m.ordem + ' — ' + esc(gasSensivel_(m.titulo)) + '</strong>' +
           '<div class="gas-acoes">' +
             '<span class="gas-selo">Partida: ' + (m.nivel_inicial > 0 ? '+' + m.nivel_inicial : m.nivel_inicial) + '</span>' +
             '<span class="gas-selo gas-selo-acao">Atual: ' + esc(notaTxt) + ' · ' + esc(est.nivel_rotulo || 'Sem avaliação') + '</span>' +
@@ -36267,7 +36293,7 @@ function gasProfDetalheHtml_() {
             var n = par[0], rot = n > 0 ? '+' + n : String(n);
             var atualAq = est.nota_atual === n;
             return '<div class="gas-nivel-lin"><span class="gas-nivel-tag">' + rot + '</span><div style="font:var(--t-body-sm);color:var(--c-ink);padding-top:6px;">' +
-              (atualAq ? '<strong>' + esc(prtSensivel_(par[1])) + '</strong> <span class="gas-selo gas-selo-ok">Nível atual</span>' : esc(prtSensivel_(par[1]))) +
+              (atualAq ? '<strong>' + esc(gasSensivel_(par[1])) + '</strong> <span class="gas-selo gas-selo-ok">Nível atual</span>' : esc(gasSensivel_(par[1]))) +
               (m.nivel_inicial === n ? ' <span class="gas-selo">Partida</span>' : '') +
             '</div></div>';
           }).join('') +
@@ -36299,7 +36325,7 @@ function gasProfDetalheHtml_() {
                   : '<button type="button" class="prof-lem-btn" data-id="' + esc(av.id) + '" onclick="gasPedirExcluirResp_(this.dataset.id)"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg> Excluir</button>') +
               '</div>' +
             '</div>' +
-            (av.observacao_prof ? '<p class="prt-sub" style="margin:4px 0 0;"><span class="gas-priv-selo"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> Nota clínica</span> ' + esc(prtSensivel_(av.observacao_prof)) + '</p>' : '') +
+            (av.observacao_prof ? '<p class="prt-sub" style="margin:4px 0 0;"><span class="gas-priv-selo"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> Nota clínica</span> ' + esc(gasSensivel_(av.observacao_prof)) + '</p>' : '') +
             '<div class="gas-hist-wrap" tabindex="0" role="region" aria-label="Metas avaliadas em ' + esc(lemDataBR_(av.data)) + '">' +
               '<table class="gas-hist-tab">' +
                 '<thead><tr><th scope="col">Meta</th><th scope="col">Nível</th><th scope="col">Descrição</th><th scope="col">Variação</th></tr></thead>' +
@@ -36311,9 +36337,9 @@ function gasProfDetalheHtml_() {
                   var descNivel = (chaveDesc && mDef[chaveDesc]) ? mDef[chaveDesc] : (mm.nivel_rotulo || '');
                   var detHistTxt = (!mm.repetida_anterior && mm.detalhe_condicional) ? gasResumoDetalheTexto_(mm.detalhe_condicional) : '';
                   return '<tr>' +
-                    '<th scope="row">Meta ' + mm.ordem + ' — ' + esc(prtSensivel_(mDef.titulo)) + '</th>' +
+                    '<th scope="row">Meta ' + mm.ordem + ' — ' + esc(gasSensivel_(mDef.titulo)) + '</th>' +
                     '<td><span class="gas-hist-nv">' + esc(nStr) + '</span></td>' +
-                    '<td>' + esc(prtSensivel_(descNivel)) + (detHistTxt ? '<div class="gas-hist-det">' + esc(prtSensivel_(detHistTxt)) + '</div>' : '') + '</td>' +
+                    '<td>' + esc(gasSensivel_(descNivel)) + (detHistTxt ? '<div class="gas-hist-det">' + esc(gasSensivel_(detHistTxt)) + '</div>' : '') + '</td>' +
                     '<td><div class="gas-hist-var">' +
                       (mm.repetida_anterior
                         ? '<span class="gas-selo gas-selo-atencao">Mantida (pulada)</span>'
@@ -36332,7 +36358,7 @@ function gasProfDetalheHtml_() {
 
   return '<div class="prt-sessao-topo"><button class="gra-voltar prof-voltar" type="button" onclick="gasVoltarDeProf_()">← Voltar</button>' + sw + '</div>' +
     '<div class="gas-cab">' +
-      '<div><h2 class="gra-titulo">' + esc(prtSensivel_(pl.titulo || 'Plano de Metas')) + '</h2>' +
+      '<div><h2 class="gra-titulo">' + esc(gasSensivel_(pl.titulo || 'Plano de Metas')) + '</h2>' +
       '<p class="prt-sub">' + esc([nomePac, gasStatusRot_(pl.status), pl.data_inicio ? 'Início ' + lemDataBR_(pl.data_inicio) : '', pl.data_alvo ? 'Alvo ' + lemDataBR_(pl.data_alvo) : '', rec].filter(Boolean).join(' · ')) + '</p></div>' +
       '<div class="gas-acoes-barra gas-acoes">' +
         (pl.status === 'ativo'
@@ -36367,8 +36393,8 @@ function gasProfDetalheHtml_() {
     '</div>' +
     ((pl.objetivos || pl.problemas)
       ? '<details class="gas-ajuda"><summary class="gas-ajuda-tit"><svg class="ico" aria-hidden="true"><use href="#i-target"/></svg> Objetivos gerais e lista de problemas</summary><div class="gas-ajuda-corpo">' +
-          (pl.objetivos ? '<p style="margin:0 0 8px;"><strong>Objetivos gerais:</strong> ' + esc(prtSensivel_(pl.objetivos)) + '</p>' : '') +
-          (pl.problemas ? '<p style="margin:0;"><strong>Lista de problemas:</strong> ' + esc(prtSensivel_(pl.problemas)) + '</p>' : '') +
+          (pl.objetivos ? '<p style="margin:0 0 8px;"><strong>Objetivos gerais:</strong> ' + esc(gasSensivel_(pl.objetivos)) + '</p>' : '') +
+          (pl.problemas ? '<p style="margin:0;"><strong>Lista de problemas:</strong> ' + esc(gasSensivel_(pl.problemas)) + '</p>' : '') +
         '</div></details>'
       : '') +
     '<div class="fin-painel">' +
@@ -36420,10 +36446,17 @@ async function gasAvalAbrirBtn_(btn) {
   return gasAbrirModalAval_(btn.dataset.sigla, btn.dataset.plano, btn.dataset.sessao || '');
 }
 
+function gasAvalOculto_() {
+  return !!(PRT.ocultarDados || (typeof GAS_PROF !== 'undefined' && GAS_PROF && GAS_PROF.ocultarDados) || (typeof QDR_PROF !== 'undefined' && QDR_PROF && QDR_PROF.ocultarDados));
+}
+
 function gasAvalFechar_() {
   GAS_PROF.aval = null;
   var m = document.getElementById('gasAvalModal');
   if (m) m.classList.remove('show');
+  var corpo = document.getElementById('gasAvalCorpo'), acoes = document.getElementById('gasAvalAcoes');
+  if (corpo) corpo.innerHTML = '';
+  if (acoes) acoes.innerHTML = '';
 }
 
 function gasAvalMetaPedeSubrelato_(m, notaNum, a) {
@@ -36439,10 +36472,12 @@ function gasAvalLerDomAux_() {
   var a = GAS_PROF.aval;
   if (!a) return;
   a.detalhes = a.detalhes || {};
+  var oculto = gasAvalOculto_();
   var obsEl = document.getElementById('gasAvalObs'), dtEl = document.getElementById('gasAvalData');
-  if (obsEl) a.obs = obsEl.value;
+  if (obsEl && !obsEl.readOnly && !oculto) a.obs = obsEl.value;
   if (dtEl) a.data = dtEl.value;
   document.querySelectorAll('[data-gas-aval-det]').forEach(function (el) {
+    if (el.readOnly || (oculto && el.tagName !== 'SELECT')) return;
     var p = String(el.dataset.gasAvalDet || '').split('|');
     var mid = p[0], campo = p[1];
     if (!mid || !campo) return;
@@ -36451,9 +36486,15 @@ function gasAvalLerDomAux_() {
   });
 }
 
+function gasAvalMudarObs_(val) {
+  var a = GAS_PROF.aval;
+  if (!a || gasAvalOculto_()) return;
+  a.obs = String(val || '');
+}
+
 function gasAvalMudarDetalhe_(el) {
   var a = GAS_PROF.aval;
-  if (!a) return;
+  if (!a || !el || el.readOnly || (gasAvalOculto_() && el.tagName !== 'SELECT')) return;
   a.detalhes = a.detalhes || {};
   var p = String(el.dataset.gasAvalDet || '').split('|');
   var mid = p[0], campo = p[1];
@@ -36508,9 +36549,16 @@ function gasAvalRender_() {
   if (!pl) return;
   var metasAtivas = (pl.metas || []).filter(function (m) { return m.ativa !== false; });
   var prev = gasAvalPreviewT_(pl, a.notas);
+  var ocultarAval = gasAvalOculto_();
+  var extrasAval = ocultarAval
+    ? gasExtrasNome_(a.sigla, pl).concat(typeof qdrGradeExtrasNome_ === 'function' ? qdrGradeExtrasNome_(a.sigla) : [])
+    : [];
+  var sensAval = function (t) { return ocultarAval ? '************************' : String(t || ''); };
+  var masAval = function (t) { return ocultarAval ? prtMascararSeOculto_(t, true, a.sigla, extrasAval) : String(t || ''); };
+  var roAttr = ocultarAval ? ' readonly aria-readonly="true"' : '';
 
   corpo.innerHTML =
-    '<p class="prt-sub" style="margin:0 0 10px;"><strong>' + esc(prtSensivel_(pl.titulo)) + '</strong> · Registro colaborativo em sessão (T inicial ' + pl.t_inicial + ')</p>' +
+    '<p class="prt-sub" style="margin:0 0 10px;"><strong>' + esc(sensAval(pl.titulo)) + '</strong> · Registro colaborativo em sessão (T inicial ' + pl.t_inicial + ')</p>' +
     '<div class="fin-campo" style="margin-bottom:12px;"><label for="gasAvalData">Data da avaliação</label><input type="date" id="gasAvalData"></div>' +
     metasAtivas.map(function (m) {
       var escolhida = Object.prototype.hasOwnProperty.call(a.notas, m.id) ? a.notas[m.id] : null;
@@ -36529,59 +36577,64 @@ function gasAvalRender_() {
         subHtml = '<div class="gas-subrelato-box" data-subrelato-aval="' + esc(m.id) + '">' +
           '<div class="fin-form fin-duas">' +
             '<div class="fin-campo">' +
-              '<label for="gasAvalDetInt-' + esc(m.id) + '">' + esc(subCfg.pergunta_intensidade || 'Quantidade ou intensidade nos dias fora da meta') + '</label>' +
+              '<label for="gasAvalDetInt-' + esc(m.id) + '">' + esc(masAval(subCfg.pergunta_intensidade || 'Quantidade ou intensidade nos dias fora da meta')) + '</label>' +
               (opsInt.length
                 ? '<select id="gasAvalDetInt-' + esc(m.id) + '" data-gas-aval-det="' + esc(m.id) + '|intensidade" onchange="gasAvalMudarDetalhe_(this)"><option value="">Selecione…</option>' +
-                    opsInt.map(function (op) { return '<option value="' + esc(op) + '"' + (detAt.intensidade === op ? ' selected' : '') + '>' + esc(op) + '</option>'; }).join('') +
+                    opsInt.map(function (op) { return '<option value="' + esc(op) + '"' + (detAt.intensidade === op ? ' selected' : '') + '>' + esc(masAval(op)) + '</option>'; }).join('') +
                   '</select>'
-                : '<input type="text" id="gasAvalDetInt-' + esc(m.id) + '" maxlength="100" data-gas-aval-det="' + esc(m.id) + '|intensidade" oninput="gasAvalMudarDetalhe_(this)" placeholder="Ex.: 2 comprimidos (140 mg)">') +
+                : '<input type="text" id="gasAvalDetInt-' + esc(m.id) + '" maxlength="100"' + roAttr + ' data-gas-aval-det="' + esc(m.id) + '|intensidade" oninput="gasAvalMudarDetalhe_(this)" placeholder="Ex.: 2 comprimidos (140 mg)">') +
             '</div>' +
             ((subCfg.pergunta_contexto || opsCtx.length || detAt.contexto)
               ? '<div class="fin-campo">' +
-                  '<label for="gasAvalDetCtx-' + esc(m.id) + '">' + esc(subCfg.pergunta_contexto || 'Contexto predominante') + '</label>' +
+                  '<label for="gasAvalDetCtx-' + esc(m.id) + '">' + esc(masAval(subCfg.pergunta_contexto || 'Contexto predominante')) + '</label>' +
                   (opsCtx.length
                     ? '<select id="gasAvalDetCtx-' + esc(m.id) + '" data-gas-aval-det="' + esc(m.id) + '|contexto" onchange="gasAvalMudarDetalhe_(this)"><option value="">Selecione…</option>' +
-                        opsCtx.map(function (op) { return '<option value="' + esc(op) + '"' + (detAt.contexto === op ? ' selected' : '') + '>' + esc(op) + '</option>'; }).join('') +
+                        opsCtx.map(function (op) { return '<option value="' + esc(op) + '"' + (detAt.contexto === op ? ' selected' : '') + '>' + esc(masAval(op)) + '</option>'; }).join('') +
                       '</select>'
-                    : '<input type="text" id="gasAvalDetCtx-' + esc(m.id) + '" maxlength="100" data-gas-aval-det="' + esc(m.id) + '|contexto" oninput="gasAvalMudarDetalhe_(this)">') +
+                    : '<input type="text" id="gasAvalDetCtx-' + esc(m.id) + '" maxlength="100"' + roAttr + ' data-gas-aval-det="' + esc(m.id) + '|contexto" oninput="gasAvalMudarDetalhe_(this)">') +
                 '</div>'
               : '') +
             '<div class="fin-campo fin-inteiro">' +
               '<label for="gasAvalDetNota-' + esc(m.id) + '">Observação complementar dos dias fora da meta (opcional)</label>' +
-              '<input type="text" id="gasAvalDetNota-' + esc(m.id) + '" maxlength="240" data-gas-aval-det="' + esc(m.id) + '|nota_curta" oninput="gasAvalMudarDetalhe_(this)" placeholder="Contexto breve ou circunstância observada…">' +
+              '<input type="text" id="gasAvalDetNota-' + esc(m.id) + '" maxlength="240"' + roAttr + ' data-gas-aval-det="' + esc(m.id) + '|nota_curta" oninput="gasAvalMudarDetalhe_(this)" placeholder="Contexto breve ou circunstância observada…">' +
             '</div>' +
           '</div>' +
         '</div>';
       }
       return '<div class="gas-meta-bloco">' +
-        '<strong>Meta ' + m.ordem + ' — ' + esc(prtSensivel_(m.titulo)) + '</strong>' +
+        '<strong>Meta ' + m.ordem + ' — ' + esc(sensAval(m.titulo)) + '</strong>' +
         '<div class="gas-niveis">' +
           [[-2, m.n_m2], [-1, m.n_m1], [0, m.n_0], [1, m.n_p1], [2, m.n_p2]].map(function (par) {
             var nv = par[0], rot = nv > 0 ? '+' + nv : String(nv);
             var marcado = escolhida === nv;
             return '<button type="button" class="gas-aval-op" data-mid="' + esc(m.id) + '" data-nota="' + nv + '" aria-pressed="' + (marcado ? 'true' : 'false') + '" onclick="gasAvalEscolherNota_(this)">' +
-              '<span class="gas-nivel-tag">' + rot + '</span><span>' + esc(prtSensivel_(par[1])) + '</span></button>';
+              '<span class="gas-nivel-tag">' + rot + '</span><span>' + esc(sensAval(par[1])) + '</span></button>';
           }).join('') +
         '</div>' +
         subHtml +
       '</div>';
     }).join('') +
-    '<div class="fin-campo" style="margin-top:8px;"><label for="gasAvalObs">Observação clínica desta avaliação <span class="gas-priv-selo"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> Visível apenas para você</span></label><textarea id="gasAvalObs" maxlength="1000" placeholder="Opcional: contexto discutido em sessão…"></textarea></div>' +
+    '<div class="fin-campo" style="margin-top:8px;"><label for="gasAvalObs">Observação clínica desta avaliação <span class="gas-priv-selo"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> Visível apenas para você</span></label><textarea id="gasAvalObs" maxlength="1000"' + roAttr + ' oninput="gasAvalMudarObs_(this.value)" placeholder="Opcional: contexto discutido em sessão…"></textarea>' +
+      (ocultarAval ? '<span class="fin-sub">Modo de privacidade ativo: nomes ocultos na visualização (texto original preservado).</span>' : '') +
+    '</div>' +
     (prev ? '<p class="fin-nota-forte" id="gasAvalPrev" style="margin-top:10px;">T-Score resultante: <strong>' + prev.t + '</strong> (' + esc(gasDeltaTxt_(prev.delta)) + ' desde a partida)' + (prev.parcial ? ' · resposta parcial' : '') + '</p>' : '') +
     (a.erro ? '<p class="age-msg age-msg-erro" role="alert">' + esc(a.erro) + '</p>' : '');
 
   var dtEl = document.getElementById('gasAvalData'), obsEl = document.getElementById('gasAvalObs');
   if (dtEl) dtEl.value = a.data || lemHojeIso_();
-  if (obsEl) obsEl.value = a.obs || '';
+  if (obsEl) {
+    obsEl.value = masAval(a.obs || '');
+    obsEl.readOnly = ocultarAval;
+  }
   metasAtivas.forEach(function (m) {
     var dAt = (a.detalhes && a.detalhes[m.id]) || null;
     if (!dAt) return;
     var elI = document.getElementById('gasAvalDetInt-' + m.id);
     var elC = document.getElementById('gasAvalDetCtx-' + m.id);
     var elN = document.getElementById('gasAvalDetNota-' + m.id);
-    if (elI && elI.tagName === 'INPUT') elI.value = dAt.intensidade || '';
-    if (elC && elC.tagName === 'INPUT') elC.value = dAt.contexto || '';
-    if (elN) elN.value = dAt.nota_curta || '';
+    if (elI && elI.tagName === 'INPUT') { elI.value = masAval(dAt.intensidade || ''); elI.readOnly = ocultarAval; }
+    if (elC && elC.tagName === 'INPUT') { elC.value = masAval(dAt.contexto || ''); elC.readOnly = ocultarAval; }
+    if (elN) { elN.value = masAval(dAt.nota_curta || ''); elN.readOnly = ocultarAval; }
   });
 
   acoes.innerHTML =
@@ -38656,6 +38709,7 @@ function qdrAtualizarReguaGlobalProf_(rIdx, val) {
 
 function qdrEditarCelulaProf_(lIdx, colId, val, rMax) {
   if (!QDR_PROF.doc || !QDR_PROF.doc.linhas[lIdx]) return;
+  if (rMax <= 0 && (QDR_PROF.ocultarDados || PRT.ocultarDados)) return;
   var lin = QDR_PROF.doc.linhas[lIdx];
   lin.celulas_prof = lin.celulas_prof || {};
   if (rMax > 0) {
@@ -40160,10 +40214,7 @@ function qdrGradeEditarAntCfg_(idx, campo, val) {
       an.valores_em_controle = ['Sim'];
     }
     qdrGradeGarantirDoc_(QDR_PROF.doc);
-    var inpAnOpsT = document.getElementById('qdrGrAnOps-' + idx);
-    var inpAnCtrlT = document.getElementById('qdrGrAnCtrl-' + idx);
-    if (inpAnOpsT) inpAnOpsT.value = (an.opcoes || []).join(', ');
-    if (inpAnCtrlT) inpAnCtrlT.value = (an.valores_em_controle || []).join(', ');
+    qdrGradePreencherDom_('prof');
     qdrRascGuardarSessao_('prof', QDR_PROF.quadroId, QDR_PROF.doc);
     qdrGradeRehidratarCorpoProf_();
     return;
@@ -42065,11 +42116,15 @@ function prtFecharModalConsolidado_() {
   var estavaAberto = PRT_CONSOL.aberto;
   var inv = PRT_CONSOL.invocador;
   PRT_CONSOL.aberto = false;
+  PRT_CONSOL.sigla = '';
   PRT_CONSOL.invocador = null;
   PRT_CONSOL.gerando = false;
   PRT_CONSOL.erro = '';
   var modal = document.getElementById('prtConsolModal');
   if (modal) modal.classList.remove('show');
+  var corpo = document.getElementById('prtConsolCorpo'), acoes = document.getElementById('prtConsolAcoes');
+  if (corpo) corpo.innerHTML = '';
+  if (acoes) acoes.innerHTML = '';
   if (estavaAberto && inv && typeof inv.focus === 'function' && inv.isConnected) {
     try { inv.focus(); } catch (e) {}
   }
@@ -42962,7 +43017,7 @@ function qdrCorTokensEditorial_(cor) {
   return mapa[cor] || mapa.indigo;
 }
 
-function qdrSvgDiagramaEditorialHtml_(doc, ocultarIdent, siglaOpt) {
+function qdrSvgDiagramaEditorialHtml_(doc, ocultarIdent, siglaOpt, extrasOpt) {
   var blocos = (doc && Array.isArray(doc.blocos)) ? doc.blocos : [];
   var arestas = (doc && Array.isArray(doc.arestas)) ? doc.arestas : [];
   if (!blocos.length) return '';
@@ -42994,7 +43049,7 @@ function qdrSvgDiagramaEditorialHtml_(doc, ocultarIdent, siglaOpt) {
     var p1 = bordaCaixa(n1, ux, uy, 0);
     var p2 = bordaCaixa(n2, -ux, -uy, 3);
     var gap = Math.sqrt((p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y));
-    var rot = vmcSanitizarVocabPdf_(prtMascararSeOculto_(a.rotulo || '', ocultarIdent, siglaOpt)).trim();
+    var rot = vmcSanitizarVocabPdf_(prtMascararSeOculto_(a.rotulo || '', ocultarIdent, siglaOpt, extrasOpt)).trim();
     var lw = rot ? Math.max(54, Math.min(156, rot.length * 6.8 + 16)) : 0;
     var estreitoH = rot && Math.abs(ux) > 0.7 && gap < (lw + 14);
     var dPath, lx, ly;
@@ -43035,8 +43090,8 @@ function qdrSvgDiagramaEditorialHtml_(doc, ocultarIdent, siglaOpt) {
   // OBS-10: zero rótulo "IA" em qualquer bloco do diagrama
   var svgBlocos = blocos.map(function (b) {
     var n = porId[b.id], tk = qdrCorTokensEditorial_(b.cor);
-    var resumoTxt = vmcSanitizarVocabPdf_(prtMascararSeOculto_(b.texto_prof || b.resposta_pac || b.instrucao || '', ocultarIdent, siglaOpt)).trim();
-    var titLimpo = vmcSanitizarVocabPdf_(prtMascararSeOculto_(b.titulo || '', ocultarIdent, siglaOpt)).trim();
+    var resumoTxt = vmcSanitizarVocabPdf_(prtMascararSeOculto_(b.texto_prof || b.resposta_pac || b.instrucao || '', ocultarIdent, siglaOpt, extrasOpt)).trim();
+    var titLimpo = vmcSanitizarVocabPdf_(prtMascararSeOculto_(b.titulo || '', ocultarIdent, siglaOpt, extrasOpt)).trim();
     var lTit = qdrSvgQuebrarLinhas_(titLimpo, 26, 2);
     var lCorpo = qdrSvgQuebrarLinhas_(resumoTxt, 30, 3);
     var autTxt = b.autoria === 'paciente' ? 'Paciente' : (b.resposta_pac ? 'Colaborativo' : 'Profissional');
@@ -43328,8 +43383,8 @@ function qdrExportarPdfEditorial_(modo) {
     blocos.push(
       '<section class="editorial-section editorial-block">' +
         '<h2 class="sec-title"><span class="sec-num">' + nSec() + '</span>Enquadre e Orientação Terapêutica</h2>' +
-        (!ehPac && doc.foco_terapeutico ? '<div class="evo-subhead">Foco clínico do procedimento</div>' + vmcTextoEditorialHtml_(doc.foco_terapeutico, ocultar, sig) : '') +
-        (doc.orientacao_paciente ? '<div class="evo-subhead">Orientação prática</div>' + vmcTextoEditorialHtml_(doc.orientacao_paciente, ocultar, sig) : '') +
+        (!ehPac && doc.foco_terapeutico ? '<div class="evo-subhead">Foco clínico do procedimento</div>' + vmcTextoEditorialHtml_(doc.foco_terapeutico, ocultar, sig, extrasQdr) : '') +
+        (doc.orientacao_paciente ? '<div class="evo-subhead">Orientação prática</div>' + vmcTextoEditorialHtml_(doc.orientacao_paciente, ocultar, sig, extrasQdr) : '') +
       '</section>'
     );
   }
@@ -43338,7 +43393,7 @@ function qdrExportarPdfEditorial_(modo) {
     blocos.push(
       '<section class="editorial-section editorial-block">' +
         '<h2 class="sec-title"><span class="sec-num">' + nSec() + '</span>Diagrama Conceitual</h2>' +
-        qdrSvgDiagramaEditorialHtml_(doc, ocultar, sig) +
+        qdrSvgDiagramaEditorialHtml_(doc, ocultar, sig, extrasQdr) +
       '</section>'
     );
   }
@@ -43348,7 +43403,7 @@ function qdrExportarPdfEditorial_(modo) {
       '<section class="editorial-section editorial-block">' +
         '<h2 class="sec-title"><span class="sec-num">' + nSec() + '</span>Escalas Graduadas do Procedimento</h2>' +
         doc.reguas.map(function (rg) {
-          return qdrReguaEditorialHtml_(prtMascararSeOculto_(rg.rotulo, ocultar, sig), rg.valor_prof, rg.valor_pac, rg.max || 10, ehPac);
+          return qdrReguaEditorialHtml_(prtMascararSeOculto_(rg.rotulo, ocultar, sig, extrasQdr), rg.valor_prof, rg.valor_pac, rg.max || 10, ehPac);
         }).join('') +
       '</section>'
     );
@@ -43360,7 +43415,7 @@ function qdrExportarPdfEditorial_(modo) {
       '<section class="editorial-section editorial-block">' +
         '<h2 class="sec-title"><span class="sec-num">' + nSec() + '</span>Registros Tabulares Estruturados (' + doc.linhas.length + ')</h2>' +
         '<table class="editorial-table"><thead><tr><th style="width:12%;">Item</th>' +
-          cols.map(function (col) { return '<th>' + esc(vmcSanitizarVocabPdf_(prtMascararSeOculto_(col.titulo, ocultar, sig))) + '</th>'; }).join('') +
+          cols.map(function (col) { return '<th>' + esc(vmcSanitizarVocabPdf_(prtMascararSeOculto_(col.titulo, ocultar, sig, extrasQdr))) + '</th>'; }).join('') +
         '</tr></thead><tbody>' +
           doc.linhas.map(function (lin, lIdx) {
             var origLin = lin.autoria === 'paciente' ? 'Paciente' : 'Sessão';
@@ -43372,11 +43427,11 @@ function qdrExportarPdfEditorial_(modo) {
                 var sufixo = col.tipo === 'regua_100' ? '%' : (col.tipo === 'regua_10' ? ' / 10' : '');
                 var partesCel = [];
                 if (vP !== null) {
-                  var txtP = ehRg ? (String(vP) + sufixo) : vmcSanitizarVocabPdf_(prtMascararSeOculto_(vP, ocultar, sig));
+                  var txtP = ehRg ? (String(vP) + sufixo) : vmcSanitizarVocabPdf_(prtMascararSeOculto_(vP, ocultar, sig, extrasQdr));
                   partesCel.push((vC !== null ? '<strong>Sessão:</strong> ' : '') + esc(txtP));
                 }
                 if (vC !== null) {
-                  var txtC = ehRg ? (String(vC) + sufixo) : vmcSanitizarVocabPdf_(prtMascararSeOculto_(vC, ocultar, sig));
+                  var txtC = ehRg ? (String(vC) + sufixo) : vmcSanitizarVocabPdf_(prtMascararSeOculto_(vC, ocultar, sig, extrasQdr));
                   partesCel.push((vP !== null ? '<strong>Paciente:</strong> ' : '') + esc(txtC));
                 }
                 return '<td>' + (partesCel.join('<br>') || '—') + '</td>';
@@ -43392,17 +43447,17 @@ function qdrExportarPdfEditorial_(modo) {
     var nBl = nSec();
     doc.blocos.forEach(function (b, idx) {
       var cabB = idx === 0 ? '<h2 class="sec-title"><span class="sec-num">' + nBl + '</span>Desenvolvimento Completo dos Blocos (' + doc.blocos.length + ')</h2>' : '';
-      var titB = vmcSanitizarVocabPdf_(prtMascararSeOculto_(b.titulo || ('Bloco ' + (idx + 1)), ocultar, sig));
+      var titB = vmcSanitizarVocabPdf_(prtMascararSeOculto_(b.titulo || ('Bloco ' + (idx + 1)), ocultar, sig, extrasQdr));
       var temConteudoProf = !!String(b.texto_prof || '').trim();
       var temRespPac = !!String(b.resposta_pac || '').trim();
       blocos.push(
         '<section class="editorial-section editorial-block">' + cabB +
           '<div class="evo-subhead">' + (idx + 1) + '. ' + esc(titB) + (b.autoria === 'paciente' ? ' (registro do paciente)' : '') + '</div>' +
-          (b.instrucao ? '<p class="sec-sub">' + esc(vmcSanitizarVocabPdf_(prtMascararSeOculto_(b.instrucao, ocultar, sig))) + '</p>' : '') +
-          (temConteudoProf ? vmcTextoEditorialHtml_(b.texto_prof, ocultar, sig) : '') +
-          (temRespPac ? ('<p><strong>Registro do paciente' + (b.respondido_pac_em && !ehPac ? ' (' + esc(prtQuandoBR_(b.respondido_pac_em)) + ')' : '') + ':</strong></p>' + vmcTextoEditorialHtml_(b.resposta_pac, ocultar, sig)) : '') +
+          (b.instrucao ? '<p class="sec-sub">' + esc(vmcSanitizarVocabPdf_(prtMascararSeOculto_(b.instrucao, ocultar, sig, extrasQdr))) + '</p>' : '') +
+          (temConteudoProf ? vmcTextoEditorialHtml_(b.texto_prof, ocultar, sig, extrasQdr) : '') +
+          (temRespPac ? ('<p><strong>Registro do paciente' + (b.respondido_pac_em && !ehPac ? ' (' + esc(prtQuandoBR_(b.respondido_pac_em)) + ')' : '') + ':</strong></p>' + vmcTextoEditorialHtml_(b.resposta_pac, ocultar, sig, extrasQdr)) : '') +
           (!temConteudoProf && !temRespPac ? '<p>Sem anotações registradas neste bloco até o momento.</p>' : '') +
-          (b.tem_regua ? qdrReguaEditorialHtml_(prtMascararSeOculto_(b.regua_rotulo || 'Intensidade', ocultar, sig), b.regua_prof, b.regua_pac, b.regua_max || 10, ehPac) : '') +
+          (b.tem_regua ? qdrReguaEditorialHtml_(prtMascararSeOculto_(b.regua_rotulo || 'Intensidade', ocultar, sig, extrasQdr), b.regua_prof, b.regua_pac, b.regua_max || 10, ehPac) : '') +
         '</section>'
       );
     });
