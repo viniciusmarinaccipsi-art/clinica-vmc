@@ -124,8 +124,8 @@ console.log('\nA. Baseline Pacote 21.9.0 (OS-5)');
 tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   const cat = S('QDR_CATALOGO_MODELOS');
-  ok('A1 VERSAO_PACOTE === 21.9.0, 146 ações no doPost e 12 abas em _loteProntuario_() preservadas',
-    S('VERSAO_PACOTE') === '21.9.0' &&
+  ok('A1 VERSAO_PACOTE === 21.9.0.1, 146 ações no doPost e 12 abas em _loteProntuario_() preservadas',
+    S('VERSAO_PACOTE') === '21.9.0.1' &&
     (src.match(/\n      case '/g) || []).length === 146 &&
     S('_loteProntuario_()').length === 12);
   ok('A2 Formulação dos 5 Ps e Mapa Livre Colaborativo nomeados com precisão no catálogo',
@@ -168,7 +168,21 @@ tenta('B', () => {
     Math.max(...dists12) - Math.min(...dists12) > 180 &&
     geoM12.minGap >= 28 && geoM12.minX >= 28 && geoM12.minY >= 28, geoM12);
 
-  // 2) temas_sessao: colunas alinhadas + síntese centralizada
+  // 2) temas_sessao: 3 blocos padrão (2 colunas no topo + Próximos passos centralizado abaixo) e 4 blocos
+  const blTemas3 = [
+    { id: 't1', categoria: 'narrativa', titulo: 'Tema 1 da sessão' },
+    { id: 't2', categoria: 'narrativa', titulo: 'Tema 2 da sessão' },
+    { id: 't3', categoria: 'valor', titulo: 'Próximos passos combinados' }
+  ];
+  S('_qdrCalcularLayoutDeterministico_')('temas_sessao', blTemas3, []);
+  const geoT3 = inspecionarGeometria(blTemas3);
+  ok('B3a temas_sessao (3 blocos padrão ACHADO-02): b1.y === b2.y no topo e b3 (Próximos passos) centralizado na linha inferior sem cruzamento',
+    blTemas3[0].y === blTemas3[1].y &&
+    blTemas3[0].x < blTemas3[1].x &&
+    blTemas3[2].y > blTemas3[0].y + blTemas3[0].h &&
+    Math.abs((blTemas3[2].x + blTemas3[2].w / 2) - ((blTemas3[0].x + blTemas3[1].x + blTemas3[1].w) / 2)) <= 2 &&
+    geoT3.minGap >= 28, { blTemas3, geoT3 });
+
   const blTemas4 = [
     { id: 't1', categoria: 'narrativa', titulo: 'Tema 1' },
     { id: 't2', categoria: 'narrativa', titulo: 'Tema 2' },
@@ -177,7 +191,7 @@ tenta('B', () => {
   ];
   S('_qdrCalcularLayoutDeterministico_')('temas_sessao', blTemas4, []);
   const geoT4 = inspecionarGeometria(blTemas4);
-  ok('B3 temas_sessao: 3 colunas alinhadas no topo (mesmo y, x crescente) e bloco Próximos passos centralizado abaixo',
+  ok('B3b temas_sessao (4 blocos): 3 colunas alinhadas no topo (mesmo y, x crescente) e bloco Próximos passos centralizado abaixo',
     blTemas4[0].y === blTemas4[1].y && blTemas4[1].y === blTemas4[2].y &&
     blTemas4[0].x < blTemas4[1].x && blTemas4[1].x < blTemas4[2].x &&
     blTemas4[3].y > blTemas4[0].y + blTemas4[0].h &&
@@ -277,6 +291,59 @@ tenta('C', () => {
   const gEmp = inspecionarGeometria(empilhados);
   ok('C2 _qdrResolverColisoesBlocos_ separa 15 blocos colapsados em (-40, -40) garantindo gap >= 28px e x,y >= 28px',
     gEmp.minGap >= 28 && gEmp.minX >= 28 && gEmp.minY >= 28, gEmp);
+
+  // ACHADO-03: 5 e 10 blocos empilhados no teto (3600, 3600) + caso extremo (28,28)+(3600,3600) + paridade 1:1 com index-dev.html
+  const htmlIdx = fs.readFileSync(path.join(__dirname, '..', '..', 'index-dev.html'), 'utf8').replace(/\r\n/g, '\n');
+  const iniFnCli = htmlIdx.indexOf('function qdrResolverColisoesBlocos_(');
+  const fimFnCli = htmlIdx.indexOf('\nfunction qdrRascChave_(', iniFnCli);
+  const cliMotor = new Function(htmlIdx.slice(iniFnCli, fimFnCli) + '\nreturn { resolver: qdrResolverColisoesBlocos_, layout: qdrCalcularLayoutDeterministico_ };')();
+
+  const teto5Srv = Array.from({ length: 5 }, (_, i) => ({ id: 'z' + (i + 1), x: 3600, y: 3600, w: 260, h: 150 }));
+  const teto5Cli = JSON.parse(JSON.stringify(teto5Srv));
+  S('_qdrResolverColisoesBlocos_')(teto5Srv, { gap: 28 });
+  cliMotor.resolver(teto5Cli, { gap: 28 });
+  const gTeto5 = inspecionarGeometria(teto5Srv);
+  const max5 = Math.max(...teto5Srv.map(b => Math.max(b.x, b.y)));
+
+  const teto10Srv = Array.from({ length: 10 }, (_, i) => ({ id: 't' + (i + 1), x: 3600, y: 3600, w: 260, h: 150 }));
+  const teto10Cli = JSON.parse(JSON.stringify(teto10Srv));
+  S('_qdrResolverColisoesBlocos_')(teto10Srv, { gap: 28, ancoraId: 't3' });
+  cliMotor.resolver(teto10Cli, { gap: 28, ancoraId: 't3' });
+  const gTeto10 = inspecionarGeometria(teto10Srv);
+  const max10 = Math.max(...teto10Srv.map(b => Math.max(b.x, b.y)));
+
+  const tetoExtSrv = [{ id: 'e0', x: 28, y: 28, w: 260, h: 150 }].concat(
+    Array.from({ length: 5 }, (_, i) => ({ id: 'e' + (i + 1), x: 3600, y: 3600, w: 260, h: 150 }))
+  );
+  const tetoExtCli = JSON.parse(JSON.stringify(tetoExtSrv));
+  S('_qdrResolverColisoesBlocos_')(tetoExtSrv, { gap: 28 });
+  cliMotor.resolver(tetoExtCli, { gap: 28 });
+  const gTetoExt = inspecionarGeometria(tetoExtSrv);
+  const maxExt = Math.max(...tetoExtSrv.map(b => Math.max(b.x, b.y)));
+
+  ok('C3 ACHADO-03: 5 e 10 blocos empilhados em (3600, 3600) (e span extremo 28..3600) mantêm minGap >= 28px e 28 <= x,y <= 3600',
+    gTeto5.minGap >= 28 && gTeto5.minX >= 28 && gTeto5.minY >= 28 && max5 <= 3600 &&
+    gTeto10.minGap >= 28 && gTeto10.minX >= 28 && gTeto10.minY >= 28 && max10 <= 3600 &&
+    gTetoExt.minGap >= 28 && gTetoExt.minX >= 28 && gTetoExt.minY >= 28 && maxExt <= 3600,
+    { gTeto5, max5, gTeto10, max10, gTetoExt, maxExt });
+
+  let paridade1a1 = JSON.stringify(teto5Srv) === JSON.stringify(teto5Cli) &&
+    JSON.stringify(teto10Srv) === JSON.stringify(teto10Cli) &&
+    JSON.stringify(tetoExtSrv) === JSON.stringify(tetoExtCli);
+  ['mapa_clinico', 'temas_sessao', 'ciclo_manutencao', 'cinco_ps', 'abc', 'como_ansiedade_funciona'].forEach(mod => {
+    for (const qtd of [3, 4, 6]) {
+      const a = Array.from({ length: qtd }, (_, i) => ({
+        id: 'p' + (i + 1),
+        categoria: i === qtd - 1 && mod === 'temas_sessao' ? 'valor' : (i === 0 ? 'narrativa' : 'etapa'),
+        titulo: i === qtd - 1 && mod === 'temas_sessao' ? 'Próximos passos combinados' : ('Ponto ' + (i + 1))
+      }));
+      const b = JSON.parse(JSON.stringify(a));
+      S('_qdrCalcularLayoutDeterministico_')(mod, a, []);
+      cliMotor.layout(mod, b, []);
+      if (JSON.stringify(a) !== JSON.stringify(b)) paridade1a1 = false;
+    }
+  });
+  ok('C4 Paridade geométrica 1:1 literal entre Código.js e index-dev.html em solver e 5+ topologias', paridade1a1 === true);
 });
 
 console.log('\nD. profGerarQuadroIa (Apontamento #1: ciclo_manutencao sem OBS-20), Privada e 3 Estados D1');

@@ -104,7 +104,8 @@
 // Pacote 21.8.2 (OS-4B) — Camada 2 aditiva nas Metas GAS (subrelato_condicional + detalhe_condicional sem alterar _gasTScore_), Grade Semanal Reativa (Seg..Dom) integrada em Quadros_Clinicos (modelo grade_semanal, ? vs 0, nota 0-10 alinhada 1:1 a GAS e Trava 1) e cabecalho editorial limpo da ficha do paciente (OBS-37 / OBS-38 / ERR-20 / KEEP-14 / HT-15) (20/12/2026)
 // Pacote 21.8.2.1 — Hotfix Pos-QA OS-4B: fechamento integral da Trava 1 de autoria multi-operacao em _qdrValidarOperacaoGradePaciente_, _qdrMesclarGradePaciente_ e salvarMeuQuadro antes do Drive (ACHADO-01 P1 / VAC-020) (21/12/2026)
 // Pacote 21.9.0 (OS-5) — Mapas Terapeuticos: motor deterministico das 5 topologias distintas (Mapa Clinico, Temas, Ciclo de Manutencao circular limpo KEEP-04 sem OBS-20, Formulacao dos 5 Ps, Analise Funcional ABC) + anti-sobreposicao _qdrResolverColisoesBlocos_ (1..15 blocos), Preview vs Studio Tela Cheia, Canvas Pan/Zoom, Drawer Detalhes do ponto e 3 estados D1 (24/12/2026)
-var VERSAO_PACOTE = '21.9.0';
+// Pacote 21.9.0.1 — Hotfix Pos-QA OS-5: temas_sessao com sintese inferior ja para 3+ blocos, translacao simetrica no teto 3600 em _qdrResolverColisoesBlocos_ e paridade geometrica 1:1 com arcos/camada de rotulos SVG e flex/hover do Studio (ACHADO-01..03 / VAC-021) (24/12/2026)
+var VERSAO_PACOTE = '21.9.0.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -14755,8 +14756,8 @@ function _qdrResolverColisoesBlocos_(blocos, opts) {
   });
 
   if (lista.length === 1) {
-    if (lista[0].x < minCoord) lista[0].x = minCoord;
-    if (lista[0].y < minCoord) lista[0].y = minCoord;
+    lista[0].x = Math.max(minCoord, Math.min(3600, lista[0].x));
+    lista[0].y = Math.max(minCoord, Math.min(3600, lista[0].y));
     return lista;
   }
 
@@ -14810,6 +14811,8 @@ function _qdrResolverColisoesBlocos_(blocos, opts) {
   var minX = Infinity, minY = Infinity;
   lista.forEach(function (b) {
     if (!b) return;
+    b.x = Math.round(b.x);
+    b.y = Math.round(b.y);
     if (b.x < minX) minX = b.x;
     if (b.y < minY) minY = b.y;
   });
@@ -14818,15 +14821,77 @@ function _qdrResolverColisoesBlocos_(blocos, opts) {
   if (shiftX > 0 || shiftY > 0) {
     lista.forEach(function (b) {
       if (!b) return;
-      b.x = Math.min(3600, Math.round(b.x + shiftX));
-      b.y = Math.min(3600, Math.round(b.y + shiftY));
+      b.x += shiftX;
+      b.y += shiftY;
     });
-  } else {
-    lista.forEach(function (b) {
-      if (!b) return;
-      b.x = Math.max(minCoord, Math.min(3600, Math.round(b.x)));
-      b.y = Math.max(minCoord, Math.min(3600, Math.round(b.y)));
-    });
+  }
+  var minPosX = Infinity, minPosY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  lista.forEach(function (b) {
+    if (!b) return;
+    if (b.x < minPosX) minPosX = b.x;
+    if (b.y < minPosY) minPosY = b.y;
+    if (b.x > maxX) maxX = b.x;
+    if (b.y > maxY) maxY = b.y;
+  });
+  if (maxX > 3600) {
+    var recuoX = Math.max(0, Math.min(maxX - 3600, minPosX - minCoord));
+    if (recuoX > 0) {
+      lista.forEach(function (b) { if (b) b.x -= recuoX; });
+      maxX -= recuoX;
+    }
+  }
+  if (maxY > 3600) {
+    var recuoY = Math.max(0, Math.min(maxY - 3600, minPosY - minCoord));
+    if (recuoY > 0) {
+      lista.forEach(function (b) { if (b) b.y -= recuoY; });
+      maxY -= recuoY;
+    }
+  }
+  lista.forEach(function (b) {
+    if (!b) return;
+    b.x = Math.max(minCoord, Math.min(3600, Math.round(b.x)));
+    b.y = Math.max(minCoord, Math.min(3600, Math.round(b.y)));
+  });
+  if (maxX > 3600 || maxY > 3600) {
+    for (var itB = 0; itB < 120; itB++) {
+      var movB = false;
+      for (var iB = 0; iB < lista.length; iB++) {
+        var aB = lista[iB];
+        if (!aB) continue;
+        for (var jB = iB + 1; jB < lista.length; jB++) {
+          var bB = lista[jB];
+          if (!bB) continue;
+          var dxB = (bB.x + bB.w / 2) - (aB.x + aB.w / 2);
+          var dyB = (bB.y + bB.h / 2) - (aB.y + aB.h / 2);
+          var pXB = (aB.w + bB.w) / 2 + gap - Math.abs(dxB);
+          var pYB = (aB.h + bB.h) / 2 + gap - Math.abs(dyB);
+          if (pXB > 0 && pYB > 0) {
+            movB = true;
+            var uXB = (dxB === 0 && dyB === 0) ? ((jB % 2) === 1) : (pXB <= pYB);
+            var prB = uXB ? 'x' : 'y';
+            var emB = Math.max(1, Math.ceil(uXB ? pXB : pYB));
+            var dB = uXB ? (dxB >= 0 ? 1 : -1) : (dyB >= 0 ? 1 : -1);
+            var m1B = ((itB % 2) === 0) ? Math.floor(emB / 2) : Math.ceil(emB / 2), m2B = emB - m1B;
+            if (dB > 0) {
+              var nBB = Math.min(3600, bB[prB] + m2B);
+              var sDir = (bB[prB] + m2B) - nBB;
+              var nAB = Math.max(minCoord, aB[prB] - m1B - sDir);
+              var sEsq = Math.max(0, minCoord - (aB[prB] - m1B - sDir));
+              bB[prB] = Math.round(Math.min(3600, nBB + sEsq));
+              aB[prB] = Math.round(nAB);
+            } else {
+              var nAB2 = Math.min(3600, aB[prB] + m1B);
+              var sDir2 = (aB[prB] + m1B) - nAB2;
+              var nBB2 = Math.max(minCoord, bB[prB] - m2B - sDir2);
+              var sEsq2 = Math.max(0, minCoord - (bB[prB] - m2B - sDir2));
+              aB[prB] = Math.round(Math.min(3600, nAB2 + sEsq2));
+              bB[prB] = Math.round(nBB2);
+            }
+          }
+        }
+      }
+      if (!movB) break;
+    }
   }
   return lista;
 }
@@ -14893,19 +14958,20 @@ function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
   }
 
   if (modelo === 'temas_sessao') {
-    var colsT = lista.length <= 2 ? Math.max(1, lista.length) : 3;
-    var wT = 280, hT = 160, gapXT = 40, gapYT = 36, mgT = 36;
+    var wT = 280, hT = 160, gapXT = 40, gapYT = 56, mgT = 36;
     var ultIdx = lista.length - 1;
     var ultB = lista[ultIdx];
-    var ultSintese = lista.length >= 4 && (lista.length % colsT === 1) && ultB &&
+    var ultSintese = lista.length >= 3 && ultB &&
       (ultB.categoria === 'valor' || ultB.categoria === 'estrategia' || /pr[oó]ximos passos|combinado|s[ií]ntese/i.test(String(ultB.titulo || '')));
+    var qtdTopoT = ultSintese ? (lista.length - 1) : lista.length;
+    var colsT = qtdTopoT <= 2 ? Math.max(1, qtdTopoT) : 3;
     var largGradeT = colsT * wT + (colsT - 1) * gapXT;
     lista.forEach(function (b, i) {
       if (ultSintese && i === ultIdx) {
         b.w = Math.min(420, largGradeT);
         b.h = hT;
         b.x = Math.round(mgT + (largGradeT - b.w) / 2);
-        b.y = mgT + Math.floor(i / colsT) * (hT + gapYT);
+        b.y = mgT + Math.ceil(qtdTopoT / colsT) * (hT + gapYT);
         return;
       }
       var c = i % colsT, r = Math.floor(i / colsT);
@@ -15033,14 +15099,14 @@ function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
       b.w = 440;
       b.h = 148;
       b.x = 240;
-      b.y = 236;
+      b.y = 248;
       return;
     }
     var c = i % cols, r = Math.floor(i / cols);
     b.w = cols === 3 ? 268 : 340;
     b.h = 152;
     b.x = 36 + c * (b.w + 36);
-    b.y = 36 + r * (b.h + 36);
+    b.y = 36 + r * (b.h + 56);
   });
   return _qdrResolverColisoesBlocos_(lista, { gap: 28 });
 }
