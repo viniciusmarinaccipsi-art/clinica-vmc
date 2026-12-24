@@ -103,7 +103,8 @@
 // Pacote 21.8.1.1 — Hotfix Pos-QA OS-4: paridade de versao com preservacao de irmaos nao-tabulares e recibos multi-sessao (VAC-017), precedencia de sigla na mascara LGPD 5A/5B/5C e switches Dados do paciente em Anamnese e modal de Automonitoramento (20/12/2026)
 // Pacote 21.8.2 (OS-4B) — Camada 2 aditiva nas Metas GAS (subrelato_condicional + detalhe_condicional sem alterar _gasTScore_), Grade Semanal Reativa (Seg..Dom) integrada em Quadros_Clinicos (modelo grade_semanal, ? vs 0, nota 0-10 alinhada 1:1 a GAS e Trava 1) e cabecalho editorial limpo da ficha do paciente (OBS-37 / OBS-38 / ERR-20 / KEEP-14 / HT-15) (20/12/2026)
 // Pacote 21.8.2.1 — Hotfix Pos-QA OS-4B: fechamento integral da Trava 1 de autoria multi-operacao em _qdrValidarOperacaoGradePaciente_, _qdrMesclarGradePaciente_ e salvarMeuQuadro antes do Drive (ACHADO-01 P1 / VAC-020) (21/12/2026)
-var VERSAO_PACOTE = '21.8.2.1';
+// Pacote 21.9.0 (OS-5) — Mapas Terapeuticos: motor deterministico das 5 topologias distintas (Mapa Clinico, Temas, Ciclo de Manutencao circular limpo KEEP-04 sem OBS-20, Formulacao dos 5 Ps, Analise Funcional ABC) + anti-sobreposicao _qdrResolverColisoesBlocos_ (1..15 blocos), Preview vs Studio Tela Cheia, Canvas Pan/Zoom, Drawer Detalhes do ponto e 3 estados D1 (24/12/2026)
+var VERSAO_PACOTE = '21.9.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -14507,7 +14508,7 @@ var QDR_CATALOGO_MODELOS = {
   como_ansiedade_funciona: { nome: 'Como a Ansiedade Funciona', tipo: 'hibrido', ref: 'Barlow (2002); Clark & Beck (2010)' },
   rede_apoio: { nome: 'Mapa de Rede de Apoio', tipo: 'diagrama', ref: 'Sluzki (1997); Berkman & Glass (2000)' },
   grade_semanal: { nome: 'Grade Semanal de Autorregulação (Seg–Dom)', tipo: 'grade_semanal', categoria: 'Monitoramento', ref: 'Marlatt & Donovan (2009); Sobell & Sobell (1992); Bard-Pondarré et al. (2023)' },
-  quadro_livre: { nome: 'Quadro Livre Colaborativo', tipo: 'diagrama', ref: 'Kuyken, Padesky & Dudley (2009)' }
+  quadro_livre: { nome: 'Mapa Livre Colaborativo', tipo: 'diagrama', ref: 'Kuyken, Padesky & Dudley (2009)' }
 };
 
 function _qdrModeloInfo_(slug) {
@@ -14736,63 +14737,312 @@ function _qdrSessaoDoPaciente_(controle, sig, sessaoId) {
   })[0] || null;
 }
 
+function _qdrResolverColisoesBlocos_(blocos, opts) {
+  var lista = Array.isArray(blocos) ? blocos : [];
+  if (!lista.length) return lista;
+  var cfg = opts && typeof opts === 'object' ? opts : {};
+  var gap = isFinite(Number(cfg.gap)) && Number(cfg.gap) >= 0 ? Math.round(Number(cfg.gap)) : 28;
+  var minCoord = isFinite(Number(cfg.minCoord)) && Number(cfg.minCoord) >= 0 ? Math.round(Number(cfg.minCoord)) : 28;
+  var ancoraId = cfg.ancoraId ? String(cfg.ancoraId).trim() : '';
+
+  lista.forEach(function (b, idx) {
+    if (!b || typeof b !== 'object') return;
+    var w = Number(b.w), h = Number(b.h), x = Number(b.x), y = Number(b.y);
+    b.w = isFinite(w) ? Math.max(200, Math.min(480, Math.round(w))) : 250;
+    b.h = isFinite(h) ? Math.max(120, Math.min(240, Math.round(h))) : 146;
+    b.x = isFinite(x) ? Math.round(x) : (minCoord + (idx % 3) * 290);
+    b.y = isFinite(y) ? Math.round(y) : (minCoord + Math.floor(idx / 3) * 180);
+  });
+
+  if (lista.length === 1) {
+    if (lista[0].x < minCoord) lista[0].x = minCoord;
+    if (lista[0].y < minCoord) lista[0].y = minCoord;
+    return lista;
+  }
+
+  var centrosVistos = {};
+  lista.forEach(function (b, idx) {
+    if (!b) return;
+    var chaveC = Math.round((b.x + b.w / 2) / 4) + ':' + Math.round((b.y + b.h / 2) / 4);
+    var cnt = centrosVistos[chaveC] || 0;
+    centrosVistos[chaveC] = cnt + 1;
+    if (cnt > 0 && (!ancoraId || b.id !== ancoraId)) {
+      b.x += ((cnt % 4) - 1) * (b.w + gap + 4);
+      b.y += (Math.floor(cnt / 4) - 1) * (b.h + gap + 4);
+    }
+  });
+
+  for (var iter = 0; iter < 80; iter++) {
+    var moveu = false;
+    for (var i = 0; i < lista.length; i++) {
+      var bi = lista[i];
+      if (!bi) continue;
+      for (var j = i + 1; j < lista.length; j++) {
+        var bj = lista[j];
+        if (!bj) continue;
+        var cxi = bi.x + bi.w / 2, cyi = bi.y + bi.h / 2;
+        var cxj = bj.x + bj.w / 2, cyj = bj.y + bj.h / 2;
+        var dx = cxj - cxi, dy = cyj - cyi;
+        var penX = (bi.w + bj.w) / 2 + gap - Math.abs(dx);
+        var penY = (bi.h + bj.h) / 2 + gap - Math.abs(dy);
+        if (penX > 0 && penY > 0) {
+          moveu = true;
+          var usarX = (dx === 0 && dy === 0) ? ((j % 2) === 1) : (penX <= penY);
+          var dir = usarX ? (dx >= 0 ? 1 : -1) : (dy >= 0 ? 1 : -1);
+          var emp = Math.max(1, Math.ceil(usarX ? penX : penY));
+          var prop = usarX ? 'x' : 'y';
+          if (ancoraId && bi.id === ancoraId) {
+            bj[prop] += dir * emp;
+          } else if (ancoraId && bj.id === ancoraId) {
+            bi[prop] -= dir * emp;
+          } else {
+            var m1 = Math.floor(emp / 2);
+            var m2 = emp - m1;
+            bi[prop] -= dir * m1;
+            bj[prop] += dir * m2;
+          }
+        }
+      }
+    }
+    if (!moveu) break;
+  }
+
+  var minX = Infinity, minY = Infinity;
+  lista.forEach(function (b) {
+    if (!b) return;
+    if (b.x < minX) minX = b.x;
+    if (b.y < minY) minY = b.y;
+  });
+  var shiftX = minX < minCoord ? (minCoord - minX) : 0;
+  var shiftY = minY < minCoord ? (minCoord - minY) : 0;
+  if (shiftX > 0 || shiftY > 0) {
+    lista.forEach(function (b) {
+      if (!b) return;
+      b.x = Math.min(3600, Math.round(b.x + shiftX));
+      b.y = Math.min(3600, Math.round(b.y + shiftY));
+    });
+  } else {
+    lista.forEach(function (b) {
+      if (!b) return;
+      b.x = Math.max(minCoord, Math.min(3600, Math.round(b.x)));
+      b.y = Math.max(minCoord, Math.min(3600, Math.round(b.y)));
+    });
+  }
+  return lista;
+}
+
 function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
   var lista = Array.isArray(blocos) ? blocos : [];
-  if (!lista.length) return;
+  if (!lista.length) return lista;
+
   if (modelo === 'mapa_clinico') {
-    var hubs = lista.filter(function (b) { return b.categoria === 'narrativa' || b.forma === 'elipse_hub'; });
-    var sats = lista.filter(function (b) { return hubs.indexOf(b) === -1; });
-    if (!hubs.length) hubs = [lista[0]];
-    var mapaFilhos = {};
-    (Array.isArray(arestas) ? arestas : []).forEach(function (a) {
-      if (!mapaFilhos[a.de]) mapaFilhos[a.de] = [];
-      mapaFilhos[a.de].push(a.para);
-    });
-    var posicionados = {};
-    hubs.forEach(function (h, idx) {
-      var colH = idx % 2, linH = Math.floor(idx / 2);
-      var cx = 290 + colH * 560, cy = 230 + linH * 440;
-      h.w = 240; h.h = 156;
-      h.x = Math.round(cx - h.w / 2);
-      h.y = Math.round(cy - h.h / 2);
-      posicionados[h.id] = true;
-      var filhosIds = mapaFilhos[h.id] || [];
-      var filhos = sats.filter(function (s) { return !posicionados[s.id] && filhosIds.indexOf(s.id) !== -1; });
-      filhos.forEach(function (f, fi) {
-        var ang = (-Math.PI / 2) + (2 * Math.PI * fi) / Math.max(1, filhos.length);
-        f.w = 216; f.h = 136;
-        f.x = Math.max(24, Math.round(cx + Math.cos(ang) * 235 - f.w / 2));
-        f.y = Math.max(24, Math.round(cy + Math.sin(ang) * 185 - f.h / 2));
-        posicionados[f.id] = true;
+    var hub = lista.filter(function (b) {
+      return b && (b.forma === 'elipse' || b.forma === 'elipse_hub' || b.categoria === 'narrativa');
+    })[0] || lista[0];
+    hub.forma = 'elipse';
+    hub.w = 256;
+    hub.h = 152;
+    var sats = lista.filter(function (b) { return b && b !== hub; });
+    var M = sats.length;
+    if (M === 0) {
+      hub.x = 64;
+      hub.y = 64;
+      return _qdrResolverColisoesBlocos_(lista, { gap: 28, ancoraId: hub.id });
+    }
+    if (M <= 8) {
+      var escR = M <= 6 ? 1 : (M / 5.4);
+      var rxM = Math.round(350 * escR);
+      var ryM = Math.round(244 * escR);
+      var cxM = rxM + 164;
+      var cyM = ryM + 116;
+      hub.x = Math.round(cxM - hub.w / 2);
+      hub.y = Math.round(cyM - hub.h / 2);
+      var ang0 = M === 4 ? (-3 * Math.PI / 4) : (-Math.PI / 2);
+      sats.forEach(function (s, si) {
+        var ang = ang0 + (2 * Math.PI * si) / M;
+        s.w = 228;
+        s.h = 140;
+        s.x = Math.round(cxM + Math.cos(ang) * rxM - s.w / 2);
+        s.y = Math.round(cyM + Math.sin(ang) * ryM - s.h / 2);
       });
-    });
-    var sobras = lista.filter(function (b) { return !posicionados[b.id]; });
-    sobras.forEach(function (s, si) {
-      s.w = 220; s.h = 136;
-      s.x = 40 + (si % 3) * 280;
-      s.y = 40 + (Math.ceil(hubs.length / 2) * 440) + Math.floor(si / 3) * 175;
-    });
-    return;
+    } else {
+      var m1 = Math.min(6, Math.ceil(M / 2));
+      var m2 = M - m1;
+      var rx1 = 350, ry1 = 244;
+      var esc2 = Math.max(1, m2 / 7.2);
+      var rx2 = Math.round(650 * esc2), ry2 = Math.round(454 * esc2);
+      var cx2 = rx2 + 164, cy2 = ry2 + 116;
+      hub.x = Math.round(cx2 - hub.w / 2);
+      hub.y = Math.round(cy2 - hub.h / 2);
+      sats.forEach(function (s, si) {
+        s.w = 224;
+        s.h = 138;
+        if (si < m1) {
+          var a1 = (-Math.PI / 2) + (2 * Math.PI * si) / m1;
+          s.x = Math.round(cx2 + Math.cos(a1) * rx1 - s.w / 2);
+          s.y = Math.round(cy2 + Math.sin(a1) * ry1 - s.h / 2);
+        } else {
+          var idx2 = si - m1;
+          var a2 = (-Math.PI / 2) + (Math.PI / Math.max(1, m2)) + (2 * Math.PI * idx2) / Math.max(1, m2);
+          s.x = Math.round(cx2 + Math.cos(a2) * rx2 - s.w / 2);
+          s.y = Math.round(cy2 + Math.sin(a2) * ry2 - s.h / 2);
+        }
+      });
+    }
+    return _qdrResolverColisoesBlocos_(lista, { gap: 28, ancoraId: hub.id });
   }
-  if (modelo === 'ciclo_manutencao' && lista.length >= 4 && lista.length <= 6) {
-    var cxC = 470, cyC = 330, rxC = 330, ryC = 230;
+
+  if (modelo === 'temas_sessao') {
+    var colsT = lista.length <= 2 ? Math.max(1, lista.length) : 3;
+    var wT = 280, hT = 160, gapXT = 40, gapYT = 36, mgT = 36;
+    var ultIdx = lista.length - 1;
+    var ultB = lista[ultIdx];
+    var ultSintese = lista.length >= 4 && (lista.length % colsT === 1) && ultB &&
+      (ultB.categoria === 'valor' || ultB.categoria === 'estrategia' || /pr[oó]ximos passos|combinado|s[ií]ntese/i.test(String(ultB.titulo || '')));
+    var largGradeT = colsT * wT + (colsT - 1) * gapXT;
     lista.forEach(function (b, i) {
-      var angC = (-Math.PI / 2) + (2 * Math.PI * i) / lista.length;
-      b.w = 232; b.h = 142;
-      b.x = Math.max(24, Math.round(cxC + Math.cos(angC) * rxC - b.w / 2));
-      b.y = Math.max(24, Math.round(cyC + Math.sin(angC) * ryC - b.h / 2));
+      if (ultSintese && i === ultIdx) {
+        b.w = Math.min(420, largGradeT);
+        b.h = hT;
+        b.x = Math.round(mgT + (largGradeT - b.w) / 2);
+        b.y = mgT + Math.floor(i / colsT) * (hT + gapYT);
+        return;
+      }
+      var c = i % colsT, r = Math.floor(i / colsT);
+      b.w = wT;
+      b.h = hT;
+      b.x = mgT + c * (wT + gapXT);
+      b.y = mgT + r * (hT + gapYT);
     });
-    return;
+    return _qdrResolverColisoesBlocos_(lista, { gap: 28 });
   }
-  var cols = modelo === 'temas_sessao' ? Math.min(3, Math.max(2, lista.length)) : (modelo === 'abc' ? 3 : 2);
-  if (modelo === 'cinco_ps' || modelo === 'hexaflex') cols = 3;
+
+  if (modelo === 'ciclo_manutencao') {
+    var N = lista.length;
+    if (N === 1) {
+      lista[0].w = 236; lista[0].h = 142; lista[0].x = 64; lista[0].y = 64;
+      return _qdrResolverColisoesBlocos_(lista, { gap: 28 });
+    }
+    var perimetroMin = N * 285;
+    var rBase = Math.max(250, Math.round(perimetroMin / (2 * Math.PI)));
+    var rxC = Math.round(rBase * 1.24);
+    var ryC = Math.round(rBase * 0.94);
+    var cxC = rxC + 156;
+    var cyC = ryC + 112;
+    lista.forEach(function (b, i) {
+      var angC = (-Math.PI / 2) + (2 * Math.PI * i) / N;
+      b.w = 236;
+      b.h = 142;
+      b.x = Math.round(cxC + Math.cos(angC) * rxC - b.w / 2);
+      b.y = Math.round(cyC + Math.sin(angC) * ryC - b.h / 2);
+    });
+    return _qdrResolverColisoesBlocos_(lista, { gap: 28 });
+  }
+
+  if (modelo === 'cinco_ps') {
+    var prob = lista.filter(function (b) {
+      return b && (b.categoria === 'problema' || /problema/i.test(String(b.titulo || '')));
+    })[0] || lista[0];
+    prob.w = 260;
+    prob.h = 150;
+    prob.x = 385;
+    prob.y = 246;
+    var quads = [
+      { x: 36, y: 36, ocupado: false },
+      { x: 744, y: 36, ocupado: false },
+      { x: 36, y: 464, ocupado: false },
+      { x: 744, y: 464, ocupado: false }
+    ];
+    var outros5 = lista.filter(function (b) { return b && b !== prob; });
+    var sobras5 = [];
+    outros5.forEach(function (b) {
+      var cat = String(b.categoria || '').toLowerCase();
+      var tit = String(b.titulo || '').toLowerCase();
+      var qIdx = -1;
+      if (cat === 'predisponente' || /predispon/.test(tit)) qIdx = 0;
+      else if (cat === 'precipitante' || /precipit/.test(tit)) qIdx = 1;
+      else if (cat === 'perpetuador' || /perpetu|mantened/.test(tit)) qIdx = 2;
+      else if (cat === 'protetor' || /protet|for[cç]a|recurso/.test(tit)) qIdx = 3;
+      if (qIdx !== -1 && !quads[qIdx].ocupado) {
+        quads[qIdx].ocupado = true;
+        b.w = 250; b.h = 142; b.x = quads[qIdx].x; b.y = quads[qIdx].y;
+      } else {
+        sobras5.push(b);
+      }
+    });
+    var extras5 = [];
+    sobras5.forEach(function (b) {
+      var livre = quads.filter(function (q) { return !q.ocupado; })[0];
+      if (livre) {
+        livre.ocupado = true;
+        b.w = 250; b.h = 142; b.x = livre.x; b.y = livre.y;
+      } else {
+        extras5.push(b);
+      }
+    });
+    extras5.forEach(function (b, ei) {
+      b.w = 250;
+      b.h = 142;
+      b.x = 36 + (ei % 3) * 354;
+      b.y = 650 + Math.floor(ei / 3) * 180;
+    });
+    return _qdrResolverColisoesBlocos_(lista, { gap: 28, ancoraId: prob.id });
+  }
+
+  if (modelo === 'abc') {
+    var usadosAbc = {};
+    var pegarAbc = function (fn) {
+      for (var k = 0; k < lista.length; k++) {
+        if (!usadosAbc[k] && fn(lista[k])) { usadosAbc[k] = true; return lista[k]; }
+      }
+      return null;
+    };
+    var pegProximoLivre = function () {
+      for (var k = 0; k < lista.length; k++) {
+        if (!usadosAbc[k]) { usadosAbc[k] = true; return lista[k]; }
+      }
+      return null;
+    };
+    var bA = pegarAbc(function (b) { return b.categoria === 'antecedente' || /^a\s*[—\-:]|antecedent/i.test(String(b.titulo || '')); }) || pegProximoLivre();
+    var bB = pegarAbc(function (b) { return b.categoria === 'comportamento' || /^b\s*[—\-:]|comportament/i.test(String(b.titulo || '')); }) || pegProximoLivre();
+    var bC = pegarAbc(function (b) { return b.categoria === 'consequencia' || /^c\s*[—\-:]|consequ[eê]nc/i.test(String(b.titulo || '')); }) || pegProximoLivre();
+    var bF = pegarAbc(function (b) { return b.categoria === 'estrategia' || /fun[cç][aã]o|alternativ/i.test(String(b.titulo || '')); }) || pegProximoLivre();
+    if (bA) { bA.x = 40; bA.y = 48; bA.w = 276; bA.h = 156; }
+    if (bB) { bB.x = 360; bB.y = 48; bB.w = 276; bB.h = 156; }
+    if (bC) { bC.x = 680; bC.y = 48; bC.w = 276; bC.h = 156; }
+    if (bF) { bF.x = 278; bF.y = 264; bF.w = 440; bF.h = 146; }
+    var idxEx = 0;
+    lista.forEach(function (b, k) {
+      if (!usadosAbc[k]) {
+        b.w = 276;
+        b.h = 148;
+        b.x = 40 + (idxEx % 3) * 320;
+        b.y = 456 + Math.floor(idxEx / 3) * 184;
+        idxEx++;
+      }
+    });
+    return _qdrResolverColisoesBlocos_(lista, { gap: 28 });
+  }
+
+  var cols = (modelo === 'hexaflex' || modelo === 'analise_cadeia' || modelo === 'linha_tempo' || modelo === 'insonia_3p' || modelo === 'como_ansiedade_funciona')
+    ? 3
+    : (lista.length >= 5 ? 3 : 2);
+  var quartetoBase = (lista.length === 4 && cols === 3);
   lista.forEach(function (b, i) {
+    if (quartetoBase && i === 3) {
+      b.w = 440;
+      b.h = 148;
+      b.x = 240;
+      b.y = 236;
+      return;
+    }
     var c = i % cols, r = Math.floor(i / cols);
     b.w = cols === 3 ? 268 : 340;
     b.h = 152;
     b.x = 36 + c * (b.w + 36);
     b.y = 36 + r * (b.h + 36);
   });
+  return _qdrResolverColisoesBlocos_(lista, { gap: 28 });
 }
 
 var QDR_GRADE_DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'];
@@ -15518,6 +15768,8 @@ function _qdrHigienizarDocProf_(docIn, modelo, titulo, docAnterior, padraoAutori
 
   if (!coordenadasValidas || d.recalcular_layout === true) {
     _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas);
+  } else if (modelo !== 'grade_semanal' && !(Array.isArray(d.colunas_tabela) && d.colunas_tabela.length) && blocos.length > 1) {
+    _qdrResolverColisoesBlocos_(blocos, { gap: 28 });
   }
 
   var colsIds = {};
@@ -16105,6 +16357,11 @@ function _qdrNormalizarSaidaIa_(dadosJson, modelo, sessaoDataBR) {
       autoria: 'ia'
     };
   }).filter(function (b) { return b.titulo || b.texto_prof; });
+  if (modelo === 'ciclo_manutencao' && blocosIa.length > 2) {
+    blocosIa = blocosIa.filter(function (b) {
+      return !/onde quebrar o ciclo|quebrar o ciclo/i.test(String(b.titulo || ''));
+    });
+  }
   if (!blocosIa.length) return null;
   var arestasIa = (Array.isArray(d.arestas) ? d.arestas : []).slice(0, 36).map(function (a, i) {
     var ai = a && typeof a === 'object' ? a : {};
@@ -16114,7 +16371,51 @@ function _qdrNormalizarSaidaIa_(dadosJson, modelo, sessaoDataBR) {
       para: String(ai.para || '').trim(),
       rotulo: _gasTxt_(_gasLimparVicioChatbot_(ai.rotulo || ''), 120, false)
     };
-  });
+  }).filter(function (a) { return a.de && a.para && a.de !== a.para; });
+  if (modelo === 'ciclo_manutencao' && blocosIa.length >= 2) {
+    var rotsCiclo = ['Ativa', 'Intensifica', 'Leva a', 'Gera', 'Realimenta'];
+    var idsC = {};
+    blocosIa.forEach(function (b) { idsC[b.id] = true; });
+    arestasIa = arestasIa.filter(function (a) { return idsC[a.de] && idsC[a.para]; });
+    if (!arestasIa.length) {
+      arestasIa = blocosIa.map(function (b, idx) {
+        var prox = blocosIa[(idx + 1) % blocosIa.length];
+        return {
+          id: 'a' + (idx + 1),
+          de: b.id,
+          para: prox.id,
+          rotulo: idx === blocosIa.length - 1 ? 'Realimenta' : rotsCiclo[idx % (rotsCiclo.length - 1)]
+        };
+      });
+    } else {
+      var primId = blocosIa[0].id, ultId = blocosIa[blocosIa.length - 1].id;
+      var temFecho = arestasIa.some(function (a) { return a.de === ultId && a.para === primId; });
+      if (!temFecho) {
+        arestasIa.push({ id: 'a' + (arestasIa.length + 1), de: ultId, para: primId, rotulo: 'Realimenta' });
+      }
+    }
+  } else if (modelo === 'cinco_ps' && !arestasIa.length && blocosIa.length >= 2) {
+    var probIa = blocosIa.filter(function (b) { return b.categoria === 'problema' || /problema/i.test(b.titulo); })[0] || blocosIa[0];
+    var idxAr5 = 1;
+    blocosIa.forEach(function (b) {
+      if (b !== probIa) {
+        var r5 = b.categoria === 'predisponente' ? 'Vulnerabilidade' : (b.categoria === 'precipitante' ? 'Disparo' : (b.categoria === 'perpetuador' ? 'Mantém' : (b.categoria === 'protetor' ? 'Protege' : 'Influencia')));
+        arestasIa.push({ id: 'a' + (idxAr5++), de: b.id, para: probIa.id, rotulo: r5 });
+      }
+    });
+  } else if (modelo === 'abc' && !arestasIa.length && blocosIa.length >= 2) {
+    var rotsAbc = ['Ocasiona', 'Produz', 'Orienta alternativa'];
+    for (var iaIdx = 0; iaIdx < blocosIa.length - 1; iaIdx++) {
+      arestasIa.push({ id: 'a' + (iaIdx + 1), de: blocosIa[iaIdx].id, para: blocosIa[iaIdx + 1].id, rotulo: rotsAbc[iaIdx] || 'Desdobra' });
+    }
+  } else if (modelo === 'mapa_clinico' && !arestasIa.length && blocosIa.length >= 2) {
+    var hubIa = blocosIa.filter(function (b) { return b.forma === 'elipse' || b.categoria === 'narrativa'; })[0] || blocosIa[0];
+    var idxArM = 1;
+    blocosIa.forEach(function (b) {
+      if (b !== hubIa) arestasIa.push({ id: 'a' + (idxArM++), de: hubIa.id, para: b.id, rotulo: 'Conecta' });
+    });
+  }
+  _qdrCalcularLayoutDeterministico_(modelo, blocosIa, arestasIa);
   return _qdrHigienizarDocProf_({
     foco_terapeutico: foco,
     orientacao_paciente: orient,
@@ -16212,23 +16513,26 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
   }
 
   var guiaTopologia = {
-    mapa_clinico: 'Estruture de 2 a 4 blocos centrais com categoria "narrativa" (temas centrais da sessão) conectados por arestas a blocos satélites nas categorias "crenca", "estrategia", "necessidade" ou "valor".',
-    temas_sessao: 'Estruture de 3 a 5 blocos (categoria "narrativa") representando os temas trabalhados na sessão, com síntese clara e encaminhamento terapêutico de cada tema.',
-    ciclo_manutencao: 'Estruture 5 blocos encadeados em ciclo circular fechado por arestas: "gatilho" -> "pensamento" -> "emocao" (incluindo sensações corporais) -> "comportamento" -> "consequencia" -> de volta a "gatilho".',
-    cinco_ps: 'Estruture 5 blocos da formulação de caso (Weerasekera, 1996; Macneil et al., 2012): "problema", "predisponente", "precipitante", "perpetuador" e "protetor", conectados por arestas explicativas.',
-    abc: 'Estruture os blocos da Análise Funcional ABC (Skinner, 1953; Hanley et al., 2003): "antecedente" -> "comportamento" -> "consequencia" (curto e longo prazo) e um bloco "estrategia" com função identificada e resposta alternativa.'
+    mapa_clinico: 'Estruture 1 bloco central principal com categoria "narrativa" (eixo central da sessão) e de 4 a 6 blocos satélites nas categorias "crenca", "estrategia", "necessidade" ou "valor", conectados do bloco central para os satélites com verbos curtos nas arestas.',
+    temas_sessao: 'Estruture de 3 a 5 blocos temáticos independentes e concisos (categoria "narrativa") representando os temas trabalhados na sessão, com conexões para um bloco de próximos passos práticos (categoria "valor" ou "estrategia").',
+    ciclo_manutencao: 'Estruture de 4 a 6 elos do ciclo mantenedor em ordem sequencial circular fechada (b1 -> b2 -> ... -> bN -> b1, nas categorias "gatilho", "pensamento", "emocao", "comportamento", "consequencia"), com rótulos curtos nas setas ("Ativa", "Intensifica", "Leva a", "Gera", "Realimenta"). NÃO inclua bloco "Onde quebrar o ciclo" e NÃO puxe nem sugira itens externos ao relato e às notas da sessão.',
+    cinco_ps: 'Estruture exatamente os 5 blocos canônicos da Formulação dos 5 Ps (Weerasekera, 1996; Macneil et al., 2012): "Problema atual" (categoria "problema"), "Fatores predisponentes" (categoria "predisponente"), "Fatores precipitantes" (categoria "precipitante"), "Fatores perpetuadores" (categoria "perpetuador") e "Fatores protetores e forças" (categoria "protetor"), com arestas partindo dos 4 quadrantes para o "Problema atual".',
+    abc: 'Estruture os 4 blocos da Análise Funcional ABC (Skinner, 1953; Hanley et al., 2003): "A — Antecedentes e contexto" (categoria "antecedente") -> "B — Comportamento observado" (categoria "comportamento") -> "C — Consequências (curto e longo prazo)" (categoria "consequencia") -> "Função e alternativa funcional" (categoria "estrategia"), conectados sequencialmente por arestas.'
   }[modelo] || ('Estruture de 4 a 7 blocos clínicos conectados coerentes com o procedimento "' + infoMod.nome + '" (' + infoMod.ref + ').');
 
   var tratPacQ = _iaTratamentoPaciente_(alvo.paciente && alvo.paciente.genero);
   var modeloClinicoQ = _iaModeloClinicoAtivo_();
-  var medidasQ = _iaMedidasObjetivasSessao_(alvo, sig, sessao);
+  var ehCicloLimpo = modelo === 'ciclo_manutencao';
+  var medidasQ = ehCicloLimpo ? null : _iaMedidasObjetivasSessao_(alvo, sig, sessao);
   var instrucao = [
-    'Você é um assistente de formulação clínica e produção de materiais terapêuticos colaborativos do sistema COGNIATIVO.',
-    'Construa um quadro estruturado em português do Brasil (com acentuação ortográfica completa em PT-BR, mesmo se a entrada tiver trechos sem acentos) seguindo o modelo "' + infoMod.nome + '" (' + infoMod.ref + ').',
+    'Você é um assistente de formulação clínica e produção de mapas terapêuticos colaborativos do sistema COGNIATIVO.',
+    'Construa um mapa estruturado em português do Brasil (com acentuação ortográfica completa em PT-BR, mesmo se a entrada tiver trechos sem acentos) seguindo o modelo "' + infoMod.nome + '" (' + infoMod.ref + ').',
     guiaTopologia,
     'REGRAS ÉTICAS E CLÍNICAS OBRIGATÓRIAS (CFP / LGPD):',
     '1. Escreva em linguagem terapêutica limpa, colaborativa, respeitosa e epistemicamente cautelosa — pronta para, após revisão do psicólogo, servir como procedimento interventivo e material terapêutico junto a "' + tratPacQ + '" (use `tratamento_gramatical`, NUNCA nome próprio do paciente no título nem nos blocos — LGPD). Use sempre "sessão" / "sessões" para referir-se aos atendimentos (NUNCA sinônimos médicos de agendamento ambulatorial).',
-    '2. NÃO despeje transcrições brutas nem jargão patologizante; sintetize o conteúdo clínico com clareza, integrando `automonitoramento` quando houver registros na janela.',
+    ehCicloLimpo
+      ? '2. NÃO despeje transcrições brutas nem jargão patologizante; sintetize os elos mantenedores conversados em sessão com clareza, sem criar seção ou bloco "Onde quebrar o ciclo".'
+      : '2. NÃO despeje transcrições brutas nem jargão patologizante; sintetize o conteúdo clínico com clareza, integrando `automonitoramento` quando houver registros na janela.',
     '3. PROIBIDO fechar diagnóstico nosológico CID-10, CID-11 ou DSM-5-TR.',
     '4. PROIBIDO sugerir prescrição, introdução, ajuste ou suspensão de medicação psiquiátrica (atuação exclusiva médica; mantenha 100% dentro das intervenções psicológicas do CFP).',
     '5. PROIBIDO inventar sexo, gênero, idade ou fatos ausentes dos insumos. PROIBIDO encerrar com frases de chatbot.'
@@ -16271,19 +16575,19 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
   };
 
   var dataBR = sessao.data ? _ageDataBR_(sessao.data) : '';
-  var autoQ = (medidasQ && medidasQ.automonitoramento) || { total_registros: 0, humor_medio: null, desagradaveis: [], agradaveis: [] };
+  var autoQ = ehCicloLimpo ? null : ((medidasQ && medidasQ.automonitoramento) || { total_registros: 0, humor_medio: null, desagradaveis: [], agradaveis: [] });
   var payloadIa = {
     modelo_solicitado: modelo,
     nome_modelo: infoMod.nome,
     data_sessao: dataBR,
     tratamento_gramatical: tratPacQ,
-    automonitoramento: autoQ,
     notas_nao_privadas: notasPublicas,
     transcricao_sessao: fonte.ok ? String(fonte.texto || '').slice(0, 90000) : ''
   };
+  if (!ehCicloLimpo) payloadIa.automonitoramento = autoQ;
 
   var modo = d.modo === 'segundo_plano' ? 'segundo_plano' : 'agora';
-  var inputHash = _iaSha256_([IA_VERSAO_PROMPT, 'quadro_ia', modeloClinicoQ, sessao.id, modelo, tratPacQ, JSON.stringify(autoQ), JSON.stringify(notasPublicas), fonte.ok ? _iaSha256_(fonte.texto) : ''].join('|'));
+  var inputHash = _iaSha256_([IA_VERSAO_PROMPT, 'quadro_ia', modeloClinicoQ, sessao.id, modelo, tratPacQ, ehCicloLimpo ? '' : JSON.stringify(autoQ), JSON.stringify(notasPublicas), fonte.ok ? _iaSha256_(fonte.texto) : ''].join('|'));
 
   if (modo === 'segundo_plano') {
     var jobIdQ = 'ia-' + envioId;
