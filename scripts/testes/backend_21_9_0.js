@@ -124,8 +124,8 @@ console.log('\nA. Baseline Pacote 21.9.0 (OS-5)');
 tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
   const cat = S('QDR_CATALOGO_MODELOS');
-  ok('A1 VERSAO_PACOTE === 21.9.0.1, 146 ações no doPost e 12 abas em _loteProntuario_() preservadas',
-    S('VERSAO_PACOTE') === '21.9.0.1' &&
+  ok('A1 VERSAO_PACOTE === 21.9.0.2, 146 ações no doPost e 12 abas em _loteProntuario_() preservadas',
+    S('VERSAO_PACOTE') === '21.9.0.2' &&
     (src.match(/\n      case '/g) || []).length === 146 &&
     S('_loteProntuario_()').length === 12);
   ok('A2 Formulação dos 5 Ps e Mapa Livre Colaborativo nomeados com precisão no catálogo',
