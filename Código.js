@@ -107,7 +107,8 @@
 // Pacote 21.9.0.1 — Hotfix Pos-QA OS-5: temas_sessao com sintese inferior ja para 3+ blocos, translacao simetrica no teto 3600 em _qdrResolverColisoesBlocos_ e paridade geometrica 1:1 com arcos/camada de rotulos SVG e flex/hover do Studio (ACHADO-01..03 / VAC-021) (24/12/2026)
 // Pacote 21.9.0.2 — Hotfix Pos-QA OS-5 (OBS-P2-01): contencao responsiva de qdrDrawerPonto dentro de qdr-studio-stage com qdrStudioInfoBox simultaneo em < 768px (27/12/2026)
 // Pacote 21.10.0 (OS-6) — Onda 3A: Fluidez Camada 1 Cache SWR em memoria da aba (HIS_MEM / QDR_DOC_MEM) e UI otimista, Dashboard com engrenagem e atalho global Sessoes (#sec-prof-sessoes / #sesProfSwDados), limpeza mobile da Lista de Pacientes, Modo Focado real em tela cheia com Esc e higiene A11y (27/12/2026)
-var VERSAO_PACOTE = '21.10.0';
+// Pacote 21.10.0.1 — Hotfix Pos-QA OS-6: paridade de versao com simetria 1:1 de Escape nas camadas internas sob Modo Focado, ocultacao integral de prtBtnSairFoco sob p11-mov e todos os scrims modais e form semantico nos 3 fluxos secundarios de senha (VAC-022) (27/12/2026)
+var VERSAO_PACOTE = '21.10.0.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
