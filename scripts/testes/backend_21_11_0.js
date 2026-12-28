@@ -1,6 +1,6 @@
-/* Pacote 21.11.0 (OS-7 / Onda 3B — Fechamento 8/8 da Spec Mestre):
+/* Pacote 21.11.0.1 (Hotfix Pós-QA OS-7 / VAC-023 — Onda 3B, Fechamento 8/8 da Spec Mestre):
    Prova determinística e adversarial de backend:
-   - A: Baseline (VERSAO_PACOTE === '21.11.0', 151 ações no doPost, 12 abas em _loteProntuario_(),
+   - A: Baseline (VERSAO_PACOTE === '21.11.0.1', 151 ações no doPost, 12 abas em _loteProntuario_(),
         0 ações públicas novas, ACOES_COM_TRAVA / ACOES_SO_LEITURA / ACOES_DA_AGENDA e bloqueio multi-tenant/paciente/admin);
    - B: Copiloto Cross-Prontuário "Pergunte ao Prontuário" (profPerguntarProntuarioIa):
         prova adversarial anti-vazamento de blocos Privada (b.p === true), ausência total de Anotacoes_Comp,
@@ -175,7 +175,7 @@ global.UrlFetchApp = {
 
 const tokProf = h.cracha('profissional', 'NP', 'PROF_NP', h.hashProf);
 
-console.log('\nA. Baseline Pacote 21.11.0 (OS-7) & Segurança Multi-Tenant');
+console.log('\nA. Baseline Pacote 21.11.0.1 (OS-7.1) & Segurança Multi-Tenant');
 let P1 = '', P2 = '', tokPac1 = '';
 tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -184,8 +184,8 @@ tenta('A', () => {
   const agenda = S('ACOES_DA_AGENDA');
   const pub = S('ACOES_PUBLICAS');
 
-  ok('A1 VERSAO_PACOTE === 21.11.0, 151 ações no doPost e 12 abas preservadas em _loteProntuario_()',
-    S('VERSAO_PACOTE') === '21.11.0' &&
+  ok('A1 VERSAO_PACOTE === 21.11.0.1, 151 ações no doPost e 12 abas preservadas em _loteProntuario_()',
+    S('VERSAO_PACOTE') === '21.11.0.1' &&
     (src.match(/\n      case '/g) || []).length === 151 &&
     S('_loteProntuario_()').length === 12);
 
@@ -650,6 +650,128 @@ tenta('E', () => {
     pastaP1NaLixeira === true &&
     chatsP2Vivos.ok === true && chatsP2Vivos.chats.length === 1,
     { sobrasCopP1, sobrasAnaP1, sobrasFilaEscP1, pastaP1NaLixeira });
+});
+
+console.log('\nF. Hotfix 21.11.0.1 (VAC-023) — Anonimização Case-Insensitive gi, Apóstrofos, Multi-Turno, Privada Legada e SICI BIS-11');
+tenta('F', () => {
+  // F1: Paciente Title Case + Contato com apóstrofo/Y; textos livres em CAIXA ALTA, minúsculas, NFD e historico_conversa multi-turno
+  const P3 = h.novoPaciente("Mariana Conceição Sant'Anna", 'mariana.p3@exemplo.test');
+  const linP3 = h.linhaDe(h.abaPac, 'sigla', P3);
+  const hPac3 = S("gerarHashSenha('SenhaForte123!')");
+  h.abaPac.getRange(linP3, h.cab(h.abaPac).indexOf('senha_hash') + 1).setValue(hPac3);
+  S(`_gravarAceitePolitica_('${P3}', 'PROF_NP'); _memoZerar_();`);
+  const tokPac3 = h.cracha('paciente', P3, 'PROF_NP', hPac3);
+
+  h.post({
+    acao: 'salvarAnamnese', token: tokPac3,
+    dados: {
+      id_envio: 'env-anam-211101-p3',
+      nome_completo: "Mariana Conceição Sant'Anna",
+      pessoa_confianca_1_nome: "Roberto D'Ávila Yasmin",
+      psicoterapia_anterior: (
+        "Relato em CAIXA ALTA: MARIANA CONCEIÇÃO SANT'ANNA e MARIANA SANT’ANNA com ROBERTO D'ÁVILA YASMIN. " +
+        "Em minúsculas: mariana conceicao sant'anna, d’avila e yasmin. " +
+        "Em NFD: " + "MARIANA CONCEIÇÃO D'ÁVILA".normalize('NFD')
+      )
+    }
+  });
+
+  h.post({ acao: 'profSalvarSessao', token: tokProf, dados: { id: 'ses-211101-p3', sigla: P3, data: '2026-12-21', hora: '11:00', duracao_min: 50, modalidade: 'online' } });
+  h.post({ acao: 'profMarcarSituacao', token: tokProf, id: 'ses-211101-p3', situacao: 'realizada' });
+
+  // Injeta diretamente em Notas_Sessao blocos com p legado numérico/textual (1, '1', 'Sim', 'TRUE') + bloco público com CAIXA ALTA/minúsculas
+  S(`(() => {
+    const abaN = _ageAba_(abrirControleDoProfissional('PROF_NP'), ABA_NOTAS_SESSAO, COLUNAS_NOTAS_SESSAO, true);
+    _ageGravar_(abaN, COLUNAS_NOTAS_SESSAO, 0, {
+      id: 'nt-leg-211101', sigla: '${P3}', sessao_id: 'ses-211101-p3', substitui: '',
+      modelo: 'TCC',
+      blocos_json: JSON.stringify([
+        { k: 'summary', t: 'Síntese pública', h: '<p>MARIANA CONCEIÇÃO e mariana sant\\'anna conversaram com ROBERTO D\\'ÁVILA.</p>', p: false },
+        { k: 'p_num', t: 'Priv1', h: '<p>SEGREDO_LEGADO_P_NUM_1</p>', p: 1 },
+        { k: 'p_str1', t: 'PrivStr1', h: '<p>SEGREDO_LEGADO_P_STR_1</p>', p: '1' },
+        { k: 'p_sim', t: 'PrivSim', h: '<p>SEGREDO_LEGADO_P_SIM</p>', p: 'Sim' },
+        { k: 'p_true_up', t: 'PrivTrueUp', h: '<p>SEGREDO_LEGADO_P_TRUE_UP</p>', p: 'TRUE' }
+      ]),
+      criado_em: '2026-12-21 12:00:00', id_envio: 'env-nt-leg-211101'
+    });
+    _ageEsquecer_(abaN);
+  })()`);
+
+  chamadasIa.length = 0;
+  const rT1 = h.post({
+    acao: 'profPerguntarProntuarioIa', token: tokProf, siglaPaciente: P3,
+    dados: {
+      id_envio: 'ask-211101-t1',
+      pergunta: "Como MARIANA CONCEIÇÃO SANT'ANNA e roberto d'ávila yasmin apareceram na sessão?"
+    }
+  });
+  // 2º turno na mesma conversa: o turno 1 (que tem pergunta original salva no JSON do Drive com MARIANA / roberto) entra em historico_conversa!
+  const rT2 = h.post({
+    acao: 'profPerguntarProntuarioIa', token: tokProf, siglaPaciente: P3,
+    dados: {
+      id_envio: 'ask-211101-t2',
+      chat_id: rT1.chat.id,
+      pergunta: "E quanto a mariana sant’anna e D'AVILA em NFD " + "MARIANA CONCEIÇÃO".normalize('NFD') + "?"
+    }
+  });
+
+  const rawT1 = (chamadasIa[0] && chamadasIa[0].rawPayload) || '';
+  const rawT2 = (chamadasIa[1] && chamadasIa[1].rawPayload) || '';
+  const rawAmbos = rawT1 + '\n' + rawT2;
+  const termosProibidosF1 = [
+    'Mariana', 'MARIANA', 'mariana',
+    'Conceição', 'CONCEIÇÃO', 'Conceicao', 'CONCEICAO', 'conceicao',
+    'Sant', 'SANT', 'sant', 'Anna', 'ANNA', 'anna',
+    'Roberto', 'ROBERTO', 'roberto',
+    'Ávila', 'ÁVILA', 'Avila', 'AVILA', 'avila', 'ávila',
+    'Yasmin', 'YASMIN', 'yasmin'
+  ];
+  const vazouF1 = termosProibidosF1.filter(t => rawAmbos.normalize('NFC').indexOf(t) !== -1);
+
+  ok('F1 anonimização case-insensitive gi cobre 100% CAIXA ALTA, minúsculas, NFC/NFD, apóstrofos (Sant\'Anna / D\'Ávila), y e historico_conversa multi-turno (0 vazamentos)',
+    rT1.ok === true && rT2.ok === true && chamadasIa.length === 2 && vazouF1.length === 0,
+    vazouF1);
+
+  const segredosLegados = ['SEGREDO_LEGADO_P_NUM_1', 'SEGREDO_LEGADO_P_STR_1', 'SEGREDO_LEGADO_P_SIM', 'SEGREDO_LEGADO_P_TRUE_UP'];
+  const vazouPrivLeg = segredosLegados.filter(s => rawAmbos.indexOf(s) !== -1);
+  ok('F2 filtro Privada endurecido bloqueia 100% de coerções legadas (p: 1, "1", "Sim", "TRUE")',
+    vazouPrivLeg.length === 0, vazouPrivLeg);
+
+  // F3: Inverso — cadastro na Controle em CAIXA ALTA ("BEATRIZ SANT'ANNA D'ÁVILA") e textos em Title Case / minúsculas
+  const P4 = h.novoPaciente("BEATRIZ SANT'ANNA D'ÁVILA", 'beatriz.p4@exemplo.test');
+  h.post({ acao: 'profSalvarSessao', token: tokProf, dados: { id: 'ses-211101-p4', sigla: P4, data: '2026-12-22', hora: '09:00', duracao_min: 50, modalidade: 'online' } });
+  h.post({ acao: 'profMarcarSituacao', token: tokProf, id: 'ses-211101-p4', situacao: 'realizada' });
+  h.post({
+    acao: 'profSalvarNotas', token: tokProf, siglaPaciente: P4,
+    dados: {
+      sessao_id: 'ses-211101-p4', base: '', id_envio: 'env-nt-211101-p4', modelo: 'TCC',
+      blocos: [{ k: 'summary', t: 'Síntese', h: "<p>Beatriz Sant'Anna D'Ávila (beatriz d'avila) trouxe relato semanal.</p>", p: false }]
+    }
+  });
+  chamadasIa.length = 0;
+  const rP4 = h.post({
+    acao: 'profPerguntarProntuarioIa', token: tokProf, siglaPaciente: P4,
+    dados: { id_envio: 'ask-211101-p4', pergunta: "Resumo de Beatriz Sant'Anna e beatriz d'avila" }
+  });
+  const rawP4 = (chamadasIa[0] && chamadasIa[0].rawPayload) || '';
+  ok('F3 cadastro em CAIXA ALTA na Controle anonimiza 100% menções em Title Case e minúsculas com apóstrofo',
+    rP4.ok === true && !/Beatriz|Sant|Anna|[ÁA]vila/i.test(rawP4.normalize('NFC')), rawP4.slice(0, 300));
+
+  // F4: Preservação do segmento SICI <768::AID-JCLP2270510607> da BIS-11 em _escHigienizarFichaCatalogo_ (removendo tags HTML reais)
+  const fichaBis = S(`_escHigienizarFichaCatalogo_({
+    nome_completo: 'Barratt Impulsiveness Scale (BIS-11) <b>teste</b>',
+    direcao_escore: 'maior_pior',
+    validacao_br: 'Malloy-Diniz et al. (2010) <em>Revista</em> <script>evil()</script>',
+    referencias: [
+      'Patton, J. H., Stanford, M. S., & Barratt, E. S. (1995). Factor structure of the Barratt Impulsiveness Scale. <em>Journal of Clinical Psychology</em>, 51(6), 768–774. https://doi.org/10.1002/1097-4679(199511)51:6<768::AID-JCLP2270510607>3.0.CO;2-1'
+    ]
+  })`);
+  const refBis0 = (fichaBis && fichaBis.referencias_verificadas && fichaBis.referencias_verificadas[0]) || '';
+  ok('F4 _escHigienizarFichaCatalogo_ remove tags HTML reais (<em>, <b>, <script>) preservando 100% o SICI <768::AID-JCLP2270510607> da BIS-11',
+    !!fichaBis &&
+    !/<em>|<b>|<script>/i.test(JSON.stringify(fichaBis)) &&
+    refBis0.indexOf('10.1002/1097-4679(199511)51:6<768::AID-JCLP2270510607>3.0.CO;2-1') !== -1,
+    fichaBis);
 });
 
 console.log('\n' + (falhas === 0 ? 'RESULTADO: OK — ' + passo + '/' + passo + ' provas' : 'RESULTADO: ' + falhas + ' FALHA(S) em ' + passo + ' provas'));

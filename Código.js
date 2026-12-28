@@ -109,7 +109,8 @@
 // Pacote 21.10.0 (OS-6) — Onda 3A: Fluidez Camada 1 Cache SWR em memoria da aba (HIS_MEM / QDR_DOC_MEM) e UI otimista, Dashboard com engrenagem e atalho global Sessoes (#sec-prof-sessoes / #sesProfSwDados), limpeza mobile da Lista de Pacientes, Modo Focado real em tela cheia com Esc e higiene A11y (27/12/2026)
 // Pacote 21.10.0.1 — Hotfix Pos-QA OS-6: paridade de versao com simetria 1:1 de Escape nas camadas internas sob Modo Focado, ocultacao integral de prtBtnSairFoco sob p11-mov e todos os scrims modais e form semantico nos 3 fluxos secundarios de senha (VAC-022) (27/12/2026)
 // Pacote 21.11.0 (OS-7) — Onda 3B (Fechamento 8/8 Spec Mestre): Copiloto Cross-Prontuario "Pergunte ao Prontuario" sobre dados brutos sem Privada (ABA_COPILOTO_CHATS + Drive Copiloto_Clinico/<sigla>, #copSwDados 11a LGPD, PDF Editorial Familia 6B) e Analise Longitudinal IA por Escala (ABA_ANALISES_ESCALAS, n >= 2, trava input_hash, Agora/Batch -50% e DOIs de ESC_ESCALAS; 151 acoes / 12 abas) (28/12/2026)
-var VERSAO_PACOTE = '21.11.0';
+// Pacote 21.11.0.1 — Hotfix Pos-QA OS-7: anonimizacao case-insensitive gi de PII + apostrofos + filtro Privada legado em _iaAnonimizarPiiTextoPrompt_ / _copMontarContextoBrutoPaciente_, preservacao 115/115 DOIs Elsevier/Wiley/SICI (<768::...>) e coerencia LGPD inline / Escape / SWR Batch (VAC-023) (28/12/2026)
+var VERSAO_PACOTE = '21.11.0.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -17043,7 +17044,11 @@ function _iaAnonimizarPiiTextoPrompt_(texto, nomesPaciente) {
     var t = String(item || '').normalize('NFC').replace(/\s+/g, ' ').trim();
     if (!t || /@/.test(t) || /^\d+$/.test(t.replace(/\D/g, ''))) return;
     registrarTermo(t);
-    t.split(/[\s-]+/).forEach(function (parte) {
+    t.split(/\s+/).forEach(function (tok) {
+      var tk = tok.replace(/^[^A-Za-zÀ-ÖØ-öø-ÿ]+|[^A-Za-zÀ-ÖØ-öø-ÿ]+$/g, '');
+      if (tk.length >= 3) registrarTermo(tk);
+    });
+    t.split(/[\s\-'’]+/).forEach(function (parte) {
       var p = parte.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, '');
       if (p.length >= 3) registrarTermo(p);
     });
@@ -17053,7 +17058,7 @@ function _iaAnonimizarPiiTextoPrompt_(texto, nomesPaciente) {
 
   var mapaDiac = {
     a: '[aáàâãäAÁÀÂÃÄ]', e: '[eéèêëEÉÈÊË]', i: '[iíìîïIÍÌÎÏ]',
-    o: '[oóòôõöOÓÒÔÕÖ]', u: '[uúùûüUÚÙÛÜ]', c: '[cçCÇ]', n: '[nñNÑ]'
+    o: '[oóòôõöOÓÒÔÕÖ]', u: '[uúùûüUÚÙÛÜ]', c: '[cçCÇ]', n: '[nñNÑ]', y: '[yýÿYÝŸ]'
   };
   var padraoFlexivel = function (termo) {
     var base = _copRemoverAcentos_(termo);
@@ -17063,6 +17068,7 @@ function _iaAnonimizarPiiTextoPrompt_(texto, nomesPaciente) {
       var low = ch.toLowerCase();
       if (mapaDiac[low]) out += mapaDiac[low];
       else if (/\s/.test(ch)) out += '\\s+';
+      else if (ch === "'" || ch === '\u2019') out += "['\\u2019]";
       else out += _copEscRegex_(ch);
     }
     return out;
@@ -17070,12 +17076,12 @@ function _iaAnonimizarPiiTextoPrompt_(texto, nomesPaciente) {
 
   termos.forEach(function (termo) {
     try {
-      var rx = new RegExp('(^|[^A-Za-zÀ-ÖØ-öø-ÿ0-9_])(' + padraoFlexivel(termo) + ')(?=[^A-Za-zÀ-ÖØ-öø-ÿ0-9_]|$)', 'g');
+      var rx = new RegExp('(^|[^A-Za-zÀ-ÖØ-öø-ÿ0-9_])(' + padraoFlexivel(termo) + ')(?=[^A-Za-zÀ-ÖØ-öø-ÿ0-9_]|$)', 'gi');
       s = s.replace(rx, '$1[Pessoa atendida]');
     } catch (eRx) {}
   });
 
-  return s.replace(/\[Pessoa atendida\](?:\s+\[Pessoa atendida\])+/g, '[Pessoa atendida]');
+  return s.replace(/\[Pessoa atendida\](?:[\s\-'’]+\[Pessoa atendida\])+/g, '[Pessoa atendida]');
 }
 
 function _copNotaHtmlParaTextoPublico_(html) {
@@ -17426,7 +17432,7 @@ function _copMontarContextoBrutoPaciente_(alvo, sig, pergunta) {
     var blocosPub = [];
     for (var bi = 0; bi < nt.blocos.length; bi++) {
       var b = nt.blocos[bi];
-      if (!b || b.p === true || String(b.p).toLowerCase() === 'true') continue; // BLINDAGEM ABSOLUTA DE PRIVADA
+      if (!b || b.p === true || b.p === 1 || /^(true|1|sim)$/i.test(String(b.p || '').trim())) continue; // BLINDAGEM ABSOLUTA DE PRIVADA
       var txtPub = hig(_copNotaHtmlParaTextoPublico_(b.h || ''), 2400).trim();
       if (!txtPub) continue;
       blocosPub.push({
@@ -18243,7 +18249,7 @@ function _escPrepararSerieAnaliseIa_(alvo, sig, cod) {
 function _escHigienizarFichaCatalogo_(fichaOpt) {
   if (!fichaOpt || typeof fichaOpt !== 'object') return null;
   var limparTags = function (s, max) {
-    return _copLimparEmojisEVocab_(String(s || '').replace(/<[^>]*>/g, ' '), max, false);
+    return _copLimparEmojisEVocab_(String(s || '').replace(/<\/?[a-zA-Z][^>]*>/g, ' '), max, false);
   };
   var dir = String(fichaOpt.direcao_escore || '').trim();
   var out = {
