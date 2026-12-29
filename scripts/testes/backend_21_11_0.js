@@ -521,12 +521,12 @@ tenta('C', () => {
 console.log('\nD. Análise Longitudinal IA por Escala, Trava Anti-Recálculo input_hash, Batch -50% e Blindagem do Paciente');
 tenta('D', () => {
   chamadasIa.length = 0;
-  // 1. Escala com n = 1 aplicação (GAD-7) -> aplicacoes_insuficientes
+  // 1. Escala com n = 0 aplicações (BAI) -> aplicacoes_insuficientes; n = 1 (GAD-7, 21.13.1) -> aceita em modo transversal
   const rInsuf = h.post({
     acao: 'profAnalisarEscalaIa', token: tokProf, siglaPaciente: P1,
-    dados: { instrumento: 'GAD-7', modo: 'agora', id_envio: 'esca-gad-01' }
+    dados: { instrumento: 'BAI', modo: 'agora', id_envio: 'esca-bai-00' }
   });
-  ok('D1 escala com apenas 1 aplicação recusa com codigo: aplicacoes_insuficientes e 0 chamadas Gemini',
+  ok('D1 escala com 0 aplicações recusa com codigo: aplicacoes_insuficientes e 0 chamadas Gemini (21.13.1 libera n >= 1)',
     rInsuf.ok === false && rInsuf.codigo === 'aplicacoes_insuficientes' && chamadasIa.length === 0, rInsuf);
 
   // 2. Escala sem corte oficial no catálogo (AAQ-II, n = 2) -> modo agora

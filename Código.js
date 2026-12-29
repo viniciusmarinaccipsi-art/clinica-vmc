@@ -113,8 +113,9 @@
 // Pacote 21.11.1 — Menu unico de conta na #topbar (#userBadgeBtn + #contaMenuPop), remocao dos 2 botoes Sair soltos, engrenagem dentada #i-settings e fallback defensivo de saudacao (28/12/2026)
 // Pacote 21.11.2 — Opcao A (CP-053): remocao total de sigla na #topbar, em #contaMenuCab e em #profSiglaHeader (#userBadgeBtn so com #i-user + #i-chevron-down) (29/12/2026)
 // Pacote 21.12.0 (OS Motor 3 — Guardiao Interno) — Faxina de audios de colegas em lixeira 30d desacoplada do monitorarPing_ (E5), estorno de cota diaria com clamp >= 0, silencio noturno 22h00-06h59 BRT nas retentativas, expurgo seletivo >7d em ScriptProperties, gatilho dominical 03h30 BRT de backup (E3) e 4 heartbeats Zero-PII em Saude_Robos (E14) (29/12/2026)
-// Pacote 21.13.0 — Pos-Sessao 19: #gasAvalModal passo a passo com N/A e Partida rapida, #profLemForm multi-recurso (dados.itens sob 1 _comTrava_) e dia explicito semanal, temas_sessao grade 2x2 + anti-colisao .qdr-edge-label, correcoes PDF E1..E9 (220 DPI) e Arquivos Compartilhados desacoplado de Anotacoes Complementares (29/12/2026)
-var VERSAO_PACOTE = '21.13.0';
+// Pacote 21.13.0 — Pos-Sessao 19: #gasAvalModal passo a passo com N/A e Partida rapida, #profLemForm multi-recurso (dados.itens sob 1 _comTrava_) e dia explicito semanal, temas_sessao grade 2x2 + anti-colisao .qdr-edge-label, correcoes PDF E1..E10 (220 DPI, Zero-PII), Arquivos Compartilhados desacoplado de Anotacoes Complementares, corte temporal <= fimDaSessao(s) (VAC-024) e integridade da evolucao/escalas (29/12/2026)
+// Pacote 21.13.1 — Polimento de barras multi-botoes com cascata mobile unificada (Debito 8.110), ajustes geometricos >= 44px e contencao da Anamnese + Escape 1:1 central (Debito 8.109), interpretacao clinica IA de escalas a partir de n >= 1 aplicacao (transversal n=1 / longitudinal n>=2) com modalidade criado_por Autorrelato x Heteroavaliacao no input_hash (Achado #10) e sintese em 3a pessoa na visao do profissional com ficha Como interpretar? e Baixar PDF Familia 5A (Achado #11) (29/12/2026)
+var VERSAO_PACOTE = '21.13.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -11721,7 +11722,7 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
   } else if (alvo === 'escala_analise') {
     var persEsc = _escPersistirAnaliseBatch_(controle, sig, jobRow.modelo || '', jobRow.input_hash || '', dadosJson, jobRow.tipo_sessao || '');
     if (!persEsc.ok) {
-      gravarJob({ estado: 'falhou', erro: persEsc.erro || 'Erro ao salvar análise longitudinal da escala.', concluido_em: _lemAgora_().carimbo });
+      gravarJob({ estado: 'falhou', erro: persEsc.erro || 'Erro ao salvar interpretação clínica da escala.', concluido_em: _lemAgora_().carimbo });
       apagarRemoto();
       return persEsc;
     }
@@ -17115,8 +17116,9 @@ function salvarMeuQuadro(sigla, dados) {
       - _loteProntuario_() preservado em 12 abas (zero custo extra em profLerAgenda).
    2. Análise Longitudinal IA por Escala (OBS-30B / HT-14 / KEEP-12):
       - ABA_ANALISES_ESCALAS (9 colunas) na Controle, 100% invisível ao paciente (lerEscalas/lerHistorico intocados);
-      - Pré-condição n >= 2 (codigo: 'aplicacoes_insuficientes'), trava anti-recálculo determinística input_hash
-        (reaproveitada: true com 0 chamadas Gemini), suporte Agora e Batch -50% (alvo: 'escala_analise')
+      - Pré-condição n >= 1 (codigo: 'aplicacoes_insuficientes' apenas em n === 0; modo 'transversal' em n === 1 e
+        modo 'longitudinal' em n >= 2 com alerta explícito de mistura Autorrelato × Heteroavaliação via criado_por),
+        trava anti-recálculo determinística input_hash (reaproveitada: true com 0 chamadas Gemini), suporte Agora e Batch -50% (alvo: 'escala_analise')
         e respeito estrito a PROCEDIMENTO_ESCALAS.md (zero corte/percentil/coorte inventados, zero medicação CFP).
    ============================================================ */
 var ABA_COPILOTO_CHATS = 'Copiloto_Chats';
@@ -18364,6 +18366,184 @@ function profLerAnalisesEscalas(s, siglaPaciente) {
   };
 }
 
+var IA_VERSAO_ANALISE_ESCALA = 'esca-v2';
+
+function _escModalidadeReg_(reg) {
+  return String((reg && reg.criado_por) || '').trim().toLowerCase() === 'profissional'
+    ? 'heteroavaliacao_profissional'
+    : 'autorrelato_paciente';
+}
+
+function _escModalidadeRotulo_(modCod) {
+  return modCod === 'heteroavaliacao_profissional'
+    ? 'Heteroavaliação / Em sessão (profissional)'
+    : 'Autorrelato (paciente)';
+}
+
+function _escExtrairPerfilItensUnica_(cod, calc, reg) {
+  var minV = calc.min !== undefined ? Number(calc.min) : 0;
+  var maxV = calc.max !== undefined ? Number(calc.max) : 0;
+  var revSet = {};
+  (Array.isArray(calc.rev) ? calc.rev : []).forEach(function (n) { revSet[n] = 1; });
+  var naoPontuaSet = {};
+  (Array.isArray(calc.naoPontua) ? calc.naoPontua : []).forEach(function (n) { naoPontuaSet[n] = 1; });
+  var critMap = {};
+  (Array.isArray(calc.crit) ? calc.crit : []).forEach(function (c) {
+    if (Array.isArray(c) && c.length >= 2) critMap[Number(c[0])] = { limiar: Number(c[1]), chave: String(c[2] || '') };
+  });
+  var subPorItem = {};
+  if (calc.sub && typeof calc.sub === 'object') {
+    Object.keys(calc.sub).forEach(function (sk) {
+      var rotSub = (calc.siglaSub && calc.siglaSub[sk]) ? (sk + ' (' + calc.siglaSub[sk] + ')') : sk;
+      (Array.isArray(calc.sub[sk]) ? calc.sub[sk] : []).forEach(function (ni) { subPorItem[Number(ni)] = rotSub; });
+    });
+  }
+
+  var itensRespondidos = [];
+  var itensCriticosAcionados = [];
+  var partesAss = [];
+  var totalN = Math.max(0, parseInt(calc.n, 10) || 0);
+  for (var i = 1; i <= totalN; i++) {
+    var col = 'item_' + (i < 10 ? ('0' + i) : String(i));
+    var raw = reg ? reg[col] : undefined;
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      partesAss.push(i + ':_');
+      continue;
+    }
+    var numBruto = Number(raw);
+    if (!isFinite(numBruto)) {
+      partesAss.push(i + ':_');
+      continue;
+    }
+    var ehRev = !!revSet[i];
+    var ehNaoPontua = !!naoPontuaSet[i];
+    var valEfetivo = ehNaoPontua ? numBruto : (ehRev ? (minV + maxV - numBruto) : numBruto);
+    var infoCrit = critMap[i] || null;
+    var critPositivo = !!(infoCrit && numBruto >= infoCrit.limiar);
+    if (critPositivo) {
+      itensCriticosAcionados.push({
+        item: 'Item ' + i,
+        chave_catalogo: infoCrit.chave || ('item_' + i),
+        valor_registrado: numBruto,
+        limiar_alerta: infoCrit.limiar,
+        escala_item: minV + ' a ' + maxV
+      });
+    }
+    itensRespondidos.push({
+      item: 'Item ' + i,
+      numero: i,
+      valor_bruto: numBruto,
+      invertido: ehRev,
+      nao_pontua: ehNaoPontua,
+      valor_efetivo: valEfetivo,
+      subescala: subPorItem[i] || null,
+      item_critico_risco: !!infoCrit,
+      alerta_critico_acionado: critPositivo
+    });
+    partesAss.push(i + ':' + numBruto);
+  }
+
+  var flagRiscoReg = String((reg && reg.alerta_risco_flag) || '').toUpperCase() === 'SIM';
+  var itemRiscoReg = String((reg && (reg.alerta_risco_item || reg.alerta_item)) || '').trim();
+  var valRiscoReg = (reg && reg.alerta_risco_valor !== undefined && reg.alerta_risco_valor !== null && String(reg.alerta_risco_valor).trim() !== '')
+    ? String(reg.alerta_risco_valor).trim()
+    : null;
+  if (flagRiscoReg && !itensCriticosAcionados.length) {
+    itensCriticosAcionados.push({
+      item: itemRiscoReg || 'Item crítico sinalizado',
+      chave_catalogo: itemRiscoReg || 'alerta_risco',
+      valor_registrado: valRiscoReg,
+      limiar_alerta: null,
+      escala_item: minV + ' a ' + maxV
+    });
+  }
+
+  var pontuadosAcimaMin = itensRespondidos
+    .filter(function (x) { return !x.nao_pontua && x.valor_efetivo > minV; })
+    .sort(function (a, b) {
+      if (b.valor_efetivo !== a.valor_efetivo) return b.valor_efetivo - a.valor_efetivo;
+      return a.numero - b.numero;
+    })
+    .slice(0, 6)
+    .map(function (x) {
+      return {
+        item: x.item,
+        valor_efetivo: x.valor_efetivo,
+        maximo_item: maxV,
+        subescala: x.subescala,
+        alerta_critico_acionado: x.alerta_critico_acionado
+      };
+    });
+
+  var impFunc = _copLimparEmojisEVocab_((reg && reg.item_funcional_texto) || '', 160, false) || null;
+  partesAss.push('func:' + (impFunc || '_'));
+
+  return {
+    perfil: {
+      amplitude_item: { minimo: minV, maximo: maxV },
+      total_itens_respondidos: itensRespondidos.length,
+      itens_maior_intensidade: pontuadosAcimaMin,
+      itens_criticos_risco_acionados: itensCriticosAcionados,
+      impacto_funcional_relatado: impFunc,
+      respostas_por_item: itensRespondidos
+    },
+    assinatura: partesAss.join(',')
+  };
+}
+
+function _escMontarContextoTransversalProntuario_(alvo, sig) {
+  var vazio = {
+    notas_publicas_sessoes_recentes: [],
+    evolucoes_cfp_recentes: [],
+    metas_gas_ativas: [],
+    confundidores_e_contexto_recente: {
+      automonitoramento_recente: [],
+      anamnese_clinica_sono_medicacoes_contexto: null
+    }
+  };
+  try {
+    if (typeof _copMontarContextoBrutoPaciente_ !== 'function') {
+      return { contexto: vazio, assinaturaHash: _iaSha256_('vazio') };
+    }
+    var bruto = _copMontarContextoBrutoPaciente_(alvo, sig, '');
+    var d = (bruto && bruto.dados) ? bruto.dados : {};
+    var notasRec = (Array.isArray(d.notas_publicas_sessoes) ? d.notas_publicas_sessoes : []).slice(-4);
+    var evoRec = (Array.isArray(d.evolucoes_cfp) ? d.evolucoes_cfp : []).slice(-4);
+    var gasRec = (Array.isArray(d.metas_gas) ? d.metas_gas : []).map(function (g) {
+      return {
+        titulo: g.titulo,
+        status: g.status,
+        t_inicial: g.t_inicial,
+        t_atual: g.t_atual,
+        delta_t_inicial_texto: g.delta_t_inicial_texto,
+        total_avaliacoes: g.total_avaliacoes,
+        metas: (Array.isArray(g.metas) ? g.metas : []).map(function (m) {
+          return { ordem: m.ordem, titulo: m.titulo, nivel_inicial: m.nivel_inicial, nota_atual: m.nota_atual };
+        })
+      };
+    });
+    var autoRegs = (d.automonitoramento && Array.isArray(d.automonitoramento.registros))
+      ? d.automonitoramento.registros.slice(-5)
+      : [];
+    var ctx = {
+      notas_publicas_sessoes_recentes: notasRec,
+      evolucoes_cfp_recentes: evoRec,
+      metas_gas_ativas: gasRec,
+      confundidores_e_contexto_recente: {
+        automonitoramento_recente: autoRegs,
+        anamnese_clinica_sono_medicacoes_contexto: d.anamnese_clinica || null
+      }
+    };
+    return {
+      contexto: ctx,
+      assinaturaHash: _iaSha256_(JSON.stringify(ctx))
+    };
+  } catch (eCtx) {
+    console.error('_escMontarContextoTransversalProntuario_: ' + _envioLogSeguro_(eCtx));
+    return { contexto: vazio, assinaturaHash: _iaSha256_('erro_ctx') };
+  }
+}
+
 function _escPrepararSerieAnaliseIa_(alvo, sig, cod) {
   var t = ESCALAS_CALCULO[cod];
   if (!t) return { ok: false, erro: 'Escala não encontrada no catálogo: ' + cod };
@@ -18388,14 +18568,15 @@ function _escPrepararSerieAnaliseIa_(alvo, sig, cod) {
     if (ma !== mb) return ma - mb;
     return a.info.iso < b.info.iso ? -1 : (a.info.iso > b.info.iso ? 1 : 0);
   });
-  if (regs.length < 2) {
+  if (regs.length < 1) {
     return {
       ok: false,
       codigo: 'aplicacoes_insuficientes',
-      erro: 'São necessárias pelo menos 2 aplicações desta escala para gerar a análise longitudinal.'
+      erro: 'É necessária pelo menos 1 aplicação registrada desta escala para gerar a interpretação clínica.'
     };
   }
 
+  var modoAnalise = regs.length === 1 ? 'transversal' : 'longitudinal';
   var tratPac = _iaTratamentoPaciente_(alvo.paciente && alvo.paciente.genero);
   var modeloClinico = _iaModeloClinicoAtivo_();
   var casas = (t.composto && t.composto.casas) || t.subMedia || 0;
@@ -18403,32 +18584,60 @@ function _escPrepararSerieAnaliseIa_(alvo, sig, cod) {
   var base0 = regs[0].total;
   var serie = [];
   var partesResumo = [];
+  var totalAutorrelato = 0;
+  var totalHeteroavaliacao = 0;
 
   regs.forEach(function (it, idx) {
     var ant = idx > 0 ? regs[idx - 1].total : base0;
     var subs = _escExtrairSubescalasReg_(cod, it.reg);
     var faixa = _escFaixaOficialCalculo_(cod, it.total, it.reg);
     var flagRisco = String(it.reg.alerta_risco_flag || '').toUpperCase() === 'SIM';
-    var alertaItem = flagRisco ? String(it.reg.alerta_item || '').trim() : '';
+    var alertaItem = flagRisco ? String(it.reg.alerta_risco_item || it.reg.alerta_item || '').trim() : '';
+    var alertaValor = (flagRisco && it.reg.alerta_risco_valor !== undefined && it.reg.alerta_risco_valor !== null && String(it.reg.alerta_risco_valor).trim() !== '')
+      ? String(it.reg.alerta_risco_valor).trim()
+      : null;
+    var modCod = _escModalidadeReg_(it.reg);
+    var modRot = _escModalidadeRotulo_(modCod);
+    if (modCod === 'heteroavaliacao_profissional') totalHeteroavaliacao++;
+    else totalAutorrelato++;
+
     serie.push({
       ordem: idx + 1,
       data: _ageDataBR_(it.info.iso),
+      modalidade_codigo: modCod,
+      modalidade_aplicacao: modRot,
       escore_total: it.total,
       subescalas: subs,
       faixa_oficial: faixa,
       delta_vs_primeira: idx > 0 ? _escFmtDeltaSinal_(it.total - base0, casas) : '0',
       delta_vs_anterior: idx > 0 ? _escFmtDeltaSinal_(it.total - ant, casas) : '0',
       alerta_risco_flag: flagRisco,
-      alerta_item: alertaItem || null
+      alerta_item: alertaItem || null,
+      alerta_valor: alertaValor,
+      impacto_funcional_relatado: _copLimparEmojisEVocab_(it.reg.item_funcional_texto || '', 160, false) || null
     });
     var subAss = subs ? Object.keys(subs).sort().map(function (k) { return k + '=' + subs[k]; }).join(',') : '';
-    partesResumo.push([it.info.iso, String(it.total), subAss, flagRisco ? 'R1' : 'R0'].join(':'));
+    var tokMod = modCod === 'heteroavaliacao_profissional' ? 'HP' : 'AP';
+    partesResumo.push([it.info.iso, String(it.total), subAss, flagRisco ? 'R1' : 'R0', tokMod].join(':'));
   });
 
+  var temMisturaModalidades = regs.length >= 2 && totalAutorrelato > 0 && totalHeteroavaliacao > 0;
+  var modalidadesResumo = {
+    total_autorrelato_paciente: totalAutorrelato,
+    total_heteroavaliacao_profissional: totalHeteroavaliacao,
+    tem_mistura_modalidades: temMisturaModalidades
+  };
+
+  var perfilUnica = modoAnalise === 'transversal' ? _escExtrairPerfilItensUnica_(cod, t, regs[0].reg) : null;
+  var ctxTransversal = modoAnalise === 'transversal' ? _escMontarContextoTransversalProntuario_(alvo, sig) : null;
+
   var serieResumoDeterministico = partesResumo.join(';');
+  var extraTransversalHash = modoAnalise === 'transversal'
+    ? ((perfilUnica ? perfilUnica.assinatura : '') + '|' + (ctxTransversal ? ctxTransversal.assinaturaHash : ''))
+    : '';
   var inputHash = _iaSha256_([
-    IA_VERSAO_PROMPT, 'escala_analise', modeloClinico, sig, cod, tratPac,
-    String(regs.length), serieResumoDeterministico
+    IA_VERSAO_PROMPT, IA_VERSAO_ANALISE_ESCALA, modoAnalise, modeloClinico, sig, cod, tratPac,
+    String(regs.length), serieResumoDeterministico, extraTransversalHash
   ].join('|'));
 
   var ultimaIso = regs[regs.length - 1].info.iso;
@@ -18436,6 +18645,7 @@ function _escPrepararSerieAnaliseIa_(alvo, sig, cod) {
     ok: true,
     cod: cod,
     calc: t,
+    modoAnalise: modoAnalise,
     temCorteOficial: temCorteOficial,
     tratPac: tratPac,
     modeloClinico: modeloClinico,
@@ -18447,6 +18657,10 @@ function _escPrepararSerieAnaliseIa_(alvo, sig, cod) {
     escoreAtual: regs[regs.length - 1].total,
     deltaTotalTexto: _escFmtDeltaSinal_(regs[regs.length - 1].total - base0, casas),
     temAlertaRiscoSerie: serie.some(function (x) { return x.alerta_risco_flag; }),
+    temMisturaModalidades: temMisturaModalidades,
+    modalidadesResumo: modalidadesResumo,
+    perfilUnica: perfilUnica ? perfilUnica.perfil : null,
+    contextoTransversal: ctxTransversal ? ctxTransversal.contexto : null,
     serie: serie,
     serieAssinatura: serieResumoDeterministico,
     inputHash: inputHash
@@ -18487,6 +18701,9 @@ function _escNormalizarAnaliseIa_(dadosBrutos, prep, modeloUsado, agoraCarimbo) 
   }).filter(function (it) { return it.titulo && it.intervencao; });
 
   return {
+    modo_analise: (prep && prep.modoAnalise) ? prep.modoAnalise : 'longitudinal',
+    tem_mistura_modalidades: !!(prep && prep.temMisturaModalidades),
+    modalidades_resumo: (prep && prep.modalidadesResumo) ? prep.modalidadesResumo : null,
     sintese_trajetoria: sintese,
     leitura_clinica_e_subescalas: leitura,
     cautelas_psicometricas: cautelas,
@@ -18532,7 +18749,7 @@ function _escPersistirAnaliseBatch_(controle, sig, codBruto, inputHashJob, dados
   var agora = _lemAgora_();
   var modUsado = String(modeloUsadoJob || prep.modeloClinico || IA_MODELO_CLINICO);
   var analise = _escNormalizarAnaliseIa_(dadosJson, prep, modUsado, agora.carimbo);
-  if (!analise) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da análise longitudinal da escala veio incompleta.' };
+  if (!analise) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da interpretação clínica da escala veio incompleta.' };
   try {
     _escGravarAnalisePlanilha_(controle, sig, cod, inputHashJob || prep.inputHash, prep, analise, modUsado, agora.carimbo);
   } catch (eTr) {
@@ -18580,17 +18797,32 @@ function profAnalisarEscalaIa(s, siglaPaciente, dados) {
     ? prep.calc.faixas.map(function (f) { return f[0] + ' a ' + f[1] + ': ' + f[2]; })
     : (prep.calc.faixasSub ? ['Faixas por subescala pré-calculadas em cada aplicação (`faixa_oficial`).'] : []);
 
+  var ehTransversal = prep.modoAnalise === 'transversal';
+  var linhasModo = ehTransversal ? [
+    'Elabore uma INTERPRETAÇÃO CLÍNICA TRANSVERSAL DE APLICAÇÃO ÚNICA (`n = 1`, linha de base) técnica, sóbria e rigorosa em português do Brasil (com acentuação ortográfica completa em PT-BR) sobre a aplicação registrada da escala `' + cod + '`.',
+    'MODO ESTRITO `n = 1` (LEITURA TRANSVERSAL — PROIBIÇÃO ABSOLUTA DE TENDÊNCIA LONGITUDINAL):',
+    '- DECLARE EXPLICITAMENTE logo no início de `sintese_trajetoria` tratar-se de aplicação única (`n = 1`, medida transversal / linha de base), registrando a data e a modalidade de coleta (`modalidade_aplicacao`: "Autorrelato (paciente)" ou "Heteroavaliação / Em sessão (profissional)").',
+    '- É ESTRITAMENTE PROIBIDO inventar, sugerir ou inferir melhora, piora, estabilidade, progressão ou qualquer tendência longitudinal a partir de uma única medida.',
+    '- Em `leitura_clinica_e_subescalas`, cruze o perfil dos itens respondidos (`perfil_itens_aplicacao_unica`: itens de maior intensidade, subescalas, impacto funcional e, OBRIGATORIAMENTE quando presente, destaque explícito do item crítico de risco — ex.: Item 9 do PHQ-9) com `contexto_clinico_prontuario` (notas públicas e evoluções CFP das sessões, metas `GAS` e possíveis confundidores clínicos como padrão de sono/automonitoramento, medicações registradas na anamnese e contexto recente).',
+    '- Em `cautelas_psicometricas`, explicite os limites psicométricos de uma aplicação única (`n = 1`), a origem da medida (`modalidade_aplicacao`) e eventuais confundidores clínicos identificados (sono, medicações, estressores agudos) ou ausência desses dados no prontuário.'
+  ] : [
+    'Elabore uma ANÁLISE LONGITUDINAL EVOLUTIVA (`n >= 2`) técnica, sóbria e rigorosa em português do Brasil (com acentuação ortográfica completa em PT-BR) sobre a trajetória das ' + prep.totalAplicacoes + ' aplicações da escala `' + cod + '`.',
+    'MODO ESTRITO `n >= 2` (TRAJETÓRIA LONGITUDINAL & MODALIDADE `Autorrelato` × `Heteroavaliação`):',
+    '- Analise a evolução intra-sujeito entre as aplicações (`escore_inicial`, `escore_atual`, `delta_vs_primeira`, `delta_vs_anterior`) considerando `modalidade_aplicacao` de cada registro.',
+    '- REGRA DE MISTURA DE MODALIDADES: verifique `modalidades_na_serie.tem_mistura_modalidades`. Quando houver mistura entre `Autorrelato (paciente)` e `Heteroavaliação / Em sessão (profissional)` (`tem_mistura_modalidades: true`), ALERTE EXPLICITAMENTE tanto em `sintese_trajetoria` quanto em `cautelas_psicometricas` que a série combina medidas de autorrelato do paciente e heteroavaliação/aplicação conduzida em sessão pelo profissional, ressaltando que medidas provenientes de fontes e contextos de coleta distintos não são diretamente equivalentes sem ressalva clínica.'
+  ];
+
   var instrucao = [
-    'Você é um assistente clínico de Psicologia Baseada em Evidências e Psicometria do sistema COGNIATIVO, especializado em Monitoramento Baseado em Medidas (MBC).',
-    'Elabore uma análise longitudinal técnica, sóbria e rigorosa em português do Brasil (com acentuação ortográfica completa em PT-BR) sobre a trajetória das aplicações da escala `' + cod + '`.',
+    'Você é um assistente clínico de Psicologia Baseada em Evidências e Psicometria do sistema COGNIATIVO, especializado em Monitoramento Baseado em Medidas (MBC).'
+  ].concat(linhasModo).concat([
     'PROIBIÇÕES E REGRAS PSICOMÉTRICAS ESTRITAS (PROCEDIMENTO_ESCALAS.md & CFP):',
-    '1. PROIBIDO RECALCULAR ESCORES: use exclusivamente os valores pré-calculados pelo servidor (`escore_total`, `subescalas`, `delta_vs_primeira`, `delta_vs_anterior`, `faixa_oficial` e `alerta_risco_flag`). Escreva todas as datas em dd/MM/yyyy e mantenha o sinal "+" explícito em variações positivas (ex.: +4, +1.5).',
-    '2. PROIBIDO INVENTAR PONTOS DE CORTE: quando `tem_ponto_corte_validado_no_catalogo` for `false` (escalas contínuas ou sem corte clínico no catálogo, como EAR, AAQ-II, MAAS, WBSI, BSS, EAAD, ESTUD, EPM, PIUQ-SF-9, SAS-LV, PANAS, ASRS-18, SCS, URICA, CFQ-7, DERS, PTCI, CORE-OM), é ESTRITAMENTE PROIBIDO inventar ou atribuir pontos de corte arbitrários ("leve", "moderado", "grave", "acima do corte"); analise apenas a direção e a magnitude das variações intra-sujeito.',
+    '1. PROIBIDO RECALCULAR ESCORES: use exclusivamente os valores pré-calculados pelo servidor (`escore_total`, `subescalas`, `delta_vs_primeira`, `delta_vs_anterior`, `faixa_oficial` e `alerta_risco_flag`). Escreva todas as datas em dd/MM/yyyy e, quando `n >= 2`, mantenha o sinal "+" explícito em variações positivas (ex.: +4, +1.5).',
+    '2. PROIBIDO INVENTAR PONTOS DE CORTE: quando `tem_ponto_corte_validado_no_catalogo` for `false` (escalas contínuas ou sem corte clínico no catálogo, como EAR, AAQ-II, MAAS, WBSI, BSS, EAAD, ESTUD, EPM, PIUQ-SF-9, SAS-LV, PANAS, ASRS-18, SCS, URICA, CFQ-7, DERS, PTCI, CORE-OM), é ESTRITAMENTE PROIBIDO inventar ou atribuir pontos de corte arbitrários ("leve", "moderado", "grave", "acima do corte"); em `n = 1` situe apenas a pontuação na amplitude do instrumento e o perfil de itens, e em `n >= 2` analise direção e magnitude intra-sujeito.',
     '3. PROIBIDO INVENTAR PERCENTIS OU COORTES NORMATIVAS ARTIFICIAIS: jamais compare a pessoa atendida com coortes fictícias ou percentis não fornecidos em `faixas_oficiais_catalogo`. Baseie referências psicométricas apenas nas informações verificadas de `ficha_catalogo`.',
-    '4. CAUTELA METODOLÓGICA E SÉRIES CURTAS: com N <= 3 aplicações, explicite em `cautelas_psicometricas` que o número reduzido de medidas limita inferências sobre tendência estável (oscilação situacional vs. mudança clinicamente confiável). Lembre que instrumentos psicométricos apoiam a formulação e não substituem avaliação clínica.',
-    '5. ALERTA DE RISCO E TRAVA ÉTICA CFP: se `tem_alerta_risco_na_serie` for `true`, destaque a necessidade de verificação clínica direta de segurança em sessão. É ESTRITAMENTE PROIBIDO sugerir prescrição, introdução, suspensão ou ajuste de medicação psiquiátrica; mantenha `articulacao_terapeutica` 100% restrita a intervenções psicológicas com evidência nível A ou B.',
+    '4. CAUTELA METODOLÓGICA E SÉRIES CURTAS: com N <= 3 aplicações, explicite em `cautelas_psicometricas` que o número reduzido de medidas limita inferências sobre estabilidade temporal (em `n = 1`, retrato transversal único; em `n = 2` ou `3`, distinção cautelosa entre oscilação situacional e mudança clinicamente confiável). Lembre que instrumentos psicométricos apoiam a formulação e não substituem avaliação clínica.',
+    '5. ALERTA DE RISCO E TRAVA ÉTICA CFP: se `tem_alerta_risco_na_serie` for `true`, destaque a necessidade de verificação clínica direta de segurança em sessão (especificando o item crítico sinalizado). É ESTRITAMENTE PROIBIDO sugerir prescrição, introdução, suspensão ou ajuste de medicação psiquiátrica; mantenha `articulacao_terapeutica` 100% restrita a intervenções psicológicas com evidência nível A ou B.',
     '6. TRATAMENTO E VOCABULÁRIO (AGENTS.md §5): use exclusivamente "' + prep.tratPac + '" em 3ª pessoa (NUNCA nome próprio), use sempre "sessão" / "sessões" (jamais sinônimos médicos de agendamento ambulatorial), zero emojis Unicode e zero frases finais de chatbot.'
-  ].join('\n');
+  ]).join('\n');
 
   var esquema = {
     type: 'object',
@@ -18615,6 +18847,7 @@ function profAnalisarEscalaIa(s, siglaPaciente, dados) {
   };
 
   var payloadIa = {
+    modo_analise: prep.modoAnalise,
     tratamento_gramatical: prep.tratPac,
     instrumento: {
       sigla: cod,
@@ -18623,17 +18856,24 @@ function profAnalisarEscalaIa(s, siglaPaciente, dados) {
       faixas_oficiais_catalogo: faixasCatalogo,
       ficha_catalogo: fichaCat
     },
+    modalidades_na_serie: prep.modalidadesResumo,
     resumo_longitudinal_autoritativo: {
+      modo_analise: prep.modoAnalise,
       total_aplicacoes: prep.totalAplicacoes,
       primeira_data: prep.primeiraDataBr,
       ultima_data: prep.ultimaDataBr,
       escore_inicial: prep.escoreInicial,
       escore_atual: prep.escoreAtual,
-      delta_total_desde_primeira: prep.deltaTotalTexto,
-      tem_alerta_risco_na_serie: prep.temAlertaRiscoSerie
+      delta_total_desde_primeira: ehTransversal ? null : prep.deltaTotalTexto,
+      tem_alerta_risco_na_serie: prep.temAlertaRiscoSerie,
+      tem_mistura_modalidades: prep.temMisturaModalidades
     },
     serie_aplicacoes: prep.serie
   };
+  if (ehTransversal) {
+    payloadIa.perfil_itens_aplicacao_unica = prep.perfilUnica;
+    payloadIa.contexto_clinico_prontuario = prep.contextoTransversal;
+  }
 
   var agora = _lemAgora_();
   var batchSessaoId = _escBatchSessaoId_(cod);
@@ -18676,7 +18916,7 @@ function profAnalisarEscalaIa(s, siglaPaciente, dados) {
   if (!resp.ok) return resp;
   var modFinal = String(resp.modelo_usado || prep.modeloClinico);
   var analiseNorm = _escNormalizarAnaliseIa_(resp.dados, prep, modFinal, agora.carimbo);
-  if (!analiseNorm) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da análise longitudinal veio incompleta. Tente de novo.' };
+  if (!analiseNorm) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da interpretação clínica veio incompleta. Tente de novo.' };
 
   try {
     _escGravarAnalisePlanilha_(alvo.controle, sig, cod, prep.inputHash, prep, analiseNorm, modFinal, agora.carimbo);

@@ -116,9 +116,9 @@ function extrairVarObjIndex(declPrefix) {
 console.log('\nA. Baseline Pacote 21.13.0, Contratos Intocados & Frente 6 (docs/arquitetura.md)');
 {
   const l2 = (FONTE_INDEX.split(/\r?\n/)[1] || '');
-  ok('A1 VERSAO_PACOTE === 21.13.0, paridade linha 2 index-dev.html, 151 ações e 12 abas',
-    S('VERSAO_PACOTE') === '21.13.0' &&
-    /Pacote 21\.13\.0 \(\d{2}\/\d{2}\/\d{4}\) -->$/.test(l2) &&
+  ok('A1 VERSAO_PACOTE >= 21.13.0, paridade linha 2 index-dev.html, 151 ações e 12 abas',
+    /^(21\.(1[3-9]|[2-9]\d)\.\d+|2[2-9]\.\d+)(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
+    /Pacote 21\.13\.0 \(\d{2}\/\d{2}\/\d{4}\)/.test(l2) &&
     (FONTE_CODIGO.match(/\n      case '/g) || []).length === 151 &&
     S('_loteProntuario_()').length === 12);
 
