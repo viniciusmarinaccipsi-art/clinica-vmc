@@ -113,7 +113,8 @@
 // Pacote 21.11.1 — Menu unico de conta na #topbar (#userBadgeBtn + #contaMenuPop), remocao dos 2 botoes Sair soltos, engrenagem dentada #i-settings e fallback defensivo de saudacao (28/12/2026)
 // Pacote 21.11.2 — Opcao A (CP-053): remocao total de sigla na #topbar, em #contaMenuCab e em #profSiglaHeader (#userBadgeBtn so com #i-user + #i-chevron-down) (29/12/2026)
 // Pacote 21.12.0 (OS Motor 3 — Guardiao Interno) — Faxina de audios de colegas em lixeira 30d desacoplada do monitorarPing_ (E5), estorno de cota diaria com clamp >= 0, silencio noturno 22h00-06h59 BRT nas retentativas, expurgo seletivo >7d em ScriptProperties, gatilho dominical 03h30 BRT de backup (E3) e 4 heartbeats Zero-PII em Saude_Robos (E14) (29/12/2026)
-var VERSAO_PACOTE = '21.12.0';
+// Pacote 21.13.0 — Pos-Sessao 19: #gasAvalModal passo a passo com N/A e Partida rapida, #profLemForm multi-recurso (dados.itens sob 1 _comTrava_) e dia explicito semanal, temas_sessao grade 2x2 + anti-colisao .qdr-edge-label, correcoes PDF E1..E9 (220 DPI) e Arquivos Compartilhados desacoplado de Anotacoes Complementares (29/12/2026)
+var VERSAO_PACOTE = '21.13.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -1852,13 +1853,20 @@ function _assinaturaDoProfissional_(profissionalId) {
 }
 
 /**
- * 21.8.0 (OS-3): Metadados editoriais do profissional emissor para rodape e assinatura PDF.
- * Normaliza `crp` sem duplicar prefixo 'CRP ' e mapeia `titulo` por `genero` ('F' | 'M' | ''/'N').
+ * 21.8.0 (OS-3) + 21.13.0 (E3): Metadados editoriais do profissional emissor para rodape e assinatura PDF.
+ * Normaliza `crp` sem duplicar prefixo 'CRP ' e mapeia `titulo` por `genero` ('F'/FEM/FEMININO | 'M'/MASC/MASCULINO | ''/'N').
  */
+function _generoEmissorPdf_(v) {
+  var g = String(v === undefined || v === null ? '' : v).trim().toUpperCase();
+  if (g === 'M' || g === 'MASC' || g === 'MASCULINO') return 'M';
+  if (g === 'F' || g === 'FEM' || g === 'FEMININO') return 'F';
+  if (g === 'N') return 'N';
+  return '';
+}
+
 function _dadosEmissorProfissional_(profissionalId) {
   var prof = buscarProfissional(profissionalId) || {};
-  var gBruto = String(prof.genero === undefined || prof.genero === null ? '' : prof.genero).trim().toUpperCase();
-  var gen = (gBruto === 'M' || gBruto === 'F' || gBruto === 'N') ? gBruto : '';
+  var gen = _generoEmissorPdf_(prof.genero);
   var tituloGenero = gen === 'F' ? 'Psicóloga Clínica' : (gen === 'M' ? 'Psicólogo Clínico' : 'Psicólogo(a) Clínico(a)');
   var crpLimpo = String(prof.crp || '').trim().replace(/^crp[\s:.\-]*/i, '').trim();
   return {
@@ -2241,10 +2249,15 @@ function _registroDaConta_(tipo, sigla, profissionalId) {
   if (tipo === 'profissional') {
     var prof = buscarProfissional(profissionalId);
     if (!prof || String(prof.sigla).trim().toUpperCase() !== String(sigla).toUpperCase()) return null;
+    var genAuth = _generoDe_(prof.genero);
+    if (!genAuth) {
+      var genEd = _generoEmissorPdf_(prof.genero);
+      if (genEd === 'M' || genEd === 'F') genAuth = genEd;
+    }
     return {
       ativo: _estaAtivo_(prof.ativo), senha_hash: prof.senha_hash,
       nome: prof.nome_completo || '', email: normalizarEmail(prof.email),
-      extra: { profissional_id: prof.profissional_id, nome_completo: prof.nome_completo, genero: _generoDe_(prof.genero), crp: String(prof.crp || '').trim() } // 18.8.1 + 21.8.0 (OS-3)
+      extra: { profissional_id: prof.profissional_id, nome_completo: prof.nome_completo, genero: genAuth, crp: String(prof.crp || '').trim() } // 18.8.1 + 21.8.0 (OS-3) + 21.13.0 (E3)
     };
   }
   if (tipo === 'admin') {
@@ -7153,17 +7166,92 @@ function _lembreteResposta_(alvo, resp, hojeIso) {
 /** Lembrete de escala abre a escala para o paciente (o lembrete nao pode apontar para um cadeado). Acrescenta o resultado em `resp`. */
 function _lembreteAbrirEscala_(alvo, campos, resp) {
   if (campos.tipo !== 'escala') return;
-  var estava = _escalasLiberadasLista_(alvo.paciente.escalas_liberadas).indexOf(_idDaEscala_(campos.instrumento)) !== -1;
-  resp.escalas_liberadas = _abrirEscalaParaPaciente_(alvo.profissionalId, alvo.sigla, campos.instrumento);
-  resp.escala_aberta = !estava;
+  var codId = _idDaEscala_(campos.instrumento);
+  var estava = _escalasLiberadasLista_(alvo.paciente.escalas_liberadas).indexOf(codId) !== -1;
+  var listaNova = _abrirEscalaParaPaciente_(alvo.profissionalId, alvo.sigla, campos.instrumento);
+  resp.escalas_liberadas = listaNova;
+  if (alvo && alvo.paciente && Array.isArray(listaNova)) {
+    alvo.paciente.escalas_liberadas = listaNova.join(',');
+  }
+  if (resp.escala_aberta === undefined) resp.escala_aberta = !estava;
+  else resp.escala_aberta = !!(resp.escala_aberta || !estava);
+  if (!estava) resp.escalas_abertas = (resp.escalas_abertas || 0) + 1;
+}
+
+/**
+ * 21.13.0: Valida lote multi-recurso (`dados.itens`, 1..15 itens compartilhando a agenda de `dados`)
+ * antes de qualquer gravacao ou envio, garantindo atomicidade e IDs unicos.
+ */
+function _lembreteValidarLote_(dados, comPlano) {
+  var d = dados && typeof dados === 'object' ? dados : {};
+  var brutos = Array.isArray(d.itens) ? d.itens : [];
+  if (!brutos.length) return { ok: false, erro: 'Escolha o que lembrar.' };
+  if (brutos.length > 15) return { ok: false, erro: 'Selecione no máximo 15 recursos por salvamento.' };
+  var idsVistos = {};
+  var validados = [];
+  for (var i = 0; i < brutos.length; i++) {
+    var it = brutos[i];
+    if (!it || typeof it !== 'object') return { ok: false, erro: 'Parametros incompletos' };
+    var entrada = {
+      id: it.id,
+      tipo: it.tipo,
+      instrumento: it.instrumento,
+      texto: it.texto,
+      recorrencia: it.recorrencia !== undefined ? it.recorrencia : d.recorrencia,
+      periodicidade: it.periodicidade !== undefined ? it.periodicidade : d.periodicidade,
+      dias_semana: it.dias_semana !== undefined ? it.dias_semana : d.dias_semana,
+      data_inicio: it.data_inicio !== undefined ? it.data_inicio : d.data_inicio,
+      data_termino: it.data_termino !== undefined ? it.data_termino : d.data_termino,
+      hora: it.hora !== undefined ? it.hora : d.hora
+    };
+    var v = _lembreteValidar_(entrada, comPlano);
+    if (!v.ok) return v;
+    if (idsVistos[v.id]) return { ok: false, erro: 'Parametros incompletos' };
+    idsVistos[v.id] = true;
+    validados.push(v);
+  }
+  return { ok: true, itens: validados };
 }
 
 // ---------- acoes do profissional ----------
 
-/** Cria ou edita um item do plano (o `id` vem da tela: salvar de novo o mesmo id regrava as colunas do plano, nunca duplica). */
+/** Cria ou edita um item (ou lote `dados.itens` 1..15) do plano sob 1 unico `_comTrava_`. */
 function profSalvarLembrete(s, siglaPaciente, dados) {
   var alvo = _lembreteAlvo_(s, siglaPaciente);
   if (!alvo.ok) return alvo;
+  if (dados && Array.isArray(dados.itens)) {
+    var lote = _lembreteValidarLote_(dados, true);
+    if (!lote.ok) return lote;
+    return _comTrava_(function () {
+      var abaL = _lembretesAba_(alvo.controle, true);
+      var agoraL = _lemAgora_();
+      var atuaisL = _lembretesLer_(abaL);
+      var porIdL = {};
+      atuaisL.forEach(function (x) { porIdL[x.id] = x; });
+      for (var kCheck = 0; kCheck < lote.itens.length; kCheck++) {
+        var exC = porIdL[lote.itens[kCheck].id];
+        if (exC && (_siglaChave_(exC.sigla) !== _siglaChave_(alvo.sigla) || !_lemAtivo_(exC))) {
+          return { ok: false, erro: 'Lembrete não encontrado.' };
+        }
+      }
+      var respL = { ok: true, salvos: lote.itens.length };
+      lote.itens.forEach(function (vItem) {
+        var exI = porIdL[vItem.id];
+        var cItem = {};
+        for (var kC in vItem.campos) cItem[kC] = vItem.campos[kC];
+        cItem.atualizado_em = agoraL.carimbo;
+        if (exI) {
+          _lembreteGravar_(abaL, exI.__linha, cItem);
+        } else {
+          cItem.id = vItem.id; cItem.sigla = alvo.sigla; cItem.ativo = 'Sim';
+          cItem.criado_em = agoraL.carimbo; cItem.criado_por = String(alvo.nome || '');
+          _lembreteGravar_(abaL, 0, cItem);
+        }
+        _lembreteAbrirEscala_(alvo, vItem.campos, respL);
+      });
+      return _lembreteResposta_(alvo, respL, agoraL.data);
+    });
+  }
   var v = _lembreteValidar_(dados, true);
   if (!v.ok) return v;
   var aba = _lembretesAba_(alvo.controle, true);
@@ -7206,6 +7294,56 @@ function profLembrarAgora(s, siglaPaciente, dados) {
   var alvo = _lembreteAlvo_(s, siglaPaciente);
   if (!alvo.ok) return alvo;
   if (dados && dados.enviar_id) return _lembreteEnviarAgora_(alvo, dados.enviar_id);
+  if (dados && Array.isArray(dados.itens)) {
+    var loteA = _lembreteValidarLote_(dados, false);
+    if (!loteA.ok) return loteA;
+    return _comTrava_(function () {
+      var abaA = _lembretesAba_(alvo.controle, true);
+      var agoraA = _lemAgora_();
+      var atuaisA = _lembretesLer_(abaA);
+      var porIdA = {};
+      atuaisA.forEach(function (x) { porIdA[x.id] = x; });
+      for (var kCh = 0; kCh < loteA.itens.length; kCh++) {
+        var exA = porIdA[loteA.itens[kCh].id];
+        if (exA && _siglaChave_(exA.sigla) !== _siglaChave_(alvo.sigla)) {
+          return { ok: false, erro: 'Lembrete não encontrado.' };
+        }
+      }
+      var todosDuplicados = true;
+      var enviadosA = 0;
+      var motivoFalhaA = '';
+      var respA = { ok: true, total_itens: loteA.itens.length };
+      loteA.itens.forEach(function (vIt) {
+        var exIt = porIdA[vIt.id];
+        if (exIt) {
+          if (exIt.ultimo_email_em) enviadosA++;
+          else if (!motivoFalhaA) motivoFalhaA = 'falha';
+          _lembreteAbrirEscala_(alvo, vIt.campos, respA);
+          return;
+        }
+        todosDuplicados = false;
+        var cIt = {};
+        for (var kA in vIt.campos) cIt[kA] = vIt.campos[kA];
+        cIt.id = vIt.id; cIt.sigla = alvo.sigla; cIt.ativo = 'Sim';
+        cIt.recorrencia = 'agora'; cIt.data_inicio = agoraA.data; cIt.hora = agoraA.hora;
+        cIt.criado_em = agoraA.carimbo; cIt.criado_por = String(alvo.nome || ''); cIt.atualizado_em = agoraA.carimbo;
+        var motIt = _lembreteMandarEmail_(alvo, cIt);
+        if (!motIt) {
+          cIt.ultimo_email_em = agoraA.carimbo;
+          enviadosA++;
+        } else if (!motivoFalhaA) {
+          motivoFalhaA = motIt;
+        }
+        _lembreteGravar_(abaA, 0, cIt);
+        _lembreteAbrirEscala_(alvo, vIt.campos, respA);
+      });
+      if (todosDuplicados) respA.duplicado = true;
+      respA.emails_enviados = enviadosA;
+      respA.email_enviado = enviadosA > 0;
+      respA.motivo = enviadosA === loteA.itens.length ? '' : (motivoFalhaA || 'falha');
+      return _lembreteResposta_(alvo, respA, agoraA.data);
+    });
+  }
   var v = _lembreteValidar_(dados, false);
   if (!v.ok) return v;
   var aba = _lembretesAba_(alvo.controle, true);
@@ -14269,8 +14407,16 @@ function profSugerirMetasGas(s, siglaPaciente, dados) {
   return { ok: true, escopo: 'plano', metas: metasValidas, requer_revisao: true };
 }
 
-function _gasLimparVicioChatbot_(txt) {
+function _gasNormalizarProsaAnalise_(txt) {
   return String(txt || '')
+    .replace(/`?\bt_inicial\b`?/gi, 'T inicial')
+    .replace(/`?\bt_scores?\b`?/gi, function (m) { return /s`?$/i.test(m) ? 'T-Scores' : 'T-Score'; })
+    .replace(/`?\bdelta_t(?:_inicial)?\b`?/gi, 'ΔT')
+    .replace(/`?\bt_atual\b`?/gi, 'T-Score atual');
+}
+
+function _gasLimparVicioChatbot_(txt) {
+  return _gasNormalizarProsaAnalise_(String(txt || ''))
     .replace(/\n*\s*(Se desejar,?\s*posso|Caso queira,?\s*posso|Estou à disposição|Fico à disposição|Posso elaborar)[^\n]*$/gi, '')
     .trim();
 }
@@ -14283,7 +14429,7 @@ function _gasNormalizarAnaliseIa_(bruto, ultimoEnvioId, serie, agoraCarimbo) {
   var porMeta = (Array.isArray(d.analise_por_meta) ? d.analise_por_meta : []).slice(0, 5).map(function (m, idx) {
     return {
       ordem: parseInt(m && m.ordem, 10) || (idx + 1),
-      titulo: _gasTxt_(m && m.titulo, 255, false),
+      titulo: _gasNormalizarProsaAnalise_(_gasTxt_(m && m.titulo, 255, false)),
       analise: _gasLimparVicioChatbot_(_gasTxt_(m && m.analise, 2000, true))
     };
   }).filter(function (m) { return m.titulo || m.analise; });
@@ -14291,7 +14437,7 @@ function _gasNormalizarAnaliseIa_(bruto, ultimoEnvioId, serie, agoraCarimbo) {
     var ev = String((r && r.nivel_evidencia) || 'A').trim().toUpperCase();
     if (ev !== 'A' && ev !== 'B') ev = 'B';
     return {
-      titulo: _gasTxt_(r && r.titulo, 160, false),
+      titulo: _gasNormalizarProsaAnalise_(_gasTxt_(r && r.titulo, 160, false)),
       intervencao: _gasLimparVicioChatbot_(_gasTxt_(r && r.intervencao, 1500, true)),
       nivel_evidencia: ev
     };
@@ -14422,7 +14568,8 @@ function profAnalisarGasIa(s, siglaPaciente, dados) {
     '5. Use exclusivamente "' + tratPacG + '" conforme `tratamento_gramatical` (nunca use formas genéricas com parênteses de gênero, nunca invente sexo, gênero ou idade e NUNCA mencione nome próprio — LGPD). Use sempre "sessão" / "sessões" para referir-se aos atendimentos (NUNCA sinônimos médicos de agendamento ambulatorial).',
     '6. PROIBIDO sugerir prescrição, introdução, suspensão ou ajuste de medicação psiquiátrica. Mantenha 100% das recomendações dentro do escopo legal do psicólogo (CFP): intervenções psicológicas com evidência nível A ou B (TCC, Ativação Comportamental, Exposição Gradual, Reestruturação Cognitiva, ACT, DBT, treino de habilidades, higiene comportamental) e ajustes metodológicos SMART na calibração da própria GAS.',
     '7. Quando metas em `serie_temporal` trouxerem `detalhe_condicional` (Camada 2 qualitativa/quantitativa complementar nos dias fora de +2, como pico de unidades/intensidade e contexto antecedente), integre essas nuances na análise clínica da meta sem alterar nem questionar o `t_score` oficial.',
-    '8. PROIBIDO usar jargões artificiais ou vagos como "desbravamento de tarefas", "registrada nos metadados", "melhora pontual" ou encerrar com frases de chatbot ("Se desejar, posso...", "Estou à disposição"). Escreva em registro documental clínico em 3ª pessoa.'
+    '8. PROIBIDO usar jargões artificiais ou vagos como "desbravamento de tarefas", "registrada nos metadados", "melhora pontual" ou encerrar com frases de chatbot ("Se desejar, posso...", "Estou à disposição"). Escreva em registro documental clínico em 3ª pessoa.',
+    '9. PROIBIDO escrever identificadores internos em snake_case do JSON (como t_inicial, t_score, delta_t, delta_t_inicial, t_atual, faixa_rotulo ou repetida_anterior) ou crases de código na prosa clínica: escreva sempre em notação clínica limpa ("T inicial", "T-Score", "T-Score atual" e "ΔT").'
   ].join('\n');
 
   var esquema = {
@@ -15064,7 +15211,7 @@ function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
     var ultSintese = lista.length >= 3 && ultB &&
       (ultB.categoria === 'valor' || ultB.categoria === 'estrategia' || /pr[oó]ximos passos|combinado|s[ií]ntese/i.test(String(ultB.titulo || '')));
     var qtdTopoT = ultSintese ? (lista.length - 1) : lista.length;
-    var colsT = qtdTopoT <= 2 ? Math.max(1, qtdTopoT) : 3;
+    var colsT = qtdTopoT <= 2 ? Math.max(1, qtdTopoT) : (qtdTopoT === 4 ? 2 : 3);
     var largGradeT = colsT * wT + (colsT - 1) * gapXT;
     lista.forEach(function (b, i) {
       if (ultSintese && i === ultIdx) {
@@ -16680,7 +16827,7 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
 
   var guiaTopologia = {
     mapa_clinico: 'Estruture 1 bloco central principal com categoria "narrativa" (eixo central da sessão) e de 4 a 6 blocos satélites nas categorias "crenca", "estrategia", "necessidade" ou "valor", conectados do bloco central para os satélites com verbos curtos nas arestas.',
-    temas_sessao: 'Estruture de 3 a 5 blocos temáticos independentes e concisos (categoria "narrativa") representando os temas trabalhados na sessão, com conexões para um bloco de próximos passos práticos (categoria "valor" ou "estrategia").',
+    temas_sessao: 'Estruture de 3 a 5 blocos temáticos independentes e concisos (categoria "narrativa") representando os temas trabalhados na sessão, com conexões de rótulos curtos (máximo de 20 caracteres, verbos ou relações diretas sem frases longas) para um bloco de próximos passos práticos (categoria "valor" ou "estrategia").',
     ciclo_manutencao: 'Estruture de 4 a 6 elos do ciclo mantenedor em ordem sequencial circular fechada (b1 -> b2 -> ... -> bN -> b1, nas categorias "gatilho", "pensamento", "emocao", "comportamento", "consequencia"), com rótulos curtos nas setas ("Ativa", "Intensifica", "Leva a", "Gera", "Realimenta"). NÃO inclua bloco "Onde quebrar o ciclo" e NÃO puxe nem sugira itens externos ao relato e às notas da sessão.',
     cinco_ps: 'Estruture exatamente os 5 blocos canônicos da Formulação dos 5 Ps (Weerasekera, 1996; Macneil et al., 2012): "Problema atual" (categoria "problema"), "Fatores predisponentes" (categoria "predisponente"), "Fatores precipitantes" (categoria "precipitante"), "Fatores perpetuadores" (categoria "perpetuador") e "Fatores protetores e forças" (categoria "protetor"), com arestas partindo dos 4 quadrantes para o "Problema atual".',
     abc: 'Estruture os 4 blocos da Análise Funcional ABC (Skinner, 1953; Hanley et al., 2003): "A — Antecedentes e contexto" (categoria "antecedente") -> "B — Comportamento observado" (categoria "comportamento") -> "C — Consequências (curto e longo prazo)" (categoria "consequencia") -> "Função e alternativa funcional" (categoria "estrategia"), conectados sequencialmente por arestas.'
@@ -16701,7 +16848,8 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
       : '2. NÃO despeje transcrições brutas nem jargão patologizante; sintetize o conteúdo clínico com clareza, integrando `automonitoramento` quando houver registros na janela.',
     '3. PROIBIDO fechar diagnóstico nosológico CID-10, CID-11 ou DSM-5-TR.',
     '4. PROIBIDO sugerir prescrição, introdução, ajuste ou suspensão de medicação psiquiátrica (atuação exclusiva médica; mantenha 100% dentro das intervenções psicológicas do CFP).',
-    '5. PROIBIDO inventar sexo, gênero, idade ou fatos ausentes dos insumos. PROIBIDO encerrar com frases de chatbot.'
+    '5. PROIBIDO inventar sexo, gênero, idade ou fatos ausentes dos insumos. PROIBIDO encerrar com frases de chatbot.',
+    '6. Nos rótulos das conexões (`arestas[].rotulo`), escreva apenas verbos ou relações curtas e diretas com no máximo 20 caracteres (ex.: "Ativa", "Protege rotina", "Sustenta meta", "Reduz alerta"), sem frases longas.'
   ].join('\n');
 
   var esquema = {

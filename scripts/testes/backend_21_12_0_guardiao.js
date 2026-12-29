@@ -291,8 +291,8 @@ function lerMapaSaudeRobos() {
 // =========================================================================
 console.log('\nA. Baseline Pacote 21.12.0, Contratos Intocados & Schema Saúde_Robôs (Motor 4)');
 tenta('A', () => {
-  ok('A1 VERSAO_PACOTE === 21.12.0, 151 ações no doPost e 12 abas em _loteProntuario_()',
-    S('VERSAO_PACOTE') === '21.12.0' &&
+  ok('A1 VERSAO_PACOTE >= 21.12.0, 151 ações no doPost e 12 abas em _loteProntuario_()',
+    /^21\.(1[2-9]|[2-9]\d)\./.test(S('VERSAO_PACOTE')) &&
     (FONTE_CODIGO.match(/\n      case '/g) || []).length === 151 &&
     S('_loteProntuario_()').length === 12);
 
