@@ -110,7 +110,10 @@
 // Pacote 21.10.0.1 — Hotfix Pos-QA OS-6: paridade de versao com simetria 1:1 de Escape nas camadas internas sob Modo Focado, ocultacao integral de prtBtnSairFoco sob p11-mov e todos os scrims modais e form semantico nos 3 fluxos secundarios de senha (VAC-022) (27/12/2026)
 // Pacote 21.11.0 (OS-7) — Onda 3B (Fechamento 8/8 Spec Mestre): Copiloto Cross-Prontuario "Pergunte ao Prontuario" sobre dados brutos sem Privada (ABA_COPILOTO_CHATS + Drive Copiloto_Clinico/<sigla>, #copSwDados 11a LGPD, PDF Editorial Familia 6B) e Analise Longitudinal IA por Escala (ABA_ANALISES_ESCALAS, n >= 2, trava input_hash, Agora/Batch -50% e DOIs de ESC_ESCALAS; 151 acoes / 12 abas) (28/12/2026)
 // Pacote 21.11.0.1 — Hotfix Pos-QA OS-7: anonimizacao case-insensitive gi de PII + apostrofos + filtro Privada legado em _iaAnonimizarPiiTextoPrompt_ / _copMontarContextoBrutoPaciente_, preservacao 115/115 DOIs Elsevier/Wiley/SICI (<768::...>) e coerencia LGPD inline / Escape / SWR Batch (VAC-023) (28/12/2026)
-var VERSAO_PACOTE = '21.11.2';
+// Pacote 21.11.1 — Menu unico de conta na #topbar (#userBadgeBtn + #contaMenuPop), remocao dos 2 botoes Sair soltos, engrenagem dentada #i-settings e fallback defensivo de saudacao (28/12/2026)
+// Pacote 21.11.2 — Opcao A (CP-053): remocao total de sigla na #topbar, em #contaMenuCab e em #profSiglaHeader (#userBadgeBtn so com #i-user + #i-chevron-down) (29/12/2026)
+// Pacote 21.12.0 (OS Motor 3 — Guardiao Interno) — Faxina de audios de colegas em lixeira 30d desacoplada do monitorarPing_ (E5), estorno de cota diaria com clamp >= 0, silencio noturno 22h00-06h59 BRT nas retentativas, expurgo seletivo >7d em ScriptProperties, gatilho dominical 03h30 BRT de backup (E3) e 4 heartbeats Zero-PII em Saude_Robos (E14) (29/12/2026)
+var VERSAO_PACOTE = '21.12.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -2509,7 +2512,9 @@ function pedirRedefinicao(tipo, email) {
         // 18.10: paciente -> assina o profissional dono; profissional e admin -> o admin do sistema
         var assina = t === 'paciente' ? _assinaturaDoProfissional_(ativas[j].profissional_id) : _assinaturaDoSistema_();
         var link = _criarLinkAtivacao_(t, ativas[j].sigla, ativas[j].profissional_id, 'redefinicao', e);
-        if (!_enviarEmail_(e, montarEmail('redefinicao', '', link, profNome, assina), t === 'paciente' ? ativas[j].profissional_id : undefined)) _anularLink_(link);
+        var saiuRed = false;
+        try { saiuRed = _enviarEmail_(e, montarEmail('redefinicao', '', link, profNome, assina), t === 'paciente' ? ativas[j].profissional_id : undefined); } catch (eRed) { saiuRed = false; }
+        if (!saiuRed) { _anularLink_(link); _estornarEmail_('redefinicoes', 1); }
       }
     });
   } catch (erro) {
@@ -2601,7 +2606,9 @@ function aceitarPolitica(s) {
  * 18.1.3: `quantos` (opcional, 1) reserva varios de uma vez — ou todos, ou nenhum.
  */
 function _reservarEmail_(cota, quantos, dono) {
-  var n = quantos || 1; // 14.36: negativo devolve o que foi reservado e nao saiu; `dono` separa a cota por profissional
+  if (quantos === 0) return true;
+  var n = (quantos === undefined || quantos === null) ? 1 : Number(quantos); // 14.36: negativo devolve o que foi reservado e nao saiu; `dono` separa a cota por profissional
+  if (!isFinite(n) || n === 0) return false;
   // 19.2.1: terceira cota, 'lembretes' (LEMBRETES_DIA_MAX), separada das outras duas
   // 14.3: quarta cota, 'sessoes' (SESSOES_EMAIL_DIA_MAX), para os avisos de sessao
   // Fase 20: quinta cota, 'cobrancas' (FIN_COBRANCAS_EMAIL_DIA_MAX), para as cobrancas enviadas pelo profissional
@@ -2613,10 +2620,22 @@ function _reservarEmail_(cota, quantos, dono) {
     var props = PropertiesService.getScriptProperties();
     var chave = prefixo + (dono ? String(dono) + ':' : '') + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
     var enviados = parseInt(props.getProperty(chave) || '0', 10);
-    if (enviados + n > max) return false;
+    if (isNaN(enviados) || enviados < 0) enviados = 0;
+    if (n > 0 && enviados + n > max) return false;
     props.setProperty(chave, String(Math.max(0, enviados + n)));
     return true;
   });
+}
+
+/** 21.12.0 (E14): estorna cota diaria reservada quando o envio falha ou lanca excecao, garantindo clamp >= 0. */
+function _estornarEmail_(cota, quantos, dono) {
+  var qtd = Math.abs(Number(quantos === undefined || quantos === null ? 1 : quantos));
+  if (!isFinite(qtd) || qtd <= 0) return false;
+  try {
+    return _reservarEmail_(cota, -qtd, dono);
+  } catch (eEst) {
+    return false;
+  }
 }
 
 /** Envia um e-mail do COGNIATIVO (a cota ja reservada). Devolve true se enviou.
@@ -2836,8 +2855,8 @@ function profEnviarConvite(s, siglaPaciente, canal, contato) {
   var enviado = false;
   if (canal === 'email') {
     // 18.10: o convite e assinado pelo profissional dono (nome e CRP da aba Profissionais)
-    enviado = _enviarEmail_(email, montarEmail('convite', primeiroNome(_nomeDoPaciente_(pac)), link, '', _assinaturaDoProfissional_(s.profissional_id)), s.profissional_id);
-    if (!enviado) { _anularLink_(link); return { ok: false, erro: MSG_COTA_EMAIL }; }
+    try { enviado = _enviarEmail_(email, montarEmail('convite', primeiroNome(_nomeDoPaciente_(pac)), link, '', _assinaturaDoProfissional_(s.profissional_id)), s.profissional_id); } catch (eConvP) { enviado = false; }
+    if (!enviado) { _estornarEmail_('convites', 1); _anularLink_(link); return { ok: false, erro: MSG_COTA_EMAIL }; }
   }
   return { ok: true, link: link, email: email, telefone: normalizarTelefone(pac.telefone), enviado: enviado };
 }
@@ -2858,8 +2877,8 @@ function admEnviarConvite(s, profissionalId, canal) {
   var enviado = false;
   if (canal === 'email') {
     // 18.10: convite de profissional assinado pelo admin que o enviou
-    enviado = _enviarEmail_(email, montarEmail('convite', primeiroNome(prof.nome_completo), link, '', _assinaturaDe_(adm.nome_completo)));
-    if (!enviado) { _anularLink_(link); return { ok: false, erro: MSG_COTA_EMAIL }; }
+    try { enviado = _enviarEmail_(email, montarEmail('convite', primeiroNome(prof.nome_completo), link, '', _assinaturaDe_(adm.nome_completo))); } catch (eConvA) { enviado = false; }
+    if (!enviado) { _estornarEmail_('convites', 1); _anularLink_(link); return { ok: false, erro: MSG_COTA_EMAIL }; }
   }
   return { ok: true, link: link, enviado: enviado };
 }
@@ -6592,6 +6611,7 @@ function backupSobDemanda_() {
   } catch (e) {
     console.error('E3 backup: pasta de destino indisponivel: ' + String(e));
     _e3RegistrarBackup_(inicio, 0, 1, 'pasta de destino: ' + String(e));
+    _motor3RegistrarBatimento_('motor3_backup_planilhas', 'FALHA', { presentes: 0, esperados: 0, novos: 0, ja_existiam: 0, erros: 1, falhas: 1, duracao_s: 0 });
     _e3AvisarBackup_(inicio, 0, 0, ['pasta de destino: ' + String(e)], false);
     throw new Error('E3 backup: pasta de destino indisponivel.');
   }
@@ -6739,8 +6759,18 @@ function backupSobDemanda_() {
   // 4. Texto e veredito montados DEPOIS da retencao, para nao mentirem
   var detalheTexto = detalheDoBackup(faltam, esperados, detalhes);
   var limpo = detalhes.length === 0 && presentes > 0 && faltam === 0;
+  var duracaoBackupS = Math.max(0, Math.round((new Date().getTime() - inicio.getTime()) / 1000));
 
   _e3RegistrarBackup_(inicio, presentes, detalhes.length, detalheTexto);
+  _motor3RegistrarBatimento_('motor3_backup_planilhas', limpo ? 'VERDE' : 'FALHA', {
+    presentes: presentes,
+    esperados: esperados,
+    novos: novos,
+    ja_existiam: jaTinha,
+    erros: detalhes.length,
+    falhas: limpo ? 0 : Math.max(1, detalhes.length),
+    duracao_s: duracaoBackupS
+  });
   Logger.log('E3 backup: ' + presentes + '/' + esperados + ' arquivo(s) em Backups/' + hoje +
              '/ (' + novos + ' novo(s), ' + jaTinha + ' de execucao anterior de hoje), ' +
              detalhes.length + ' erro(s); retencao ' + (retencaoRodou ? 'rodou' : 'NAO rodou') + '.');
@@ -7207,7 +7237,9 @@ function _lembreteMandarEmail_(alvo, item) {
   if (!email) return 'sem_email';
   if (!_emailPermitido_(alvo.profissionalId)) return 'sem_conexao'; // 14.10
   if (!_reservarEmail_('lembretes')) return 'cota';
-  if (!_enviarEmail_(email, montarEmailLembrete(item.tipo, _lemPrimeiroNome_(alvo.paciente), _assinaturaDoProfissional_(alvo.profissionalId), _lembreteDetalhe_(item), _lembreteDestino_(item)), alvo.profissionalId)) return 'falha';
+  var saiuLemA = false;
+  try { saiuLemA = _enviarEmail_(email, montarEmailLembrete(item.tipo, _lemPrimeiroNome_(alvo.paciente), _assinaturaDoProfissional_(alvo.profissionalId), _lembreteDetalhe_(item), _lembreteDestino_(item)), alvo.profissionalId); } catch (eLemA) { saiuLemA = false; }
+  if (!saiuLemA) { _estornarEmail_('lembretes', 1); return 'falha'; }
   return '';
 }
 
@@ -7373,8 +7405,10 @@ function montarEmailLembrete(tipo, nome, assinatura, detalhe, destino) {
 function enviarLembretes_(quando) {
   _memoZerar_(true); _MEMO_.age.semLote = true; // 14.45: o gatilho le aba por aba, como sempre
   var agora = _lemAgora_(quando);
+  var agoraMs = (quando && typeof quando.getTime === 'function' && !isNaN(quando.getTime())) ? quando.getTime() : new Date().getTime();
+  var expCotas = _motor3ExpurgarCotasAntigas_(agora);
   var r = { ok: true, data: agora.data, hora: agora.hora, profissionais: 0, itens: 0, vencendo: 0, enviados: 0,
-    ja_enviados: 0, sem_email: 0, sem_conexao: 0, inativos: 0, sem_cota: 0, falhas: 0 };
+    ja_enviados: 0, sem_email: 0, sem_conexao: 0, inativos: 0, sem_cota: 0, falhas: 0, cotas_expurgadas: expCotas.removidas };
   lerAbaComoObjetos(_abrirPlanilha_(SISTEMA_VMC_ID), ABA_PROFISSIONAIS).forEach(function (prof) {
     try {
       if (!prof.profissional_id || !_estaAtivo_(prof.ativo)) return;
@@ -7415,8 +7449,13 @@ function enviarLembretes_(quando) {
         if (reserva === 'ja' || reserva === 'mudou') { r.ja_enviados++; return; }
         if (reserva === 'cota') { r.sem_cota++; return; }
         if (reserva !== 'ok') { r.falhas++; return; }
-        if (_enviarEmail_(email, montarEmailLembrete(item.tipo, _lemPrimeiroNome_(pac), assinatura, _lembreteDetalhe_(item), _lembreteDestino_(item)), prof.profissional_id)) { r.enviados++; return; }
+        var saiuLemG = false;
+        try {
+          saiuLemG = _enviarEmail_(email, montarEmailLembrete(item.tipo, _lemPrimeiroNome_(pac), assinatura, _lembreteDetalhe_(item), _lembreteDestino_(item)), prof.profissional_id);
+        } catch (eLemG) { saiuLemG = false; }
+        if (saiuLemG) { r.enviados++; return; }
         r.falhas++;
+        _estornarEmail_('lembretes', 1);
         _comTravaSeDer_(function () { aba.getRange(item.__linha, colEnvio).setValue(_lemCelula_(anterior)); });
       });
     } catch (e) {
@@ -7452,6 +7491,7 @@ function enviarLembretes_(quando) {
     r.ia_batches = { falhas: 1 };
     console.error('ia batch: ' + String(erroIa && erroIa.message || erroIa).slice(0, 160));
   }
+  _motor3HeartbeatLembretes_(r, agoraMs);
   Logger.log('Lembretes: ' + JSON.stringify(r));
   return r;
 }
@@ -8895,7 +8935,9 @@ function profEnviarEmailProprio(s, dados) {
     if (naoSai) return { ok: true, enviado: false, motivo: naoSai };
     var profA = buscarProfissional(alvo.profissionalId) || {};
     var emailA = montarEmailSessao('agendar', { nome: pacA.primeiro, profissional: String(profA.nome_completo || '').trim(), assinatura: _assinaturaDoProfissional_(alvo.profissionalId), msg: msg });
-    var saiuA = _enviarEmail_(pacA.email, emailA, alvo.profissionalId);
+    var saiuA = false;
+    try { saiuA = _enviarEmail_(pacA.email, emailA, alvo.profissionalId); } catch (eAgEnv) { saiuA = false; }
+    if (!saiuA) _estornarEmail_('sessoes', 1);
     var registrou = true; // 14.36.1: fica na lista dos envios e comeca o prazo do aviso; se o registro falhar, o e-mail ja saiu e a tela diz isso
     if (saiuA) { try { _meuRegistrarUm_(alvo.controle, idA, d.sigla, { assunto: msg.assunto, modo: 'agendar' }, agora); } catch (erroReg) { registrou = false; } }
     if (saiuA && !registrou) return { ok: true, enviado: true, sem_registro: true, motivo: '', hora: agora.hora };
@@ -9147,61 +9189,67 @@ function _ageAvisarPaciente_(ctx, profId, pac, tipo, sessao, caixa, extra) {
   if (!forcar && caixa && _ageAvisosDaSessao_(sessao.avisos).indexOf(caixa) === -1) return 'caixa';
   var naoSai = (!pac || !pac.ativo) ? 'inativo' : (!pac.email ? 'sem_email' : (!_emailPermitido_(profId) ? 'sem_conexao' : (!_reservarEmail_('sessoes') ? 'cota' : ''))); // 14.10
   if (naoSai) { _ageAvisoLog_(ctx, sessao, tipo, naoSai, forcar); return naoSai; } // 14.27: o que nao saiu tambem entra no historico
-  var prof = buscarProfissional(profId) || {};
-  var p = { nome: pac.primeiro, profissional: String(prof.nome_completo || '').trim(), sessao: sessao, horas: ctx.cfg.prazo_cancelar_horas,
-    assinatura: _assinaturaDoProfissional_(profId), confirmada: !!sessao.confirmada_em,
-    agora: _lemAgora_().carimbo,
-    link: (sessao.data && !(msgDoTipo && msgDoTipo.confirmar === false) && _ageConfirmaAberta_(sessao.data, sessao.hora_inicio || sessao.hora, _lemAgora_(), ctx.cfg)) ? _ageLinkConfirmar_(profId, sessao.id) : '' }; // 14.26.1: o botao de confirmar so vai no e-mail com a confirmacao aberta; 14.33: e com a caixa "Confirmar presenca" daquele e-mail marcada
-  // 14.34: "Reagendar" e "Cancelar" so vao no e-mail de uma sessao ainda agendada e que nao comecou, com a caixa daquele e-mail marcada
-  var podeAgir = !!(msgDoTipo && sessao.id && sessao.data && (sessao.estado === 'agendada' || !sessao.estado) && _ageMinutosAte_(sessao.data, sessao.hora_inicio || sessao.hora, _lemAgora_()) > 0);
-  if (podeAgir && msgDoTipo.reagendar) p.link_reagendar = _ageLinkReagendar_(profId, sessao.id);
-  if (podeAgir && msgDoTipo.cancelar) p.link_cancelar = _ageLinkCancelar_(profId, sessao.id);
-  for (var k in (extra || {})) p[k] = extra[k];
-  p.msg = msgDoTipo; // 14.30
-  // 14.5: endereco (presencial), sala do Meet (on-line: espelha a sessao agora se ainda nao ha link) e o evento em anexo
-  if (sessao.modalidade === 'online') {
-    if (!sessao.meet_link && sessao.id && ctx.controle && tipo !== 'cancelamento' && tipo !== 'pedido_recusado') sessao.meet_link = _calSincronizar_(ctx.controle, profId, { ids: [sessao.id], max: 1 })[sessao.id] || '';
-    p.meet = sessao.meet_link || '';
-  } else if (sessao.data) {
-    var locId = sessao.local; // 14.38: o objeto da sessao que chega aqui nem sempre traz o local; a planilha traz
-    if (locId === undefined && sessao.id && ctx.abaS) { var gravadaLoc = _ageLer_(ctx.abaS).filter(function (y) { return y.id === sessao.id; })[0]; locId = gravadaLoc ? gravadaLoc.local : ''; }
-    var locE = _ageLocalDe_(ctx.cfg, { modalidade: 'presencial', data: sessao.data, local: locId });
-    p.endereco = _ageEndereco_(ctx.cfg, sessao.data, locId);
-    p.mapa = _ageMapaDe_(ctx.cfg, sessao.data, locId); // 14.43
-    p.local_nome = (locE && !locE.deduzido) ? locE.nome : '';
+  var saiu = false;
+  try {
+    var prof = buscarProfissional(profId) || {};
+    var p = { nome: pac.primeiro, profissional: String(prof.nome_completo || '').trim(), sessao: sessao, horas: ctx.cfg.prazo_cancelar_horas,
+      assinatura: _assinaturaDoProfissional_(profId), confirmada: !!sessao.confirmada_em,
+      agora: _lemAgora_().carimbo,
+      link: (sessao.data && !(msgDoTipo && msgDoTipo.confirmar === false) && _ageConfirmaAberta_(sessao.data, sessao.hora_inicio || sessao.hora, _lemAgora_(), ctx.cfg)) ? _ageLinkConfirmar_(profId, sessao.id) : '' }; // 14.26.1: o botao de confirmar so vai no e-mail com a confirmacao aberta; 14.33: e com a caixa "Confirmar presenca" daquele e-mail marcada
+    // 14.34: "Reagendar" e "Cancelar" so vao no e-mail de uma sessao ainda agendada e que nao comecou, com a caixa daquele e-mail marcada
+    var podeAgir = !!(msgDoTipo && sessao.id && sessao.data && (sessao.estado === 'agendada' || !sessao.estado) && _ageMinutosAte_(sessao.data, sessao.hora_inicio || sessao.hora, _lemAgora_()) > 0);
+    if (podeAgir && msgDoTipo.reagendar) p.link_reagendar = _ageLinkReagendar_(profId, sessao.id);
+    if (podeAgir && msgDoTipo.cancelar) p.link_cancelar = _ageLinkCancelar_(profId, sessao.id);
+    for (var k in (extra || {})) p[k] = extra[k];
+    p.msg = msgDoTipo; // 14.30
+    // 14.5: endereco (presencial), sala do Meet (on-line: espelha a sessao agora se ainda nao ha link) e o evento em anexo
+    if (sessao.modalidade === 'online') {
+      if (!sessao.meet_link && sessao.id && ctx.controle && tipo !== 'cancelamento' && tipo !== 'pedido_recusado') sessao.meet_link = _calSincronizar_(ctx.controle, profId, { ids: [sessao.id], max: 1 })[sessao.id] || '';
+      p.meet = sessao.meet_link || '';
+    } else if (sessao.data) {
+      var locId = sessao.local; // 14.38: o objeto da sessao que chega aqui nem sempre traz o local; a planilha traz
+      if (locId === undefined && sessao.id && ctx.abaS) { var gravadaLoc = _ageLer_(ctx.abaS).filter(function (y) { return y.id === sessao.id; })[0]; locId = gravadaLoc ? gravadaLoc.local : ''; }
+      var locE = _ageLocalDe_(ctx.cfg, { modalidade: 'presencial', data: sessao.data, local: locId });
+      p.endereco = _ageEndereco_(ctx.cfg, sessao.data, locId);
+      p.mapa = _ageMapaDe_(ctx.cfg, sessao.data, locId); // 14.43
+      p.local_nome = (locE && !locE.deduzido) ? locE.nome : '';
+    }
+    // 14.35: convite de agenda. Quando o remetente manda convite (conta conectada com a permissao de enviar), TODO e-mail de uma sessao
+    // leva o convite daquela sessao (mesma identificacao: a agenda do paciente nao duplica) — agendamento, os tres lembretes, reagendamento
+    // e pedido aprovado poem ou movem o evento; o cancelamento o retira. Nas recorrentes, o e-mail unico leva o convite da primeira data;
+    // as outras entram com o lembrete de cada uma. Sem convite, fica o arquivo em anexo de sempre (14.5).
+    var remet = _emailRemetente_(profId);
+    var conviteDe = { confirmacao: 'REQUEST', serie: 'REQUEST', lembrete48: 'REQUEST', lembrete: 'REQUEST', lembrete_dia: 'REQUEST', remarcacao: 'REQUEST', pedido_aprovado: 'REQUEST', novo_link: 'REQUEST', cancelamento: 'CANCEL' }[tipo];
+    // a sessao que nasceu de um reagendamento (id novo) leva a identificacao da sessao de origem: na agenda do paciente o evento MUDA
+    // de dia, em vez de nascer outro ao lado do antigo
+    var alvoConvite = sessao;
+    if (sessao.id && ctx.sessoes) {
+      var raiz = sessao, voltas = 0, antes;
+      while (voltas++ < 20 && (antes = _ageReagendadaDe_(ctx, raiz))) raiz = antes;
+      if (raiz !== sessao) { alvoConvite = {}; for (var kc in sessao) alvoConvite[kc] = sessao[kc]; alvoConvite.id_convite = raiz.id; }
+    }
+    // pedido de reagendar recusado: a sessao foi cancelada quando o paciente pediu; este e-mail retira o evento dela
+    if (tipo === 'pedido_recusado' && p.retirar && p.retirar.id && p.retirar.data && p.retirar.estado === 'cancelada' && !p.retirar.reagendada_para) {
+      var raizR = p.retirar, voltasR = 0, antesR;
+      if (ctx.sessoes) while (voltasR++ < 20 && (antesR = _ageReagendadaDe_(ctx, raizR))) raizR = antesR;
+      alvoConvite = {}; for (var kr in p.retirar) alvoConvite[kr] = p.retirar[kr];
+      alvoConvite.id_convite = raizR.id; conviteDe = 'CANCEL';
+    }
+    var vaiConvite = !!(remet && remet.convite && conviteDe && alvoConvite.id && alvoConvite.data && pac.email);
+    p.convite = vaiConvite && conviteDe === 'REQUEST';
+    var email = montarEmailSessao(tipo, p);
+    var icsDe = { confirmacao: 'PUBLISH', serie: 'PUBLISH', remarcacao: 'PUBLISH', pedido_aprovado: 'PUBLISH', novo_link: 'PUBLISH', cancelamento: 'CANCEL' }[tipo];
+    if (vaiConvite) {
+      email.convite = { metodo: conviteDe, texto: _ageIcs_([alvoConvite], p.profissional, ctx.cfg, conviteDe, _ageAgoraUtc_(), { de: remet.contaConvite, para: pac.email }) };
+    } else if (icsDe && sessao.id && sessao.data) {
+      var lista = (p.sessoes && p.sessoes.length) ? p.sessoes : [sessao];
+      email.anexo = { nome: 'sessao.ics', metodo: icsDe, texto: _ageIcs_(lista, p.profissional, ctx.cfg, icsDe, _ageAgoraUtc_()) };
+    }
+    saiu = _enviarEmail_(pac.email, email, profId);
+  } catch (eAvPac) {
+    saiu = false;
   }
-  // 14.35: convite de agenda. Quando o remetente manda convite (conta conectada com a permissao de enviar), TODO e-mail de uma sessao
-  // leva o convite daquela sessao (mesma identificacao: a agenda do paciente nao duplica) — agendamento, os tres lembretes, reagendamento
-  // e pedido aprovado poem ou movem o evento; o cancelamento o retira. Nas recorrentes, o e-mail unico leva o convite da primeira data;
-  // as outras entram com o lembrete de cada uma. Sem convite, fica o arquivo em anexo de sempre (14.5).
-  var remet = _emailRemetente_(profId);
-  var conviteDe = { confirmacao: 'REQUEST', serie: 'REQUEST', lembrete48: 'REQUEST', lembrete: 'REQUEST', lembrete_dia: 'REQUEST', remarcacao: 'REQUEST', pedido_aprovado: 'REQUEST', novo_link: 'REQUEST', cancelamento: 'CANCEL' }[tipo];
-  // a sessao que nasceu de um reagendamento (id novo) leva a identificacao da sessao de origem: na agenda do paciente o evento MUDA
-  // de dia, em vez de nascer outro ao lado do antigo
-  var alvoConvite = sessao;
-  if (sessao.id && ctx.sessoes) {
-    var raiz = sessao, voltas = 0, antes;
-    while (voltas++ < 20 && (antes = _ageReagendadaDe_(ctx, raiz))) raiz = antes;
-    if (raiz !== sessao) { alvoConvite = {}; for (var kc in sessao) alvoConvite[kc] = sessao[kc]; alvoConvite.id_convite = raiz.id; }
-  }
-  // pedido de reagendar recusado: a sessao foi cancelada quando o paciente pediu; este e-mail retira o evento dela
-  if (tipo === 'pedido_recusado' && p.retirar && p.retirar.id && p.retirar.data && p.retirar.estado === 'cancelada' && !p.retirar.reagendada_para) {
-    var raizR = p.retirar, voltasR = 0, antesR;
-    if (ctx.sessoes) while (voltasR++ < 20 && (antesR = _ageReagendadaDe_(ctx, raizR))) raizR = antesR;
-    alvoConvite = {}; for (var kr in p.retirar) alvoConvite[kr] = p.retirar[kr];
-    alvoConvite.id_convite = raizR.id; conviteDe = 'CANCEL';
-  }
-  var vaiConvite = !!(remet && remet.convite && conviteDe && alvoConvite.id && alvoConvite.data && pac.email);
-  p.convite = vaiConvite && conviteDe === 'REQUEST';
-  var email = montarEmailSessao(tipo, p);
-  var icsDe = { confirmacao: 'PUBLISH', serie: 'PUBLISH', remarcacao: 'PUBLISH', pedido_aprovado: 'PUBLISH', novo_link: 'PUBLISH', cancelamento: 'CANCEL' }[tipo];
-  if (vaiConvite) {
-    email.convite = { metodo: conviteDe, texto: _ageIcs_([alvoConvite], p.profissional, ctx.cfg, conviteDe, _ageAgoraUtc_(), { de: remet.contaConvite, para: pac.email }) };
-  } else if (icsDe && sessao.id && sessao.data) {
-    var lista = (p.sessoes && p.sessoes.length) ? p.sessoes : [sessao];
-    email.anexo = { nome: 'sessao.ics', metodo: icsDe, texto: _ageIcs_(lista, p.profissional, ctx.cfg, icsDe, _ageAgoraUtc_()) };
-  }
-  var saiu = _enviarEmail_(pac.email, email, profId);
+  if (!saiu) _estornarEmail_('sessoes', 1);
   _ageAvisoLog_(ctx, sessao, tipo, saiu ? '' : 'falha', forcar);
   return saiu ? '' : 'falha';
 }
@@ -9219,6 +9267,7 @@ function _ageAvisoLog_(ctx, sessao, tipo, motivo, forcar) {
 
 /** Avisa o PROFISSIONAL de um movimento feito pelo paciente (mesma chave geral). Nunca derruba a acao que chamou. */
 function _ageAvisarProfissional_(ctx, profId, frase) {
+  var reservou = false;
   try {
     if (ctx.cfg.avisos_sessao !== 'Sim') return 'desligado';
     var prof = buscarProfissional(profId) || {};
@@ -9226,9 +9275,13 @@ function _ageAvisarProfissional_(ctx, profId, frase) {
     if (!email) return 'sem_email';
     if (!_emailPermitido_(profId)) return 'sem_conexao'; // 14.10: o aviso ao profissional sai da conta dele mesmo
     if (!_reservarEmail_('sessoes')) return 'cota';
+    reservou = true;
     var nome = String(prof.nome_completo || '').trim().split(/\s+/)[0] || '';
-    return _enviarEmail_(email, montarEmailSessao('profissional', { nome: nome, frase: frase, assinatura: [] }), profId) ? '' : 'falha';
+    var saiuProf = _enviarEmail_(email, montarEmailSessao('profissional', { nome: nome, frase: frase, assinatura: [] }), profId);
+    if (!saiuProf) _estornarEmail_('sessoes', 1);
+    return saiuProf ? '' : 'falha';
   } catch (e) {
+    if (reservou) _estornarEmail_('sessoes', 1);
     console.error('agenda: aviso ao profissional nao saiu: ' + String(e && e.message || e).slice(0, 160));
     return 'falha';
   }
@@ -11970,17 +12023,19 @@ function profSalvarTranscricaoEnvio(s, siglaPaciente, dados) {
     envios: _enviosSessao_(alvo.controle, sig)[e.linha.sessao_id] || [] };
 }
 
-/** 21.4.7 (1C.3): apaga audio bruto no Drive 7+ dias apos transcricao confirmada apenas de colegas (NUNCA do dono). */
-function _envioLimparAudiosColegas_(quando) {
+/** 21.4.7 (1C.3) + 21.12.0 (E5): move audio bruto no Drive para a Lixeira (30d) 7+ dias apos transcricao confirmada apenas de colegas (NUNCA do dono); suporta modo somente-leitura { ensaio: true }. */
+function _envioLimparAudiosColegas_(quando, opcoes) {
+  var ensaio = !!(opcoes && opcoes.ensaio === true);
   var agora = _lemAgora_(quando);
   var diaHoje = _lemDia_(agora.data);
   var r = { ok: true, data: agora.data, verificados: 0, apagados: 0, protegidos_dono: 0, sem_texto_valido: 0, falhas: 0 };
+  if (ensaio) { r.modo = 'ensaio_somente_leitura'; r.elegiveis = 0; }
   if (diaHoje === null) return r;
   lerAbaComoObjetos(_abrirPlanilha_(SISTEMA_VMC_ID), ABA_PROFISSIONAIS).forEach(function (prof) {
     try {
       var pid = String(prof.profissional_id || '').trim(), sigProf = _siglaChave_(prof.sigla || '');
       if (!pid || !_estaAtivo_(prof.ativo)) return;
-      if (_calDoDono_(pid) || sigProf === 'VMC' || pid === 'PROF_VMC') { r.protegidos_dono++; return; }
+      if (_calDoDono_(pid) || sigProf === 'VMC' || pid === 'PROF_VMC' || pid.toUpperCase() === 'PROF_VMC') { r.protegidos_dono++; return; }
       var controle = abrirControleDoProfissional(pid);
       if (!controle || !controle.getSheetByName(ABA_ENVIOS_SESSAO)) return;
       var aba = _ageAba_(controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false);
@@ -11996,13 +12051,17 @@ function _envioLimparAudiosColegas_(quando) {
           txtOk = conteudo.length > 0;
         } catch (eTxt) { txtOk = false; }
         if (!txtOk) { r.sem_texto_valido++; return; }
+        if (ensaio) { r.elegiveis++; return; }
         var apagou = false;
         try {
-          var codDel = _envioDriveApi_('delete', 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(x.arquivo_id) + '?supportsAllDrives=true').getResponseCode();
-          apagou = codDel === 200 || codDel === 204 || codDel === 404;
-        } catch (eDel) { apagou = false; }
+          DriveApp.getFileById(x.arquivo_id).setTrashed(true);
+          apagou = true;
+        } catch (eTr) { apagou = false; }
         if (!apagou) {
-          try { DriveApp.getFileById(x.arquivo_id).setTrashed(true); apagou = true; } catch (eTr) { apagou = false; }
+          try {
+            var codPatch = _envioDriveApi_('patch', 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(x.arquivo_id) + '?supportsAllDrives=true', { trashed: true }).getResponseCode();
+            apagou = codPatch === 200 || codPatch === 204 || codPatch === 404;
+          } catch (ePatch) { apagou = false; }
         }
         if (!apagou) { r.falhas++; return; }
         _comTravaSeDer_(function () {
@@ -19620,7 +19679,8 @@ function _agendaApagarDoPaciente_(controle, sigla, guardar) {
  */
 function enviarAvisosSessao_(quando) {
   var agora = _lemAgora_(quando);
-  var r = { profissionais: 0, sessoes: 0, vencendo: 0, enviados: 0, ja_enviados: 0, desligados: 0, sem_email: 0, sem_conexao: 0, inativos: 0, sem_cota: 0, falhas: 0, calendar: 0, recolocados: 0, meet_sinc: 0, links_novos: 0 };
+  var noite = agora.hora >= '22:00' || agora.hora < '07:00';
+  var r = { profissionais: 0, sessoes: 0, vencendo: 0, enviados: 0, ja_enviados: 0, desligados: 0, sem_email: 0, sem_conexao: 0, inativos: 0, sem_cota: 0, falhas: 0, calendar: 0, recolocados: 0, meet_sinc: 0, links_novos: 0, silencio_noturno: noite ? 1 : 0 };
   lerAbaComoObjetos(_abrirPlanilha_(SISTEMA_VMC_ID), ABA_PROFISSIONAIS).forEach(function (prof) {
     try {
       if (!prof.profissional_id || !_estaAtivo_(prof.ativo)) return;
@@ -19635,6 +19695,7 @@ function enviarAvisosSessao_(quando) {
       if (!sessoes.length) return;
       r.profissionais++;
       r.sessoes += sessoes.length;
+      if (noite) return; // 21.12.0 (E14): janela de silencio 22h00-06h59 BRT bloqueia lembretes e retentativas pos-meia-noite
       // 14.4: cada lembrete com a sua caixa e a sua marca (14.33: sao tres)
       var devidas = [], msgs = _msgLer_(controle);
       sessoes.forEach(function (x) {
@@ -19689,8 +19750,285 @@ function enviarAvisosSessao_(quando) {
 
 
 // ------------------------------------------------------------
-// monitorarPing_ — monitor horario da implantacao de producao
+// monitorarPing_ — monitor diario da implantacao de producao + Motor 3 Guardiao Interno (21.12.0)
 // ------------------------------------------------------------
+
+var ABA_SAUDE_ROBOS = 'Saúde_Robôs';
+var MOTOR3_SAUDE_PLANILHA_SOMBRA_ID = '1LwiXrrtpt6jIy9YXEVGBvPZ2EL8ns1ZBgThCgsGcAqw';
+var RE_CHAVE_COTA_DIARIA = /^(emails|redefinicoes|lembretes|sessoes|cobrancas|proprios):(?:[A-Za-z0-9_-]+:)?(\d{4}-\d{2}-\d{2})$/;
+var MOTOR3_EXPURGO_COTAS_DIAS = 7;
+
+var COLUNAS_SAUDE_ROBOS = [
+  'componente_id',
+  'motor',
+  'nome_exibicao',
+  'frequencia_sla',
+  'tolerancia_max_horas',
+  'ultimo_batimento_brt',
+  'ultimo_batimento_utc',
+  'status',
+  'contagens_json',
+  'acao_recomendada'
+];
+
+var MOTOR3_CATALOGO_SAUDE = {
+  motor3_lembretes_5min: {
+    motor: 'Motor 3',
+    nome_exibicao: 'Guardião Lembretes, Agenda & Fila IA (5 min)',
+    frequencia_sla: 'A cada 5 minutos',
+    tolerancia_max_horas: 1,
+    acao_padrao_falha: 'Conferir acionador enviarLembretes_ e contadores de cota/falha no COGNIATIVO.'
+  },
+  motor3_faxina_colegas: {
+    motor: 'Motor 3',
+    nome_exibicao: 'Guardião Faxina 7d Áudios de Colegas (Lixeira 30d)',
+    frequencia_sla: 'Diário às 04h15 BRT',
+    tolerancia_max_horas: 30,
+    acao_padrao_falha: 'Conferir acionador separado de faxina de áudios de colegas no COGNIATIVO.'
+  },
+  motor3_backup_planilhas: {
+    motor: 'Motor 3',
+    nome_exibicao: 'Guardião Backup Planilhas COGNIATIVO (Retenção 5 datas)',
+    frequencia_sla: 'Semanal (Dom) + Pré-Deploy Nível 2/3',
+    tolerancia_max_horas: 192,
+    acao_padrao_falha: 'Executar rodarBackupAgora no COGNIATIVO e conferir a aba Backups da Sistema_VMC.'
+  },
+  motor3_ping_interno: {
+    motor: 'Motor 3',
+    nome_exibicao: 'Guardião Vigia Interno Ping Produção (07h BRT)',
+    frequencia_sla: 'Diário às 07h00 BRT',
+    tolerancia_max_horas: 26,
+    acao_padrao_falha: 'Conferir implantação de produção do COGNIATIVO e acionador monitorarPing_.'
+  }
+};
+
+function _motor3FormatarBrt_(utcMs) {
+  var ms = (typeof utcMs === 'number' && isFinite(utcMs)) ? utcMs : new Date().getTime();
+  var s = new Date(ms - 3 * 3600 * 1000).toISOString();
+  return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) + ' ' + s.slice(11, 19) + ' BRT';
+}
+
+/** 21.12.0 (R18 / LGPD Zero-PII): serializa exclusivamente contagens numericas finitas e booleanos em chaves snake_case. */
+function _motor3ContagensZeroPii_(contagensObj) {
+  var limpo = {};
+  if (!contagensObj || typeof contagensObj !== 'object') return limpo;
+  var chaves = Object.keys(contagensObj);
+  for (var i = 0; i < chaves.length; i++) {
+    var k = chaves[i];
+    if (!/^[a-z0-9_]{1,40}$/.test(k)) continue;
+    var v = contagensObj[k];
+    if (typeof v === 'number' && isFinite(v)) {
+      limpo[k] = Math.round(v * 100) / 100;
+    } else if (typeof v === 'boolean') {
+      limpo[k] = v;
+    }
+  }
+  return limpo;
+}
+
+/**
+ * 21.12.0 (E14): atualiza ou insere uma linha na aba Saude_Robos (alinhada 1:1 com NucleoSentinela.js / Motor 4).
+ * Isolada em try/catch para que indisponibilidade do painel externo jamais derrube backup, ping, faxina ou lembretes.
+ */
+function _motor3RegistrarBatimento_(componenteId, status, contagensObj, acaoOpcional, agoraMsOpcional) {
+  try {
+    var meta = MOTOR3_CATALOGO_SAUDE[componenteId];
+    if (!meta) return { ok: false, motivo: 'componente_desconhecido' };
+    var props = PropertiesService.getScriptProperties();
+    var idPlanilha = String(props.getProperty('SENTINELA_PLANILHA_ID') || '').trim() || MOTOR3_SAUDE_PLANILHA_SOMBRA_ID;
+    var ms = (typeof agoraMsOpcional === 'number' && isFinite(agoraMsOpcional)) ? agoraMsOpcional : new Date().getTime();
+    var utcIso = new Date(ms).toISOString();
+    var brtStr = _motor3FormatarBrt_(ms);
+    var cont = _motor3ContagensZeroPii_(contagensObj);
+    var st = String(status || 'VERDE').toUpperCase();
+    if ((Number(cont.falhas || 0) > 0 || Number(cont.erros || 0) > 0) && st === 'VERDE') st = 'FALHA';
+    if (Number(cont.sem_cota || 0) > 0 && st === 'VERDE') st = 'ATENCAO';
+    var acao = st === 'VERDE' ? 'Nenhuma ação necessária.' : String(acaoOpcional || meta.acao_padrao_falha);
+    var gravou = false;
+
+    var ss = SpreadsheetApp.openById(idPlanilha);
+    _comTrava_(function () {
+      var aba = ss.getSheetByName(ABA_SAUDE_ROBOS);
+      if (!aba) {
+        aba = ss.insertSheet(ABA_SAUDE_ROBOS);
+        aba.getRange(1, 1, 1, COLUNAS_SAUDE_ROBOS.length).setValues([COLUNAS_SAUDE_ROBOS]);
+        if (typeof aba.setFrozenRows === 'function') aba.setFrozenRows(1);
+      }
+      var ultimaCol = Math.max(COLUNAS_SAUDE_ROBOS.length, aba.getLastColumn() || 0);
+      var cab = aba.getLastRow() >= 1
+        ? aba.getRange(1, 1, 1, ultimaCol).getValues()[0].map(function (c) { return String(c || '').trim(); })
+        : [];
+      if (!cab.length || !cab[0]) {
+        cab = COLUNAS_SAUDE_ROBOS.slice();
+        aba.getRange(1, 1, 1, COLUNAS_SAUDE_ROBOS.length).setValues([COLUNAS_SAUDE_ROBOS]);
+      } else {
+        for (var c = 0; c < COLUNAS_SAUDE_ROBOS.length; c++) {
+          if (cab.indexOf(COLUNAS_SAUDE_ROBOS[c]) === -1) {
+            cab.push(COLUNAS_SAUDE_ROBOS[c]);
+            aba.getRange(1, cab.length).setValue(COLUNAS_SAUDE_ROBOS[c]);
+          }
+        }
+      }
+
+      var registro = {
+        componente_id: componenteId,
+        motor: meta.motor,
+        nome_exibicao: meta.nome_exibicao,
+        frequencia_sla: meta.frequencia_sla,
+        tolerancia_max_horas: meta.tolerancia_max_horas,
+        ultimo_batimento_brt: brtStr,
+        ultimo_batimento_utc: utcIso,
+        status: st,
+        contagens_json: JSON.stringify(cont),
+        acao_recomendada: _celulaSegura_(acao)
+      };
+      var linhaValores = cab.map(function (col) {
+        return Object.prototype.hasOwnProperty.call(registro, col) ? registro[col] : '';
+      });
+
+      var idxId = cab.indexOf('componente_id');
+      var linhaAlvo = 0;
+      var ultimaLinha = aba.getLastRow();
+      if (ultimaLinha >= 2 && idxId >= 0) {
+        var idsExistentes = aba.getRange(2, idxId + 1, ultimaLinha - 1, 1).getValues();
+        for (var rIdx = 0; rIdx < idsExistentes.length; rIdx++) {
+          if (String(idsExistentes[rIdx][0] || '').trim() === componenteId) {
+            linhaAlvo = rIdx + 2;
+            break;
+          }
+        }
+      }
+      if (linhaAlvo >= 2) {
+        aba.getRange(linhaAlvo, 1, 1, cab.length).setValues([linhaValores]);
+      } else {
+        aba.appendRow(linhaValores);
+      }
+      gravou = true;
+    });
+    return { ok: gravou, componente_id: componenteId, status: st, ultimo_batimento_brt: brtStr, ultimo_batimento_utc: utcIso };
+  } catch (eSaude) {
+    Logger.log('Motor3 Saude_Robos indisponivel: ' + String(eSaude && eSaude.message || eSaude).slice(0, 120));
+    return { ok: false };
+  }
+}
+
+/**
+ * 21.12.0 (E14): apos 00h05 BRT (no max. 1x por janela de cache no dia civil), remove de ScriptProperties
+ * exclusivamente os contadores efemeros diarios de _reservarEmail_ com data estritamente anterior a 7 dias civis.
+ */
+function _motor3ExpurgarCotasAntigas_(agora, opcoes) {
+  var ag = (agora && agora.data && agora.hora) ? agora : _lemAgora_(agora);
+  var forcar = !!(opcoes && opcoes.forcar === true);
+  var out = { executou: false, verificadas: 0, removidas: 0, preservadas: 0 };
+  if (!forcar && ag.hora < '00:05') return out;
+  var diaHoje = _lemDia_(ag.data);
+  if (diaHoje === null) return out;
+  var chaveCache = 'm3:expurgo_cotas:' + ag.data;
+  if (!forcar && _cacheLer_(chaveCache) === '1') return out;
+  try {
+    _comTravaSeDer_(function () {
+      var props = PropertiesService.getScriptProperties();
+      var chaves = typeof props.getKeys === 'function'
+        ? props.getKeys()
+        : (typeof props.getProperties === 'function' ? Object.keys(props.getProperties() || {}) : []);
+      out.executou = true;
+      for (var i = 0; i < chaves.length; i++) {
+        var k = String(chaves[i] || '');
+        out.verificadas++;
+        var m = RE_CHAVE_COTA_DIARIA.exec(k);
+        if (!m) { out.preservadas++; continue; }
+        var diaChave = _lemDia_(m[2]);
+        if (diaChave === null || (diaHoje - diaChave) <= MOTOR3_EXPURGO_COTAS_DIAS) {
+          out.preservadas++;
+          continue;
+        }
+        props.deleteProperty(k);
+        out.removidas++;
+      }
+    });
+    if (out.executou) _cacheGuardar_(chaveCache, '1', 21600);
+  } catch (eExp) {
+    Logger.log('Motor3 expurgo cotas: ' + String(eExp && eExp.message || eExp).slice(0, 120));
+  }
+  return out;
+}
+
+/**
+ * 21.12.0 (E14): registra heartbeat motor3_lembretes_5min no max. a cada 15 min via CacheService,
+ * ou imediatamente se falhas > 0 / sem_cota > 0 (ou na recuperacao imediata apos falha). Zero PII.
+ */
+function _motor3HeartbeatLembretes_(r, agoraMs) {
+  try {
+    var ms = (typeof agoraMs === 'number' && isFinite(agoraMs)) ? agoraMs : new Date().getTime();
+    var falhasTot = Number(r.falhas || 0) +
+      Number((r.sessoes && r.sessoes.falhas) || 0) +
+      Number((r.agenda_prof && r.agenda_prof.falhas) || 0) +
+      Number((r.marcados && r.marcados.falhas) || 0) +
+      Number((r.ia_batches && r.ia_batches.falhas) || 0);
+    var semCotaTot = Number(r.sem_cota || 0) +
+      Number((r.sessoes && r.sessoes.sem_cota) || 0) +
+      Number((r.agenda_prof && r.agenda_prof.sem_cota) || 0) +
+      Number((r.marcados && r.marcados.sem_cota) || 0);
+    var enviadosTot = Number(r.enviados || 0) +
+      Number((r.sessoes && r.sessoes.enviados) || 0) +
+      Number((r.agenda_prof && ((r.agenda_prof.pendente || 0) + (r.agenda_prof.amanha || 0))) || 0) +
+      Number((r.marcados && r.marcados.enviados) || 0);
+    var st = falhasTot > 0 ? 'FALHA' : (semCotaTot > 0 ? 'ATENCAO' : 'VERDE');
+    var chaveCache = 'm3:hb_lembretes_15m';
+    var prev = '';
+    try { prev = String(CacheService.getScriptCache().get(chaveCache) || ''); } catch (eC) { prev = ''; }
+    var partes = prev.split('|');
+    var ultMs = Number(partes[0] || 0);
+    var ultSt = partes[1] || 'VERDE';
+    var urgente = falhasTot > 0 || semCotaTot > 0 || (st === 'VERDE' && ultSt !== 'VERDE');
+    if (!urgente && ultMs > 0 && ms >= ultMs && (ms - ultMs) < 15 * 60 * 1000) {
+      return { ok: true, pulado_throttle_15m: true };
+    }
+    var hb = _motor3RegistrarBatimento_('motor3_lembretes_5min', st, {
+      profissionais: Number(r.profissionais || 0),
+      vencendo: Number(r.vencendo || 0) + Number((r.sessoes && r.sessoes.vencendo) || 0),
+      enviados: enviadosTot,
+      lembretes_enviados: Number(r.enviados || 0),
+      sessoes_enviados: Number((r.sessoes && r.sessoes.enviados) || 0),
+      sem_cota: semCotaTot,
+      falhas: falhasTot,
+      cotas_expurgadas: Number(r.cotas_expurgadas || 0)
+    }, '', ms);
+    if (hb && hb.ok) {
+      try { CacheService.getScriptCache().put(chaveCache, String(ms) + '|' + st, 900); } catch (eP) {}
+    }
+    return hb;
+  } catch (eHb) {
+    return { ok: false };
+  }
+}
+
+/** 21.12.0 (E5 + E14): handler diario dedicado (04h15 America/Sao_Paulo) da faxina de audios de colegas (Lixeira 30d). */
+function executarFaxinaColegasDiaria_(quando) {
+  _memoZerar_(true);
+  var agoraMs = (quando && typeof quando.getTime === 'function' && !isNaN(quando.getTime())) ? quando.getTime() : new Date().getTime();
+  var r = _envioLimparAudiosColegas_(quando);
+  _motor3RegistrarBatimento_('motor3_faxina_colegas', r.falhas > 0 ? 'FALHA' : 'VERDE', {
+    verificados: r.verificados,
+    apagados: r.apagados,
+    protegidos_dono: r.protegidos_dono,
+    sem_texto_valido: r.sem_texto_valido,
+    falhas: r.falhas
+  }, '', agoraMs);
+  Logger.log('E5 faxina colegas: ' + JSON.stringify(r));
+  return r;
+}
+
+/** 21.12.0 (E5): ensaio 100% somente-leitura da faxina de audios de colegas (0 setTrashed, 0 escrita em planilhas). */
+function simularFaxinaColegasEnsaio(quando) {
+  _memoZerar_(true);
+  return _envioLimparAudiosColegas_(quando, { ensaio: true });
+}
+
+/** 21.12.0 (E3): handler dominical (03h30 America/Sao_Paulo) do backup automatico das planilhas. */
+function executarBackupSemanal_() {
+  return backupSobDemanda_();
+}
 
 /**
  * Chama o ping da implantacao de producao. Se a resposta nao tiver
@@ -19731,11 +20069,11 @@ function monitorarPing_() {
   }
 
   var decorrido = Math.round((new Date().getTime() - inicio.getTime()) / 1000);
-  try {
-    _envioLimparAudiosColegas_();
-  } catch (eExp) {
-    console.error('E3 monitor expurgo audio: ' + _envioLogSeguro_(eExp));
-  }
+  _motor3RegistrarBatimento_('motor3_ping_interno', falha ? 'FALHA' : 'VERDE', {
+    http: Number(codigo || 0),
+    duracao_s: decorrido,
+    falhas: falha ? 1 : 0
+  });
   if (!falha) {
     Logger.log('E3 monitor: ping OK em ' + decorrido + ' s.');
     return { ok: true, segundos: decorrido };
@@ -19766,7 +20104,7 @@ function _e3AvisarFalhaPing_(agora, falha, codigo, corpo) {
 
   var quando = Utilities.formatDate(agora, 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm:ss');
   var texto =
-    'O monitor horário não conseguiu confirmar que o servidor está no ar.\n\n' +
+    'O monitor diário não conseguiu confirmar que o servidor está no ar.\n\n' +
     'Hora (America/Sao_Paulo): ' + quando + '\n' +
     'Problema: ' + falha + '\n' +
     'Código HTTP: ' + (codigo ? codigo : '(sem resposta)') + '\n\n' +
@@ -19791,17 +20129,25 @@ function _e3AvisarFalhaPing_(agora, falha, codigo, corpo) {
 
 
 // ------------------------------------------------------------
-// instalarGatilhos — uso unico
+// instalarGatilhos — idempotente (4 gatilhos Motor 3)
 // ------------------------------------------------------------
 
 /**
- * Remove gatilhos anteriores (backup e monitor, inclusive os que apontam
- * para o nome antigo backupDiario_) e cria UM so: monitorarPing_ diario.
- * O backup nao tem gatilho — e sob demanda (decisao do usuario de 30/09).
- * Rodada uma vez; repetir e seguro (apaga antes de criar).
+ * Remove gatilhos anteriores dos 6 handlers gerenciados e recria de forma idempotente os 4 gatilhos do Motor 3:
+ *  1) monitorarPing_ (diario as 7 h, America/Sao_Paulo);
+ *  2) enviarLembretes_ (a cada 5 minutos);
+ *  3) executarFaxinaColegasDiaria_ (diario as 04h15, America/Sao_Paulo);
+ *  4) executarBackupSemanal_ (domingo as 03h30, America/Sao_Paulo, retencao 5 datas limpas).
  */
 function instalarGatilhos() {
-  var alvos = ['backupDiario_', 'backupSobDemanda_', 'monitorarPing_', 'enviarLembretes_'];
+  var alvos = [
+    'backupDiario_',
+    'backupSobDemanda_',
+    'monitorarPing_',
+    'enviarLembretes_',
+    'executarFaxinaColegasDiaria_',
+    'executarBackupSemanal_'
+  ];
   var removidos = 0;
 
   var existentes = ScriptApp.getProjectTriggers();
@@ -19819,36 +20165,48 @@ function instalarGatilhos() {
     .inTimezone('America/Sao_Paulo')
     .create();
 
-  // 19.2.1: lembretes por e-mail (a hora de cada item e escolhida pelo profissional; o e-mail sai na primeira
-  // rodada depois dela). 19.2.3: a rodada passou de hora em hora para a cada 5 minutos — com a rodada horaria o
-  // e-mail chegava ate uma hora depois do horario escolhido.
+  // 19.2.1 / 19.2.3: lembretes por e-mail, agenda e recolhimento de fila IA a cada 5 minutos.
   ScriptApp.newTrigger('enviarLembretes_')
     .timeBased()
     .everyMinutes(5)
     .create();
 
-  var msg = 'E3: ' + removidos + ' gatilho(s) antigo(s) removido(s). Criados: ' +
-            'monitorarPing_ (diario, entre 7 h e 8 h, America/Sao_Paulo) e ' +
-            'enviarLembretes_ (a cada 5 minutos). ' +
-            'Backup e sob demanda (rodarBackupAgora), sem gatilho.';
+  // 21.12.0 (E5): faxina de audios de colegas desacoplada do ping, em lixeira de 30 dias.
+  ScriptApp.newTrigger('executarFaxinaColegasDiaria_')
+    .timeBased()
+    .atHour(4)
+    .nearMinute(15)
+    .everyDays(1)
+    .inTimezone('America/Sao_Paulo')
+    .create();
+
+  // 21.12.0 (E3): backup dominical fora de horario clinico (somando-se ao pre-voo sob demanda rodarBackupAgora).
+  ScriptApp.newTrigger('executarBackupSemanal_')
+    .timeBased()
+    .onWeekDay(ScriptApp.WeekDay.SUNDAY)
+    .atHour(3)
+    .nearMinute(30)
+    .inTimezone('America/Sao_Paulo')
+    .create();
+
+  var msg = 'E3/Motor3: ' + removidos + ' gatilho(s) antigo(s) removido(s). Criados 4 gatilhos: ' +
+            'monitorarPing_ (diario, 7 h, America/Sao_Paulo), ' +
+            'enviarLembretes_ (a cada 5 minutos), ' +
+            'executarFaxinaColegasDiaria_ (diario, 04h15, America/Sao_Paulo) e ' +
+            'executarBackupSemanal_ (domingo, 03h30, America/Sao_Paulo).';
   Logger.log(msg);
   return msg;
 }
 
 
 // ------------------------------------------------------------
-// Execucao manual (Pacote E3, 30/09/2026)
+// Execucao manual (Pacote E3, 30/09/2026 + Pacote 21.12.0, 29/12/2026)
 // ------------------------------------------------------------
 //
-// backupSobDemanda_ e monitorarPing_ terminam em `_`, o que no Apps Script
-// marca funcao PRIVADA: o gatilho de tempo chama sem problema, mas ela nao
-// aparece no seletor de funcao do editor. Estes dois involucros publicos
-// existem so para permitir a execucao manual de verificacao (pelo editor
-// ou por `clasp run`), sem renomear o que instalarGatilhos registra como
-// handler.
-//
-// Nao sao acao do doPost: o web app so roteia pelo switch de doPost, logo
-// isto NAO amplia a superficie exposta na web.
+// backupSobDemanda_, monitorarPing_, executarFaxinaColegasDiaria_ e
+// executarBackupSemanal_ terminam em `_` (privadas no seletor do editor).
+// Os involucros publicos abaixo permitem execucao manual pelo editor ou
+// por `clasp --user run run-function`, sem ampliar as acoes do doPost.
 
 /**
  * 18.1.4: funcao de verificacao do clasp run — so leitura, sem tocar em dado algum.
@@ -19864,6 +20222,10 @@ function rodarBackupAgora() {
 
 function rodarMonitorAgora() {
   return monitorarPing_();
+}
+
+function rodarFaxinaColegasAgora() {
+  return executarFaxinaColegasDiaria_();
 }
 
 // ---------- Pacote 14.5: endereco do consultorio, evento em anexo (.ics) e Google Calendar ----------
@@ -21777,7 +22139,9 @@ function profEnviarCobranca(s, id, dados, periodo) {
     if (!para) return { ok: false, erro: 'Quem paga não tem e-mail no cadastro. Use o WhatsApp ou complete o cadastro.' };
     if (!_emailPermitido_(alvo.profissionalId)) return { ok: false, codigo: 'sem_conexao', erro: MSG_EMAIL_CONECTE }; // 14.10
     if (!_reservarEmail_('cobrancas', 1)) return { ok: false, erro: 'O limite de e-mails de cobrança de hoje foi atingido. Tente amanhã ou use o WhatsApp.' };
-    if (!_enviarEmail_(para.email, montarEmailCobranca(texto, _finMesNome_(cb.mes), _assinaturaDoProfissional_(alvo.profissionalId)), alvo.profissionalId)) return { ok: false, erro: 'O e-mail não pôde ser enviado agora. Tente de novo.' };
+    var saiuCob = false;
+    try { saiuCob = _enviarEmail_(para.email, montarEmailCobranca(texto, _finMesNome_(cb.mes), _assinaturaDoProfissional_(alvo.profissionalId)), alvo.profissionalId); } catch (eCob) { saiuCob = false; }
+    if (!saiuCob) { _estornarEmail_('cobrancas', 1); return { ok: false, erro: 'O e-mail não pôde ser enviado agora. Tente de novo.' }; }
     campos.enviada_em = agora.carimbo; campos.enviada_por = 'email';
   } else if (d.canal === 'marcar') { campos.enviada_em = agora.carimbo; campos.enviada_por = 'whatsapp'; }
   _finGravar_(alvo.controle, ABA_FIN_COBRANCAS, cb.__linha, campos);
@@ -22428,7 +22792,9 @@ function _stpEnviarDe_(prof, controle, agora) {
       ? montarEmailAgendaProfissional('pendente', { nome: nome, sessoes: d.dados.hoje.map(linha), antigas: d.dados.antigas })
       : montarEmailAgendaProfissional('amanha', { nome: nome, data: d.dados.data, sessoes: d.dados.sessoes.map(linha),
           pedidos: _agePedidosVencer_(_lembretesLer_(_ageAba_(controle, ABA_PEDIDOS_AGENDA, COLUNAS_PEDIDOS_AGENDA, false)), _lemAgora_()).filter(function (x) { return x.estado === 'pendente'; }).length });
-    if (_enviarEmail_(para, email, prof.profissional_id)) r[d.tipo]++; else { r.falhas++; desfazer(); }
+    var saiuStp = false;
+    try { saiuStp = _enviarEmail_(para, email, prof.profissional_id); } catch (eStp) { saiuStp = false; }
+    if (saiuStp) r[d.tipo]++; else { r.falhas++; _estornarEmail_('sessoes', 1); desfazer(); }
   });
   return r;
 }

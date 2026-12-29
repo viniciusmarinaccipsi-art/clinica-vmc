@@ -50,7 +50,7 @@ const monta = a => ctx.montarEmail.apply(null, a);
 console.log('H. texto puro e assunto não mudam');
 ok('H1 texto puro idêntico ao da v16.10 nos 6 casos', casos.every(a => monta(a).texto === montarAntigo.apply(null, a).texto));
 ok('H2 assuntos idênticos', casos.every(a => monta(a).assunto === montarAntigo.apply(null, a).assunto));
-ok('H3 VERSAO_PACOTE = 21.11.2', G('VERSAO_PACOTE') === '21.11.2');
+ok('H3 VERSAO_PACOTE = 21.12.0', G('VERSAO_PACOTE') === '21.12.0');
 
 console.log('T. textos no HTML, letra por letra');
 const conv = monta(casos[0]), red = monta(casos[4]);
@@ -115,7 +115,7 @@ G(`_e3AvisarBackup_(new Date(), 3, 2, ['erro de teste'], false)`);
 G(`_e3AvisarFalhaPing_(new Date(), 'resposta inesperada', 500, 'corpo')`);
 const [bk, pg] = ENVIADOS;
 ok('A1 backup: assunto e remetente COGNIATIVO, acentos', bk && bk.subject === 'COGNIATIVO - backup com falha' && bk.name === 'COGNIATIVO' && /O backup não fechou limpo\./.test(bk.body) && /A retenção \(5 cópias mais recentes\) NÃO rodou nesta execução: nenhuma cópia antiga foi apagada\./.test(bk.body) && /página Execuções/.test(bk.body) && /sem conteúdo de paciente/.test(bk.body), bk);
-ok('A2 ping: assunto e remetente COGNIATIVO, acentos', pg && pg.subject === 'COGNIATIVO - servidor sem resposta no ping' && pg.name === 'COGNIATIVO' && /O monitor horário não conseguiu confirmar que o servidor está no ar\./.test(pg.body) && /Código HTTP: 500/.test(pg.body) && /Início da resposta/.test(pg.body) && /implantação de produção/.test(pg.body), pg);
+ok('A2 ping: assunto e remetente COGNIATIVO, acentos', pg && pg.subject === 'COGNIATIVO - servidor sem resposta no ping' && pg.name === 'COGNIATIVO' && /O monitor diário não conseguiu confirmar que o servidor está no ar\./.test(pg.body) && /Código HTTP: 500/.test(pg.body) && /Início da resposta/.test(pg.body) && /implantação de produção/.test(pg.body), pg);
 ok('A3 "Clinica VMC" só sobra no nome do arquivo da Controle', (FONTE.match(/Cl[ií]nica VMC/g) || []).length === (FONTE.match(/Clinica VMC - Controle/g) || []).length);
 
 console.log(falhas ? `RESULTADO: ${falhas} FALHA(S) em ${total} provas` : `RESULTADO: OK — ${total}/${total} provas`);

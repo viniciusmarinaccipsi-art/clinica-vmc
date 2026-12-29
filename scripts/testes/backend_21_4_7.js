@@ -433,9 +433,11 @@ tenta('L', () => {
   const l7 = av("_envioLimparAudiosColegas_()");
   const lerDepoisExp = postCol({ acao: 'profLerEnvio', siglaPaciente: P_COL, id: audCol1.eid, modo: 'texto' });
   const trDepoisExp = postCol({ acao: 'profTranscreverAudioIA', siglaPaciente: P_COL, dados: { envio_id: audCol1.eid, id_envio: uuid(), forcar: true } });
-  ok('L2 com 7 dias: apaga apenas audCol1 (texto valido), preserva audColSemTxt (texto vazio), preserva 100% os audios do dono VMC e mantem texto legivel',
+  ok('L2 com 7 dias: move apenas audCol1 (texto valido) para a lixeira 30d, preserva audColSemTxt (texto vazio), preserva 100% os audios do dono VMC e mantem texto legivel',
     l7.apagados === 1 && l7.protegidos_dono === 1 && l7.sem_texto_valido === 1 &&
-    !D.arquivos[audCol1.fid] && !!D.arquivos[audColSemTxt.fid] && !!D.arquivos[audVmc.fid] &&
+    (!D.arquivos[audCol1.fid] || D.arquivos[audCol1.fid].naLixeira === true) && D.apagadosV3.length === 0 &&
+    !!D.arquivos[audColSemTxt.fid] && !D.arquivos[audColSemTxt.fid].naLixeira &&
+    !!D.arquivos[audVmc.fid] && !D.arquivos[audVmc.fid].naLixeira &&
     lerDepoisExp.ok === true && trDepoisExp.ok === false && /descartado/.test(trDepoisExp.erro || ''),
     { l7, lerOk: lerDepoisExp.ok, trDepoisExp });
 });
