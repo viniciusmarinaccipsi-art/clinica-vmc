@@ -110,7 +110,7 @@
 // Pacote 21.10.0.1 — Hotfix Pos-QA OS-6: paridade de versao com simetria 1:1 de Escape nas camadas internas sob Modo Focado, ocultacao integral de prtBtnSairFoco sob p11-mov e todos os scrims modais e form semantico nos 3 fluxos secundarios de senha (VAC-022) (27/12/2026)
 // Pacote 21.11.0 (OS-7) — Onda 3B (Fechamento 8/8 Spec Mestre): Copiloto Cross-Prontuario "Pergunte ao Prontuario" sobre dados brutos sem Privada (ABA_COPILOTO_CHATS + Drive Copiloto_Clinico/<sigla>, #copSwDados 11a LGPD, PDF Editorial Familia 6B) e Analise Longitudinal IA por Escala (ABA_ANALISES_ESCALAS, n >= 2, trava input_hash, Agora/Batch -50% e DOIs de ESC_ESCALAS; 151 acoes / 12 abas) (28/12/2026)
 // Pacote 21.11.0.1 — Hotfix Pos-QA OS-7: anonimizacao case-insensitive gi de PII + apostrofos + filtro Privada legado em _iaAnonimizarPiiTextoPrompt_ / _copMontarContextoBrutoPaciente_, preservacao 115/115 DOIs Elsevier/Wiley/SICI (<768::...>) e coerencia LGPD inline / Escape / SWR Batch (VAC-023) (28/12/2026)
-var VERSAO_PACOTE = '21.11.1';
+var VERSAO_PACOTE = '21.11.2';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
