@@ -219,7 +219,7 @@ tenta('B', () => {
   ok('B4 ciclo_manutencao (KEEP-04): topologia circular fechada limpa para 2, 4, 6, 8 e 12 elos sem sobreposição',
     todosCiclosOk, detCiclo);
 
-  // 4) cinco_ps: Problema central cercado pelos 4 quadrantes
+  // 4) cinco_ps (21.20.0 Achado #4): eixo evolutivo horizontal (Antes · Predisponentes -> No início · Precipitantes -> Hoje · Problema atual & Perpetuadores | A favor · Protetores / Forças)
   const bl5Ps = [
     { id: 'p1', categoria: 'predisponente', titulo: 'Fatores predisponentes' },
     { id: 'p2', categoria: 'problema', titulo: 'Problema atual' },
@@ -231,15 +231,15 @@ tenta('B', () => {
   const m5 = {};
   bl5Ps.forEach(b => { m5[b.categoria] = b; });
   const g5 = inspecionarGeometria(bl5Ps);
-  const cxProb = m5.problema.x + m5.problema.w / 2, cyProb = m5.problema.y + m5.problema.h / 2;
-  ok('B5 cinco_ps: Problema atual no centro geométrico exato cercado por SE=predisponente, SD=precipitante, IE=perpetuador e ID=protetor',
-    m5.predisponente.x + m5.predisponente.w < m5.problema.x &&
-    m5.precipitante.x > m5.problema.x + m5.problema.w &&
-    m5.predisponente.y < m5.problema.y && m5.precipitante.y === m5.predisponente.y &&
-    m5.perpetuador.y > m5.problema.y && m5.protetor.y === m5.perpetuador.y &&
-    m5.perpetuador.x === m5.predisponente.x && m5.protetor.x === m5.precipitante.x &&
-    Math.abs(cxProb - ((m5.predisponente.x + m5.predisponente.w / 2 + m5.precipitante.x + m5.precipitante.w / 2) / 2)) <= 2 &&
-    Math.abs(cyProb - ((m5.predisponente.y + m5.predisponente.h / 2 + m5.perpetuador.y + m5.perpetuador.h / 2) / 2)) <= 2 &&
+  ok('B5 cinco_ps (21.20.0): eixo evolutivo horizontal Antes(predisponente) -> No início(precipitante) -> Hoje(problema + perpetuador abaixo) | A favor(protetor) com gap >= 28px',
+    m5.predisponente.x + m5.predisponente.w + 28 <= m5.precipitante.x &&
+    m5.precipitante.x + m5.precipitante.w + 28 <= m5.problema.x &&
+    m5.problema.x + m5.problema.w + 28 <= m5.protetor.x &&
+    m5.perpetuador.x === m5.problema.x &&
+    m5.perpetuador.y >= m5.problema.y + m5.problema.h + 28 &&
+    m5.predisponente.y === m5.precipitante.y &&
+    m5.precipitante.y === m5.problema.y &&
+    m5.problema.y === m5.protetor.y &&
     g5.minGap >= 28, { m5, g5 });
 
   // 5) abc: y(A) === y(B) === y(C) crescentes em x e Função abaixo

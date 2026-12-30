@@ -118,7 +118,9 @@
 // Pacote 21.16.0.1 — Hotfix pos-QA Onda 3 UX (VAC-028): bloqueio integral de finPacCorpoHtml_/finPacLer_ sob PRT.ocultarDados (P1-FIN-MASK), fim do bypass de profRepintarPrivacidadeFicha_ com #profLemForm/#profEdContatoEmail em aba oculta preservando rascunho em memoria (P1-LGPD-BYPASS), mascara prtSensivel_ + selo Somente leitura em qdrCardResumoProfHtml_ (P2-MAPAS-MASK / P2-QDR-BADGE), profissao/escolaridade/estado_civil em chavesPiiDireto (P2-ANAM-PROFISSAO) e prtTetoSessaoBrt_ alinhado ao fim da sessao realizada (P2-GAS-PREP-CORTE), sobre 21.16.0 (30/12/2026)
 // Pacote 21.17.0.1 — Hotfix pos-QA 21.17.0 (VAC-030): mascara LGPD integral nas 9/9 pastas do Clinical Inbox (incluindo href WhatsApp), breakpoint 1160px em Sessoes de hoje sem colapso em 920px, Object.create(null) em _caixaVistosMapa_ e outline limpo em titulos focados programaticamente, sobre 21.17.0 (30/12/2026)
 // Pacote 21.18.0 — Onda 4A UX (OS-UX-09 / VAC-025 / Debito 8.108): metadados aditivos (envio_id, sessao_id, etapa, mensagem) em codigo === 'em_andamento' de profTranscreverAudioIA para polling somente-leitura da Central Assincrona VMC_BG_FILA, mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
-var VERSAO_PACOTE = '21.19.0';
+// Pacote 21.19.0 — Ondas 5 e 6 UX (OS-UX-11 + OS-UX-12 + P2-01 de 21.18.0): admin.html editorial VAC-029 + tokens.css + validar_tokens_sync.py, ergonomia contextual do Fluxo de Caixa + trava fiscal LGPD Carne-Leao + estornados (8.97) + CSV filtrado (8.98) e precisa_diarizacao explicito em profLerEnvio (30/12/2026)
+// Pacote 21.20.0 — Onda 4B (10A Studio de Mapas v2 temas_sessao/cinco_ps/citacoes/IA A revisar + 10B Auditoria de Unidimensionalidade GAS + 10C Copiloto Multi-Entidade Acionavel _iaBlocoEhPrivado_/fontes_citadas/instrumentos_sugeridos/starters + Polimentos P2 de 21.19.0), mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
+var VERSAO_PACOTE = '21.20.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -7736,7 +7738,7 @@ var NOTAS_BLOCO_MAX = 10000, NOTAS_TOTAL_MAX = 45000, NOTAS_BLOCOS_MAX = 30;
 var IA_MODELO_PADRAO = 'gemini-3.5-flash-lite';
 var IA_MODELO_CLINICO = 'gemini-4-hydrogen'; // 21.7.4 (D3 / CP-018): Tier 2 clinico GA (9,4/10, 100/100 no benchmark D3)
 var IA_MODELO_SANITIZACAO = 'gemini-3-flash-preview'; // 21.7.2: calibrado na Fase 0 (12,2 s, 99,3% retencao, 86/14 vs 88/12 gabarito); fallback IA_MODELO_PADRAO
-var IA_VERSAO_PROMPT = '1c1-v5';
+var IA_VERSAO_PROMPT = '1c1-v6';
 var IA_CACHE_SEG = 1800;
 var IA_TEXTO_MAX = 180000;
 var ABA_FILA_IA = 'Fila_IA';
@@ -10879,6 +10881,14 @@ function profBuscarMeetSessao(s, siglaPaciente, dados) {
    para revisao na tela (salvar continua exclusivo dos botoes Salvar notas / Salvar).
    ============================================================ */
 
+function _iaBlocoEhPrivado_(b) {
+  if (!b || typeof b !== 'object') return false;
+  var v = b.p;
+  if (v === true || v === 1 || v === '1') return true;
+  var s = String(v === undefined || v === null ? '' : v).trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'sim';
+}
+
 function _iaSha256_(texto) {
   var dig = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(texto === undefined || texto === null ? '' : texto), Utilities.Charset.UTF_8);
   return dig.map(function (b) { return ('0' + (b < 0 ? b + 256 : b).toString(16)).slice(-2); }).join('');
@@ -13159,7 +13169,7 @@ function profGerarNotasIA(s, siglaPaciente, dados) {
     var ocupados = {};
     if (salvo && Array.isArray(salvo.blocos)) {
       salvo.blocos.forEach(function (x) {
-        if (x && (x.p === true || String(x.h || '').replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/g, ''))) ocupados[x.k] = true;
+        if (x && (_iaBlocoEhPrivado_(x) || String(x.h || '').replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/g, ''))) ocupados[x.k] = true;
       });
     }
     baseBlocos.forEach(function (par) { if (!ocupados[par[0]]) blocosAlvo.push({ k: par[0], t: par[1] }); });
@@ -13296,7 +13306,7 @@ function profGerarEvolucaoIA(s, siglaPaciente, dados) {
   var notasPublicas = [];
   if (notasSalvas && Array.isArray(notasSalvas.blocos)) {
     notasSalvas.blocos.forEach(function (b) {
-      if (!b || b.p === true) return; // sigilo: bloco marcado como Privada nunca entra na Evolucao
+      if (!b || _iaBlocoEhPrivado_(b)) return; // sigilo: bloco marcado como Privada nunca entra na Evolucao
       var plano = _iaHtmlParaTextoPlano_(b.h);
       if (plano) notasPublicas.push({ titulo: String(b.t || ''), texto: plano });
     });
@@ -14529,7 +14539,153 @@ function _gasLimparVicioChatbot_(txt) {
     .trim();
 }
 
-function _gasNormalizarAnaliseIa_(bruto, ultimoEnvioId, serie, agoraCarimbo) {
+function _gasAuditarUnidimensionalidade_(metas) {
+  var lista = Array.isArray(metas) ? metas : [];
+  if (!lista.length) return [];
+  var rxPalavraPt = function (alts) {
+    return new RegExp('(?:^|[^A-Za-zÀ-ÖØ-öø-ÿ0-9_])(?:' + alts + ')(?=[^A-Za-zÀ-ÖØ-öø-ÿ0-9_]|$)', 'i');
+  };
+  var dominiosVerbos = [
+    { chave: 'sono', rx: rxPalavraPt('dorm[A-Za-zÀ-ÖØ-öø-ÿ]*|deit[A-Za-zÀ-ÖØ-öø-ÿ]*|acord[A-Za-zÀ-ÖØ-öø-ÿ]*|levant[A-Za-zÀ-ÖØ-öø-ÿ]*|sono|madrugad[A-Za-zÀ-ÖØ-öø-ÿ]*|ins[oô]ni[A-Za-zÀ-ÖØ-öø-ÿ]*') },
+    { chave: 'exercicio', rx: rxPalavraPt('caminh[A-Za-zÀ-ÖØ-öø-ÿ]*|exercit[A-Za-zÀ-ÖØ-öø-ÿ]*|exerc[ií]cios?|trein[A-Za-zÀ-ÖØ-öø-ÿ]*|corr(?:er|ida|idas|endo|eu|emos)|academia|nadar|nadando|nadou|nata[cç][aã]o|pedal[A-Za-zÀ-ÖØ-öø-ÿ]*|along[A-Za-zÀ-ÖØ-öø-ÿ]*') },
+    { chave: 'estudo_trabalho', rx: rxPalavraPt('estud[A-Za-zÀ-ÖØ-öø-ÿ]*|leitura|escrev[A-Za-zÀ-ÖØ-öø-ÿ]*|revis[A-Za-zÀ-ÖØ-öø-ÿ]*|trabalh[A-Za-zÀ-ÖØ-öø-ÿ]*|aulas?|relat[oó]rios?') },
+    { chave: 'regulacao', rx: rxPalavraPt('medit[A-Za-zÀ-ÖØ-öø-ÿ]*|respir[A-Za-zÀ-ÖØ-öø-ÿ]*|relax[A-Za-zÀ-ÖØ-öø-ÿ]*|mindfulness|aten[cç][aã]o plena|pausas?') },
+    { chave: 'alimentacao', rx: rxPalavraPt('comer|comendo|comeu|comida|aliment[A-Za-zÀ-ÖØ-öø-ÿ]*|refei[cç][A-Za-zÀ-ÖØ-öø-ÿ]*|beber|bebendo|bebida|hidrat[A-Za-zÀ-ÖØ-öø-ÿ]*|cafe[ií]na|caf[eé]s?|[aá]lcool') },
+    { chave: 'reducao_habito', rx: rxPalavraPt('parar de|cessar|abster[A-Za-zÀ-ÖØ-öø-ÿ]*|cigarros?|tabaco|apost[A-Za-zÀ-ÖØ-öø-ÿ]*|telas?|celular') },
+    { chave: 'social', rx: rxPalavraPt('convers[A-Za-zÀ-ÖØ-öø-ÿ]*|comunic[A-Za-zÀ-ÖØ-öø-ÿ]*|express[A-Za-zÀ-ÖØ-öø-ÿ]*|pedir ajuda|encontr[A-Za-zÀ-ÖØ-öø-ÿ]* amigos|interag[A-Za-zÀ-ÖØ-öø-ÿ]*|contato social|reuni[aã]o|reuni[oõ]es') },
+    { chave: 'organizacao', rx: rxPalavraPt('organiz[A-Za-zÀ-ÖØ-öø-ÿ]*|planej[A-Za-zÀ-ÖØ-öø-ÿ]*|agend[A-Za-zÀ-ÖØ-öø-ÿ]*|finan[cç][A-Za-zÀ-ÖØ-öø-ÿ]*|arrum[A-Za-zÀ-ÖØ-öø-ÿ]*') }
+  ];
+  var detectarDominios = function (s) {
+    var txt = String(s || '');
+    var achados = [];
+    for (var i = 0; i < dominiosVerbos.length; i++) {
+      if (dominiosVerbos[i].rx.test(txt)) achados.push(dominiosVerbos[i].chave);
+    }
+    return achados;
+  };
+  var rxObservavel = rxPalavraPt('\\d+|zero|nenhum[A-Za-zÀ-ÖØ-öø-ÿ]*|uma vez|duas vezes|tr[eê]s vezes|quatro vezes|cinco vezes|seis vezes|sete vezes|todas?|todos os dias|diariamente|semanalmente|quinzenalmente|vez(?:es)?|dias?|semanas?|horas?|minutos?|noites?|manh[aã]s?|tardes?|sess[aã]o|sess[oõ]es|epis[oó]dios?|registros?|tarefas?|passos?|p[aá]ginas?|refei[cç][aã]o|refei[cç][oõ]es|copos?');
+  var rxSubjetivoVago = rxPalavraPt('sentir-se bem|sentir-se melhor|ficar bem|ficar melhor|melhorar bastante|melhora geral|mais tranquil[A-Za-zÀ-ÖØ-öø-ÿ]*|menos ansios[A-Za-zÀ-ÖØ-öø-ÿ]*|estar [oó]tim[A-Za-zÀ-ÖØ-öø-ÿ]*|muito mal|muito bem|regular|normal');
+
+  var apontamentos = [];
+  lista.forEach(function (m, idx) {
+    if (!m || m.ativa === false) return;
+    var ordem = parseInt(m.ordem, 10) || (idx + 1);
+    var tit = _gasTxt_(m.titulo || ('Meta ' + ordem), 255, false);
+    var nvObj = (m.niveis && typeof m.niveis === 'object') ? m.niveis : null;
+    var nM2 = String(m.n_m2 !== undefined ? m.n_m2 : ((nvObj && nvObj['-2']) || '')).trim();
+    var nM1 = String(m.n_m1 !== undefined ? m.n_m1 : ((nvObj && nvObj['-1']) || '')).trim();
+    var n0 = String(m.n_0 !== undefined ? m.n_0 : ((nvObj && (nvObj['0'] || nvObj[0])) || '')).trim();
+    var nP1 = String(m.n_p1 !== undefined ? m.n_p1 : ((nvObj && (nvObj['+1'] || nvObj['1'])) || '')).trim();
+    var nP2 = String(m.n_p2 !== undefined ? m.n_p2 : ((nvObj && (nvObj['+2'] || nvObj['2'])) || '')).trim();
+    var niveisArr = [nM2, nM1, n0, nP1, nP2];
+
+    // 1) Multidimensionalidade / meta composta (Krasny-Pacini et al., 2013; Bard-Pondarre et al., 2023)
+    var textoAlvoComp = tit + ' | ' + n0;
+    var temConectorComposto = /\b(e\s+tamb[eé]m|al[eé]m\s+de|junto\s+com|bem\s+como|simultaneamente)\b/i.test(textoAlvoComp) || /;\s*[a-zà-ú]{4,}/i.test(tit);
+    var partesE = tit.split(/\s+(?:e|ou)\s+|\s*[+;\/]\s*/i).filter(function (p) { return p.trim().length >= 5; });
+    var domTit = detectarDominios(tit);
+    var domN0 = detectarDominios(n0);
+    var multiDomPartes = false;
+    if (partesE.length >= 2 && (domTit.length >= 2 || (domTit.length >= 1 && partesE.every(function (p) { return /[a-zà-ú]{3,}(?:ar|er|ir)\b/i.test(p); })))) {
+      multiDomPartes = true;
+    } else if (domTit.length >= 2 && /\b(e|ou|com)\b/i.test(tit)) {
+      multiDomPartes = true;
+    } else if (domN0.length >= 2 && /\s+(?:e|ou)\s+/i.test(n0) && !/\bentre\s+\d+\s+e\s+\d+\b/i.test(n0)) {
+      multiDomPartes = true;
+    }
+    if (temConectorComposto || multiDomPartes) {
+      apontamentos.push({
+        ordem: ordem,
+        meta_id: String(m.id || ''),
+        titulo: tit,
+        criterio: 'multi_comportamento',
+        rotulo_criterio: 'Unidimensionalidade (meta composta)',
+        apontamento: 'A meta parece combinar duas ou mais ações/dimensões comportamentais distintas no mesmo item, o que pode gerar ambiguidade na escolha do degrau quando apenas uma parte avança (Krasny-Pacini et al., 2013; Bard-Pondarré et al., 2023).',
+        sugestao_ajuste: 'Considere desdobrar cada comportamento-alvo em uma meta independente, variando apenas uma única dimensão observável entre os níveis -2 e +2.'
+      });
+    }
+
+    // 2) Observabilidade comportamental das ancoras (-2..+2)
+    var preenchidos = niveisArr.filter(function (s) { return s.length > 0; });
+    var qtdObs = preenchidos.filter(function (s) { return rxObservavel.test(s); }).length;
+    var qtdVagos = preenchidos.filter(function (s) { return rxSubjetivoVago.test(s) && !rxObservavel.test(s); }).length;
+    if (preenchidos.length >= 3 && (qtdObs < 3 || qtdVagos >= 2)) {
+      apontamentos.push({
+        ordem: ordem,
+        meta_id: String(m.id || ''),
+        titulo: tit,
+        criterio: 'observabilidade',
+        rotulo_criterio: 'Observabilidade das âncoras',
+        apontamento: 'Parte dos níveis (-2 a +2) apoia-se em impressões gerais sem marcador observável de frequência, duração ou situação concreta (Bard-Pondarré et al., 2023).',
+        sugestao_ajuste: 'Explicite em cada nível um indicador verificável na rotina (frequência semanal, tempo, proporção de episódios ou ação observável).'
+      });
+    }
+
+    // 3) Assimetria, duplicidade ou inversao de progressao entre ancoras (-2..+2)
+    var normNiveis = niveisArr.map(function (s) { return s.toLowerCase().replace(/\s+/g, ' ').trim(); });
+    var vaziosOuCurtos = normNiveis.filter(function (s) { return s.length < 4; }).length;
+    var vistosN = Object.create(null), temDuplicado = false;
+    normNiveis.forEach(function (s) {
+      if (!s) return;
+      if (vistosN[s]) temDuplicado = true;
+      vistosN[s] = true;
+    });
+    var lens = normNiveis.filter(Boolean).map(function (s) { return s.length; });
+    var minL = lens.length ? Math.min.apply(null, lens) : 0;
+    var maxL = lens.length ? Math.max.apply(null, lens) : 0;
+    var assimetriaExt = lens.length === 5 && minL > 0 && maxL >= minL * 3.6 && (maxL - minL) >= 56;
+    var numsTodosPorNivel = normNiveis.map(function (s) {
+      var sSemDuplaNeg = s.replace(/(^|[^A-Za-zÀ-ÖØ-öø-ÿ0-9_])sem\s+(?:nenhuma|nenhum)(?=[^A-Za-zÀ-ÖØ-öø-ÿ0-9_]|$)/gi, '$1sem');
+      var sNormNum = sSemDuplaNeg.replace(/(^|[^A-Za-zÀ-ÖØ-öø-ÿ0-9_])(?:nenhuma|nenhum|zero)(?=[^A-Za-zÀ-ÖØ-öø-ÿ0-9_]|$)/gi, '$1 0 ');
+      var ms = sNormNum.match(/\d+(?:[.,]\d+)?/g) || [];
+      return ms.map(function (x) { return parseFloat(x.replace(',', '.')); }).filter(function (v) { return isFinite(v); });
+    });
+    var todosComNum = numsTodosPorNivel.every(function (arr) { return arr.length > 0; });
+    var inversaoMonotona = false;
+    if (todosComNum) {
+      var minColsNum = Math.min.apply(null, numsTodosPorNivel.map(function (arr) { return arr.length; }));
+      var colAlvo = -1;
+      for (var cNum = 0; cNum < minColsNum; cNum++) {
+        var v0 = numsTodosPorNivel[0][cNum];
+        var variaCol = numsTodosPorNivel.some(function (arr) { return arr[cNum] !== v0; });
+        if (variaCol) { colAlvo = cNum; break; }
+      }
+      if (colAlvo === -1) {
+        var maxColsNum = Math.max.apply(null, numsTodosPorNivel.map(function (arr) { return arr.length; }));
+        if (maxColsNum === minColsNum) inversaoMonotona = true;
+      } else {
+        var serieNum = numsTodosPorNivel.map(function (arr) { return arr[colAlvo]; });
+        var cresc = true, decresc = true;
+        for (var k = 1; k < serieNum.length; k++) {
+          if (serieNum[k] < serieNum[k - 1]) cresc = false;
+          if (serieNum[k] > serieNum[k - 1]) decresc = false;
+        }
+        if (!cresc && !decresc) inversaoMonotona = true;
+      }
+    }
+    if (vaziosOuCurtos > 0 || temDuplicado || assimetriaExt || inversaoMonotona) {
+      var motivoAss = temDuplicado
+        ? 'Há níveis com redação repetida na escala -2 a +2, reduzindo a discriminação entre degraus adjacentes.'
+        : (inversaoMonotona
+          ? 'Os marcos numéricos dos níveis -2 a +2 apresentam inversão ou platô não monotônico ao longo da escala.'
+          : (vaziosOuCurtos > 0
+            ? 'Há âncoras muito curtas ou incompletas na progressão entre -2 e +2.'
+            : 'Observa-se assimetria acentuada de detalhamento entre os níveis inferiores e superiores da escala.'));
+      apontamentos.push({
+        ordem: ordem,
+        meta_id: String(m.id || ''),
+        titulo: tit,
+        criterio: 'assimetria_ancoras',
+        rotulo_criterio: 'Equidistância e simetria (-2 a +2)',
+        apontamento: motivoAss + ' (Krasny-Pacini et al., 2013; Bard-Pondarré et al., 2023).',
+        sugestao_ajuste: 'Calibre os 5 níveis em intervalos graduais, monotônicos e mutuamente exclusivos em torno do nível 0 esperado.'
+      });
+    }
+  });
+  return apontamentos;
+}
+
+function _gasNormalizarAnaliseIa_(bruto, ultimoEnvioId, serie, agoraCarimbo, auditoriaDetOpt) {
   var d = bruto && typeof bruto === 'object' ? bruto : {};
   var sintese = _gasLimparVicioChatbot_(_gasTxt_(d.sintese_geral, 3500, true));
   var tendencias = _gasLimparVicioChatbot_(_gasTxt_(d.tendencias_padroes, 3500, true));
@@ -14551,11 +14707,43 @@ function _gasNormalizarAnaliseIa_(bruto, ultimoEnvioId, serie, agoraCarimbo) {
     };
   }).filter(function (r) { return r.titulo && r.intervencao; });
 
+  var criteriosValidos = { multi_comportamento: 'Unidimensionalidade (meta composta)', observabilidade: 'Observabilidade das âncoras', assimetria_ancoras: 'Equidistância e simetria (-2 a +2)' };
+  var detBase = Array.isArray(auditoriaDetOpt)
+    ? auditoriaDetOpt
+    : (serie && Array.isArray(serie.metas_ativas) ? _gasAuditarUnidimensionalidade_(serie.metas_ativas) : []);
+  var audMapa = Object.create(null);
+  var audLista = [];
+  var registrarAud = function (item) {
+    if (!item || typeof item !== 'object') return;
+    var ordA = parseInt(item.ordem, 10) || 1;
+    var critRaw = String(item.criterio || '').trim().toLowerCase();
+    var crit = criteriosValidos[critRaw] ? critRaw : (/multi|compost|unidim/.test(critRaw) ? 'multi_comportamento' : (/observ|mensur|vago/.test(critRaw) ? 'observabilidade' : 'assimetria_ancoras'));
+    var chaveA = ordA + '|' + crit;
+    if (audMapa[chaveA] || audLista.length >= 10) return;
+    var titA = _gasNormalizarProsaAnalise_(_gasTxt_(item.titulo, 255, false));
+    var apontA = _gasLimparVicioChatbot_(_gasTxt_(item.apontamento, 900, true));
+    var sugA = _gasLimparVicioChatbot_(_gasTxt_(item.sugestao_ajuste || '', 600, true));
+    if (!apontA) return;
+    audMapa[chaveA] = true;
+    audLista.push({
+      ordem: ordA,
+      meta_id: String(item.meta_id || ''),
+      titulo: titA || ('Meta ' + ordA),
+      criterio: crit,
+      rotulo_criterio: String(item.rotulo_criterio || criteriosValidos[crit]),
+      apontamento: apontA,
+      sugestao_ajuste: sugA
+    });
+  };
+  detBase.forEach(registrarAud);
+  (Array.isArray(d.auditoria_unidimensionalidade) ? d.auditoria_unidimensionalidade : []).slice(0, 8).forEach(registrarAud);
+
   return {
     sintese_geral: sintese,
     analise_por_meta: porMeta,
     tendencias_padroes: tendencias,
     recomendacoes_clinicas: recs,
+    auditoria_unidimensionalidade: audLista,
     t_inicial_na_analise: serie ? serie.t_inicial : null,
     t_atual_na_analise: serie ? serie.t_atual : null,
     delta_t_na_analise: serie ? serie.delta_t : null,
@@ -14677,7 +14865,8 @@ function profAnalisarGasIa(s, siglaPaciente, dados) {
     '6. PROIBIDO sugerir prescrição, introdução, suspensão ou ajuste de medicação psiquiátrica. Mantenha 100% das recomendações dentro do escopo legal do psicólogo (CFP): intervenções psicológicas com evidência nível A ou B (TCC, Ativação Comportamental, Exposição Gradual, Reestruturação Cognitiva, ACT, DBT, treino de habilidades, higiene comportamental) e ajustes metodológicos SMART na calibração da própria GAS.',
     '7. Quando metas em `serie_temporal` trouxerem `detalhe_condicional` (Camada 2 qualitativa/quantitativa complementar nos dias fora de +2, como pico de unidades/intensidade e contexto antecedente), integre essas nuances na análise clínica da meta sem alterar nem questionar o `t_score` oficial.',
     '8. PROIBIDO usar jargões artificiais ou vagos como "desbravamento de tarefas", "registrada nos metadados", "melhora pontual" ou encerrar com frases de chatbot ("Se desejar, posso...", "Estou à disposição"). Escreva em registro documental clínico em 3ª pessoa.',
-    '9. PROIBIDO escrever identificadores internos em snake_case do JSON (como t_inicial, t_score, delta_t, delta_t_inicial, t_atual, faixa_rotulo ou repetida_anterior) ou crases de código na prosa clínica: escreva sempre em notação clínica limpa ("T inicial", "T-Score", "T-Score atual" e "ΔT").'
+    '9. PROIBIDO escrever identificadores internos em snake_case do JSON (como t_inicial, t_score, delta_t, delta_t_inicial, t_atual, faixa_rotulo ou repetida_anterior) ou crases de código na prosa clínica: escreva sempre em notação clínica limpa ("T inicial", "T-Score", "T-Score atual" e "ΔT").',
+    '10. AUDITORIA METODOLÓGICA DE UNIDIMENSIONALIDADE (Krasny-Pacini et al., 2013; Bard-Pondarré et al., 2023): avalie a qualidade psicométrica das âncoras de cada meta ativa (considerando `auditoria_metodologica_previa` em `alertas_analise`) e preencha `auditoria_unidimensionalidade` apenas quando houver meta composta/multi-comportamento, baixa observabilidade ou assimetria entre os níveis -2..+2, em tom consultivo e metodológico para o psicólogo (sem alterar nem questionar o T-Score).'
   ].join('\n');
 
   var esquema = {
@@ -14709,10 +14898,25 @@ function profAnalisarGasIa(s, siglaPaciente, dados) {
             nivel_evidencia: { type: 'string', enum: ['A', 'B'] }
           }
         }
+      },
+      auditoria_unidimensionalidade: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['ordem', 'titulo', 'criterio', 'apontamento'],
+          properties: {
+            ordem: { type: 'integer' },
+            titulo: { type: 'string' },
+            criterio: { type: 'string', enum: ['multi_comportamento', 'observabilidade', 'assimetria_ancoras'] },
+            apontamento: { type: 'string' },
+            sugestao_ajuste: { type: 'string' }
+          }
+        }
       }
     }
   };
 
+  var auditoriaPreviaGas = _gasAuditarUnidimensionalidade_(serie.metas_ativas);
   var payloadIa = {
     tratamento_gramatical: tratPacG,
     plano: {
@@ -14736,7 +14940,8 @@ function profAnalisarGasIa(s, siglaPaciente, dados) {
     },
     alertas_analise: {
       divergencias_linha_de_base: divergenciasBase,
-      empates_t_score_com_perfis_invertidos: empatesInvertidos
+      empates_t_score_com_perfis_invertidos: empatesInvertidos,
+      auditoria_metodologica_previa: auditoriaPreviaGas
     },
     metas: serie.metas_ativas.map(function (m) {
       var est = serie.estado_metas.filter(function (e) { return e.id === m.id; })[0] || {};
@@ -14978,15 +15183,106 @@ function _qdrMontarMetaPaciente_(row) {
   };
 }
 
+function _qdrLimparLiteralSemTrocarVocab_(txt, maxLen) {
+  var s = String(txt === undefined || txt === null ? '' : txt)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')
+    .replace(/[\u2600-\u27BF\uFE0F\u200D]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return maxLen && s.length > maxLen ? s.slice(0, maxLen).trim() : s;
+}
+
+function _qdrNormalizarTextoAncoraCitacao_(txt) {
+  return String(txt || '')
+    .replace(/^(?:turno\s*#?\s*\d+|nota(?:\s+p[uú]blica)?|transcri[cç][aã]o|fala|relato|sess[aã]o(?:\s*#?\s*\d+)?)\s*[:·—\-]\s*/i, '')
+    .replace(/^["'«“”»\s]+|["'«“”»\s]+$/g, '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function _qdrCitacaoAncoradaNaFonte_(trechoBruto, corpusNorm) {
+  var brutoStr = String(trechoBruto || '').trim();
+  if (!brutoStr || !corpusNorm) return false;
+  var partesBrutas = brutoStr.split(/\.\.\.|…/);
+  var segs = [];
+  for (var k = 0; k < partesBrutas.length; k++) {
+    if (!partesBrutas[k].trim()) continue;
+    var sn = _qdrNormalizarTextoAncoraCitacao_(partesBrutas[k]);
+    if (!sn) return false;
+    segs.push(sn);
+  }
+  if (!segs.length) return false;
+  var total = 0;
+  var totalPalavras = 0;
+  for (var j = 0; j < segs.length; j++) {
+    if (segs[j].length < 6) return false;
+    total += segs[j].length;
+    totalPalavras += segs[j].split(' ').filter(Boolean).length;
+  }
+  if (totalPalavras < 2) return false;
+  if (segs.length === 1 ? segs[0].length < 6 : total < 12) return false;
+  var paddedCorpus = ' ' + corpusNorm + ' ';
+  var pos = 0;
+  for (var i = 0; i < segs.length; i++) {
+    var p = paddedCorpus.indexOf(' ' + segs[i] + ' ', pos);
+    if (p === -1) return false;
+    pos = p + segs[i].length + 1;
+  }
+  return true;
+}
+
+function _qdrHigienizarCitacoesBloco_(raw, corpusFonteOpt) {
+  if (!Array.isArray(raw) || !raw.length) return [];
+  var validarFonte = typeof corpusFonteOpt === 'string';
+  var corpusNorm = validarFonte ? _qdrNormalizarTextoAncoraCitacao_(corpusFonteOpt) : '';
+  if (validarFonte && !corpusNorm) return [];
+  var out = [];
+  for (var i = 0; i < raw.length && out.length < 2; i++) {
+    var it = raw[i];
+    var ref = '', tr = '';
+    if (typeof it === 'string') {
+      var strLimpa = _qdrLimparLiteralSemTrocarVocab_(it, 240);
+      var mPref = /^((?:turno\s*#?\s*\d+|nota(?:\s+p[uú]blica)?|transcri[cç][aã]o|relato)\s*)[:·—\-]\s*(.+)$/i.exec(strLimpa);
+      if (mPref) {
+        ref = _copLimparEmojisEVocab_(mPref[1], 80, false);
+        tr = mPref[2];
+      } else {
+        tr = strLimpa;
+      }
+    } else if (it && typeof it === 'object') {
+      ref = _copLimparEmojisEVocab_(_gasTxt_(it.referencia || it.turno || it.origem || '', 80, false), 80, false);
+      tr = _qdrLimparLiteralSemTrocarVocab_(it.trecho || it.texto || it.citacao || '', 220);
+    }
+    tr = tr.replace(/^["'«“”»\s]+|["'«“”»\s]+$/g, '').trim();
+    if (tr.length < 4) continue;
+    if (validarFonte && !_qdrCitacaoAncoradaNaFonte_(tr, corpusNorm)) continue;
+    out.push({ referencia: ref || 'Sessão registrada', trecho: tr });
+  }
+  return out;
+}
+
 function _qdrDocParaPaciente_(doc) {
   var d = doc && typeof doc === 'object' ? doc : {};
+  var blocosPac = (Array.isArray(d.blocos) ? d.blocos : []).map(function (b) {
+    if (!b || typeof b !== 'object') return b;
+    var copia = {};
+    Object.keys(b).forEach(function (k) {
+      if (k === 'citacoes') return; // Achado #14-A6: citacoes da sessao sao 100% restritas ao profissional
+      if (k === 'autoria' && b[k] === 'ia') { copia[k] = 'profissional'; return; } // OBS-10: zero mencao a IA no portal do paciente
+      copia[k] = b[k];
+    });
+    return copia;
+  });
   var out = {
     formato_versao: 1,
     modelo: d.modelo || 'quadro_livre',
     titulo: d.titulo || '',
     foco_terapeutico: d.foco_terapeutico || '',
     orientacao_paciente: d.orientacao_paciente || '',
-    blocos: Array.isArray(d.blocos) ? d.blocos : [],
+    blocos: blocosPac,
     arestas: Array.isArray(d.arestas) ? d.arestas : [],
     colunas_tabela: Array.isArray(d.colunas_tabela) ? d.colunas_tabela : [],
     linhas: Array.isArray(d.linhas) ? d.linhas : [],
@@ -15313,12 +15609,78 @@ function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
   }
 
   if (modelo === 'temas_sessao') {
-    var wT = 280, hT = 160, gapXT = 40, gapYT = 56, mgT = 36;
+    var wT = 276, hT = 158, gapXT = 48, gapYT = 58, mgT = 36, yTopoT = 64;
     var ultIdx = lista.length - 1;
     var ultB = lista[ultIdx];
     var ultSintese = lista.length >= 3 && ultB &&
       (ultB.categoria === 'valor' || ultB.categoria === 'estrategia' || /pr[oó]ximos passos|combinado|s[ií]ntese/i.test(String(ultB.titulo || '')));
-    var qtdTopoT = ultSintese ? (lista.length - 1) : lista.length;
+    var corpoT = ultSintese ? lista.slice(0, ultIdx) : lista.slice();
+    var ehTemaCab = function (b) {
+      if (!b) return false;
+      var c = String(b.categoria || '').toLowerCase();
+      return c === 'narrativa' || c === 'tema' || /^tema\b/i.test(String(b.titulo || '').trim());
+    };
+    var temasCab = corpoT.filter(ehTemaCab);
+    var subItensT = corpoT.filter(function (b) { return !ehTemaCab(b); });
+
+    if (temasCab.length >= 2 && subItensT.length >= 1) {
+      var nColsV = Math.min(4, temasCab.length);
+      var colunasV = [];
+      var colPorId = {};
+      for (var ci = 0; ci < nColsV; ci++) {
+        colunasV.push([temasCab[ci]]);
+        colPorId[temasCab[ci].id] = ci;
+      }
+      var temasExtras = temasCab.slice(nColsV);
+      var arListaT = Array.isArray(arestas) ? arestas : [];
+      var pendentesSub = temasExtras.concat(subItensT);
+      pendentesSub.forEach(function (sb, sIdx) {
+        var colAlvo = -1;
+        var mSlot = /^col[_-]?(\d+)/i.exec(String(sb.slot || ''));
+        if (mSlot) {
+          var cs = parseInt(mSlot[1], 10) - 1;
+          if (cs >= 0 && cs < nColsV) colAlvo = cs;
+        }
+        if (colAlvo === -1) {
+          for (var ai = 0; ai < arListaT.length; ai++) {
+            var ar = arListaT[ai];
+            if (!ar) continue;
+            if (ar.para === sb.id && colPorId[ar.de] !== undefined) { colAlvo = colPorId[ar.de]; break; }
+            if (ar.de === sb.id && colPorId[ar.para] !== undefined) { colAlvo = colPorId[ar.para]; break; }
+          }
+        }
+        if (colAlvo === -1) {
+          var menorLen = Infinity;
+          for (var kCol = 0; kCol < nColsV; kCol++) {
+            if (colunasV[kCol].length < menorLen) { menorLen = colunasV[kCol].length; colAlvo = kCol; }
+          }
+          if (colAlvo === -1) colAlvo = sIdx % nColsV;
+        }
+        colunasV[colAlvo].push(sb);
+        colPorId[sb.id] = colAlvo;
+      });
+      var maxLinhasCol = 1;
+      for (var cIdx = 0; cIdx < nColsV; cIdx++) {
+        if (colunasV[cIdx].length > maxLinhasCol) maxLinhasCol = colunasV[cIdx].length;
+        for (var rIdx = 0; rIdx < colunasV[cIdx].length; rIdx++) {
+          var blk = colunasV[cIdx][rIdx];
+          blk.w = wT;
+          blk.h = hT;
+          blk.x = mgT + cIdx * (wT + gapXT);
+          blk.y = yTopoT + rIdx * (hT + gapYT);
+        }
+      }
+      if (ultSintese && ultB) {
+        var largColsV = nColsV * wT + (nColsV - 1) * gapXT;
+        ultB.w = Math.min(440, largColsV);
+        ultB.h = hT;
+        ultB.x = Math.round(mgT + (largColsV - ultB.w) / 2);
+        ultB.y = yTopoT + maxLinhasCol * (hT + gapYT);
+      }
+      return _qdrResolverColisoesBlocos_(lista, { gap: 28 });
+    }
+
+    var qtdTopoT = corpoT.length;
     var colsT = qtdTopoT <= 2 ? Math.max(1, qtdTopoT) : (qtdTopoT === 4 ? 2 : 3);
     var largGradeT = colsT * wT + (colsT - 1) * gapXT;
     lista.forEach(function (b, i) {
@@ -15326,14 +15688,14 @@ function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
         b.w = Math.min(420, largGradeT);
         b.h = hT;
         b.x = Math.round(mgT + (largGradeT - b.w) / 2);
-        b.y = mgT + Math.ceil(qtdTopoT / colsT) * (hT + gapYT);
+        b.y = yTopoT + Math.ceil(qtdTopoT / colsT) * (hT + gapYT);
         return;
       }
       var c = i % colsT, r = Math.floor(i / colsT);
       b.w = wT;
       b.h = hT;
       b.x = mgT + c * (wT + gapXT);
-      b.y = mgT + r * (hT + gapYT);
+      b.y = yTopoT + r * (hT + gapYT);
     });
     return _qdrResolverColisoesBlocos_(lista, { gap: 28 });
   }
@@ -15361,18 +15723,24 @@ function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
   }
 
   if (modelo === 'cinco_ps') {
+    var catsOutrosPs = ['predisponente', 'precipitante', 'perpetuador', 'protetor'];
     var prob = lista.filter(function (b) {
-      return b && (b.categoria === 'problema' || /problema/i.test(String(b.titulo || '')));
+      return b && String(b.categoria || '').toLowerCase() === 'problema';
+    })[0] || lista.filter(function (b) {
+      return b && catsOutrosPs.indexOf(String(b.categoria || '').toLowerCase()) === -1 && /problema/i.test(String(b.titulo || ''));
     })[0] || lista[0];
-    prob.w = 260;
-    prob.h = 150;
-    prob.x = 385;
-    prob.y = 246;
-    var quads = [
-      { x: 36, y: 36, ocupado: false },
-      { x: 744, y: 36, ocupado: false },
-      { x: 36, y: 464, ocupado: false },
-      { x: 744, y: 464, ocupado: false }
+    prob.w = 236;
+    prob.h = 152;
+    prob.x = 580;
+    prob.y = 86;
+    // Eixo evolutivo horizontal v2 (Achado #4):
+    // Col 1: Antes · Predisponentes (x=36) -> Col 2: No início · Precipitantes (x=308) ->
+    // Col 3: Hoje · Problema atual (x=580, y=86) & Perpetuadores (x=580, y=298) | Col 4: A favor · Protetores (x=872, y=86)
+    var slotsEixo5 = [
+      { x: 36, y: 86, w: 224, h: 152, ocupado: false },
+      { x: 308, y: 86, w: 224, h: 152, ocupado: false },
+      { x: 580, y: 298, w: 236, h: 152, ocupado: false },
+      { x: 872, y: 86, w: 228, h: 152, ocupado: false }
     ];
     var outros5 = lista.filter(function (b) { return b && b !== prob; });
     var sobras5 = [];
@@ -15380,32 +15748,32 @@ function _qdrCalcularLayoutDeterministico_(modelo, blocos, arestas) {
       var cat = String(b.categoria || '').toLowerCase();
       var tit = String(b.titulo || '').toLowerCase();
       var qIdx = -1;
-      if (cat === 'predisponente' || /predispon/.test(tit)) qIdx = 0;
-      else if (cat === 'precipitante' || /precipit/.test(tit)) qIdx = 1;
+      if (cat === 'predisponente' || /predispon|antes\b/.test(tit)) qIdx = 0;
+      else if (cat === 'precipitante' || /precipit|in[ií]cio/.test(tit)) qIdx = 1;
       else if (cat === 'perpetuador' || /perpetu|mantened/.test(tit)) qIdx = 2;
-      else if (cat === 'protetor' || /protet|for[cç]a|recurso/.test(tit)) qIdx = 3;
-      if (qIdx !== -1 && !quads[qIdx].ocupado) {
-        quads[qIdx].ocupado = true;
-        b.w = 250; b.h = 142; b.x = quads[qIdx].x; b.y = quads[qIdx].y;
+      else if (cat === 'protetor' || /protet|for[cç]a|recurso|a favor/.test(tit)) qIdx = 3;
+      if (qIdx !== -1 && !slotsEixo5[qIdx].ocupado) {
+        slotsEixo5[qIdx].ocupado = true;
+        b.w = slotsEixo5[qIdx].w; b.h = slotsEixo5[qIdx].h; b.x = slotsEixo5[qIdx].x; b.y = slotsEixo5[qIdx].y;
       } else {
         sobras5.push(b);
       }
     });
     var extras5 = [];
     sobras5.forEach(function (b) {
-      var livre = quads.filter(function (q) { return !q.ocupado; })[0];
+      var livre = slotsEixo5.filter(function (q) { return !q.ocupado; })[0];
       if (livre) {
         livre.ocupado = true;
-        b.w = 250; b.h = 142; b.x = livre.x; b.y = livre.y;
+        b.w = livre.w; b.h = livre.h; b.x = livre.x; b.y = livre.y;
       } else {
         extras5.push(b);
       }
     });
     extras5.forEach(function (b, ei) {
-      b.w = 250;
-      b.h = 142;
-      b.x = 36 + (ei % 3) * 354;
-      b.y = 650 + Math.floor(ei / 3) * 180;
+      b.w = 228;
+      b.h = 146;
+      b.x = 36 + (ei % 4) * 276;
+      b.y = 504 + Math.floor(ei / 4) * 184;
     });
     return _qdrResolverColisoesBlocos_(lista, { gap: 28, ancoraId: prob.id });
   }
@@ -16171,7 +16539,8 @@ function _qdrHigienizarDocProf_(docIn, modelo, titulo, docAnterior, padraoAutori
       y: isFinite(y) ? Math.max(0, Math.min(4000, Math.round(y))) : 0,
       w: isFinite(w) ? Math.max(160, Math.min(520, Math.round(w))) : 260,
       h: isFinite(h) ? Math.max(100, Math.min(420, Math.round(h))) : 150,
-      autoria: aut
+      autoria: aut,
+      citacoes: _qdrHigienizarCitacoesBloco_(bi.citacoes !== undefined ? bi.citacoes : (prev ? prev.citacoes : []))
     };
   });
 
@@ -16760,7 +17129,7 @@ function profSalvarQuadro(s, siglaPaciente, dados) {
   };
 }
 
-function _qdrNormalizarSaidaIa_(dadosJson, modelo, sessaoDataBR) {
+function _qdrNormalizarSaidaIa_(dadosJson, modelo, sessaoDataBR, corpusFonteOpt) {
   var d = dadosJson && typeof dadosJson === 'object' ? dadosJson : {};
   var info = QDR_CATALOGO_MODELOS[modelo] || QDR_CATALOGO_MODELOS.mapa_clinico;
   var titulo = _gasTxt_(_gasLimparVicioChatbot_(d.titulo || (info.nome + (sessaoDataBR ? ' — ' + sessaoDataBR : ''))), 160, false);
@@ -16770,15 +17139,26 @@ function _qdrNormalizarSaidaIa_(dadosJson, modelo, sessaoDataBR) {
     var bi = b && typeof b === 'object' ? b : {};
     var cat = _gasTxt_(bi.categoria || 'etapa', 40, false).toLowerCase();
     var corMap = { narrativa: 'indigo', crenca: 'teal', estrategia: 'blue', necessidade: 'green', valor: 'amber', gatilho: 'amber', pensamento: 'indigo', emocao: 'rose', comportamento: 'blue', consequencia: 'teal', problema: 'rose', predisponente: 'slate', precipitante: 'amber', perpetuador: 'indigo', protetor: 'green', antecedente: 'amber' };
+    var guia5PsPadrao = {
+      predisponente: 'O que tornou vulnerável antes do quadro?',
+      precipitante: 'O que desencadeou ou marcou o início?',
+      problema: 'Como a dificuldade principal se apresenta hoje?',
+      perpetuador: 'Que ciclos mantêm o problema hoje?',
+      protetor: 'Que forças, vínculos e recursos operam a favor?'
+    };
+    var instBase = _gasTxt_(_gasLimparVicioChatbot_(bi.instrucao || ''), 320, false);
+    if (!instBase && modelo === 'cinco_ps' && guia5PsPadrao[cat]) instBase = guia5PsPadrao[cat];
     return {
       id: _qdrIdItemValido_(bi.id) ? String(bi.id).trim() : ('b' + (i + 1)),
+      slot: _gasTxt_(bi.slot || '', 48, false),
       categoria: cat,
       titulo: _gasTxt_(_gasLimparVicioChatbot_(bi.titulo || ('Elemento ' + (i + 1))), 140, false),
-      instrucao: _gasTxt_(_gasLimparVicioChatbot_(bi.instrucao || ''), 320, false),
+      instrucao: instBase,
       texto_prof: _gasTxt_(_gasLimparVicioChatbot_(bi.conteudo || bi.texto_prof || ''), 2400, true),
       cor: corMap[cat] || (QDR_CORES_VALIDAS[bi.cor] ? bi.cor : 'indigo'),
       forma: (modelo === 'mapa_clinico' && cat === 'narrativa') ? 'elipse' : 'card',
-      autoria: 'ia'
+      autoria: 'ia',
+      citacoes: _qdrHigienizarCitacoesBloco_(bi.citacoes, corpusFonteOpt)
     };
   }).filter(function (b) { return b.titulo || b.texto_prof; });
   if (modelo === 'ciclo_manutencao' && blocosIa.length > 2) {
@@ -16818,15 +17198,44 @@ function _qdrNormalizarSaidaIa_(dadosJson, modelo, sessaoDataBR) {
         arestasIa.push({ id: 'a' + (arestasIa.length + 1), de: ultId, para: primId, rotulo: 'Realimenta' });
       }
     }
-  } else if (modelo === 'cinco_ps' && !arestasIa.length && blocosIa.length >= 2) {
-    var probIa = blocosIa.filter(function (b) { return b.categoria === 'problema' || /problema/i.test(b.titulo); })[0] || blocosIa[0];
-    var idxAr5 = 1;
-    blocosIa.forEach(function (b) {
-      if (b !== probIa) {
-        var r5 = b.categoria === 'predisponente' ? 'Vulnerabilidade' : (b.categoria === 'precipitante' ? 'Disparo' : (b.categoria === 'perpetuador' ? 'Mantém' : (b.categoria === 'protetor' ? 'Protege' : 'Influencia')));
-        arestasIa.push({ id: 'a' + (idxAr5++), de: b.id, para: probIa.id, rotulo: r5 });
+  } else if (modelo === 'cinco_ps' && blocosIa.length >= 2) {
+    var catsNaoProbIa = ['predisponente', 'precipitante', 'perpetuador', 'protetor'];
+    var probIa = blocosIa.filter(function (b) { return b.categoria === 'problema'; })[0] ||
+      blocosIa.filter(function (b) { return catsNaoProbIa.indexOf(b.categoria) === -1 && /problema/i.test(b.titulo); })[0] ||
+      blocosIa[0];
+    var predIa = blocosIa.filter(function (b) { return b !== probIa && b.categoria === 'predisponente'; })[0] ||
+      blocosIa.filter(function (b) { return b !== probIa && /predispon/i.test(b.titulo); })[0] || null;
+    var precIa = blocosIa.filter(function (b) { return b !== probIa && b.categoria === 'precipitante'; })[0] ||
+      blocosIa.filter(function (b) { return b !== probIa && /precipit/i.test(b.titulo); })[0] || null;
+    var perpIa = blocosIa.filter(function (b) { return b !== probIa && b.categoria === 'perpetuador'; })[0] ||
+      blocosIa.filter(function (b) { return b !== probIa && /perpetu|mantened/i.test(b.titulo); })[0] || null;
+    var protIa = blocosIa.filter(function (b) { return b !== probIa && b.categoria === 'protetor'; })[0] ||
+      blocosIa.filter(function (b) { return b !== probIa && /protet|for[cç]a/i.test(b.titulo); })[0] || null;
+    if (!arestasIa.length) {
+      var idxAr5 = 1;
+      if (predIa && precIa) {
+        arestasIa.push({ id: 'a' + (idxAr5++), de: predIa.id, para: precIa.id, rotulo: 'Vulnerabiliza' });
+        arestasIa.push({ id: 'a' + (idxAr5++), de: precIa.id, para: probIa.id, rotulo: 'Desencadeia' });
+      } else {
+        if (predIa) arestasIa.push({ id: 'a' + (idxAr5++), de: predIa.id, para: probIa.id, rotulo: 'Vulnerabiliza' });
+        if (precIa) arestasIa.push({ id: 'a' + (idxAr5++), de: precIa.id, para: probIa.id, rotulo: 'Desencadeia' });
       }
-    });
+      if (perpIa) arestasIa.push({ id: 'a' + (idxAr5++), de: perpIa.id, para: probIa.id, rotulo: 'Mantém' });
+      if (protIa) arestasIa.push({ id: 'a' + (idxAr5++), de: protIa.id, para: probIa.id, rotulo: 'Protege' });
+      blocosIa.forEach(function (b) {
+        if (b !== probIa && b !== predIa && b !== precIa && b !== perpIa && b !== protIa) {
+          arestasIa.push({ id: 'a' + (idxAr5++), de: b.id, para: probIa.id, rotulo: 'Influencia' });
+        }
+      });
+    } else if (predIa && precIa) {
+      // Evita cruzamento desnecessario de predisponente -> problema por cima de precipitante no eixo horizontal
+      arestasIa = arestasIa.map(function (a) {
+        if (a.de === predIa.id && a.para === probIa.id && !arestasIa.some(function (x) { return x.de === predIa.id && x.para === precIa.id; })) {
+          return { id: a.id, de: predIa.id, para: precIa.id, rotulo: a.rotulo || 'Vulnerabiliza' };
+        }
+        return a;
+      });
+    }
   } else if (modelo === 'abc' && !arestasIa.length && blocosIa.length >= 2) {
     var rotsAbc = ['Ocasiona', 'Produz', 'Orienta alternativa'];
     for (var iaIdx = 0; iaIdx < blocosIa.length - 1; iaIdx++) {
@@ -16840,6 +17249,18 @@ function _qdrNormalizarSaidaIa_(dadosJson, modelo, sessaoDataBR) {
     });
   }
   _qdrCalcularLayoutDeterministico_(modelo, blocosIa, arestasIa);
+  if (modelo === 'temas_sessao' && arestasIa.length > 1 && blocosIa.length >= 4) {
+    var xPorIdT = {};
+    blocosIa.forEach(function (b) { xPorIdT[b.id] = b.x; });
+    var ultBlT = blocosIa[blocosIa.length - 1];
+    var ehUltSintT = ultBlT && (ultBlT.categoria === 'valor' || ultBlT.categoria === 'estrategia' || /pr[oó]ximos passos|combinado|s[ií]ntese/i.test(String(ultBlT.titulo || '')));
+    // Remove arestas horizontais caoticas entre colunas paralelas distintas (mantem apenas fluxo vertical da coluna e convergencia na sintese)
+    var filtradasT = arestasIa.filter(function (a) {
+      if (ehUltSintT && (a.para === ultBlT.id || a.de === ultBlT.id)) return true;
+      return xPorIdT[a.de] === xPorIdT[a.para];
+    });
+    if (filtradasT.length) arestasIa = filtradasT;
+  }
   return _qdrHigienizarDocProf_({
     foco_terapeutico: foco,
     orientacao_paciente: orient,
@@ -16890,12 +17311,35 @@ function _qdrPersistirNovoQuadroIa_(controle, profId, sig, sessaoId, modelo, env
   return { ok: true, quadro: _qdrMontarMeta_(linhaIa), doc: docNorm };
 }
 
+function _qdrMontarCorpusCitacaoSessao_(notasPublicas, transcricaoTxt) {
+  var partes = [];
+  (Array.isArray(notasPublicas) ? notasPublicas : []).forEach(function (n) {
+    if (!n) return;
+    if (n.titulo) partes.push(String(n.titulo));
+    if (n.texto) partes.push(String(n.texto));
+  });
+  if (transcricaoTxt) partes.push(String(transcricaoTxt));
+  return partes.join('\n');
+}
+
 function _qdrPersistirBatchIa_(controle, profId, sig, jobRow, dadosJson) {
   var modelo = _qdrModeloInfo_(jobRow.modelo) ? jobRow.modelo : 'mapa_clinico';
   var ses = _qdrSessaoDoPaciente_(controle, sig, jobRow.sessao_id);
   if (!ses) return { ok: false, codigo: 'sessao_inativa', erro: 'A sessão deixou de estar ativa antes da conclusão do quadro.' };
+  var notasBatch = _notasAtivas_(controle, sig)[ses.id];
+  var notasPubBatch = [];
+  if (notasBatch && Array.isArray(notasBatch.blocos)) {
+    notasBatch.blocos.forEach(function (b) {
+      if (!b || _iaBlocoEhPrivado_(b)) return;
+      var tp = _iaHtmlParaTextoPlano_(b.h);
+      if (tp) notasPubBatch.push({ titulo: String(b.t || ''), texto: tp });
+    });
+  }
+  var pacBatch = buscarPaciente(sig);
+  var fonteBatch = _iaLerTextoSessao_(controle, sig, ses.id, jobRow.envio_id || '', _profNomeCompleto_(profId), _pacienteNomeParaDiar_(pacBatch));
+  var corpusBatch = _qdrMontarCorpusCitacaoSessao_(notasPubBatch, fonteBatch && fonteBatch.ok ? fonteBatch.texto : '');
   var dataBR = (ses && ses.data) ? _ageDataBR_(ses.data) : '';
-  var docNorm = _qdrNormalizarSaidaIa_(dadosJson, modelo, dataBR);
+  var docNorm = _qdrNormalizarSaidaIa_(dadosJson, modelo, dataBR, corpusBatch);
   if (!docNorm) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da IA veio sem blocos válidos para montar o quadro.' };
   var envioRef = String(jobRow.id || '').replace(/^ia-/, '') || jobRow.id;
   return _qdrPersistirNovoQuadroIa_(controle, profId, sig, jobRow.sessao_id, modelo, envioRef, docNorm);
@@ -16925,7 +17369,7 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
   var notasPublicas = [];
   if (notasSalvas && Array.isArray(notasSalvas.blocos)) {
     notasSalvas.blocos.forEach(function (b) {
-      if (!b || b.p === true) return;
+      if (!b || _iaBlocoEhPrivado_(b)) return;
       var txtPlano = _iaHtmlParaTextoPlano_(b.h);
       if (txtPlano) notasPublicas.push({ titulo: String(b.t || ''), texto: txtPlano });
     });
@@ -16939,9 +17383,9 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
 
   var guiaTopologia = {
     mapa_clinico: 'Estruture 1 bloco central principal com categoria "narrativa" (eixo central da sessão) e de 4 a 6 blocos satélites nas categorias "crenca", "estrategia", "necessidade" ou "valor", conectados do bloco central para os satélites com verbos curtos nas arestas.',
-    temas_sessao: 'Estruture de 3 a 5 blocos temáticos independentes e concisos (categoria "narrativa") representando os temas trabalhados na sessão, com conexões de rótulos curtos (máximo de 20 caracteres, verbos ou relações diretas sem frases longas) para um bloco de próximos passos práticos (categoria "valor" ou "estrategia").',
+    temas_sessao: 'Organize de 2 a 3 colunas temáticas verticais paralelas: para cada tema trabalhado na sessão, crie 1 bloco principal (categoria "narrativa", ex.: "Tema 1 — ...") conectado verticalmente a 1 subcard clínico tipado (categoria "pensamento", "emocao", "comportamento", "crenca" ou "necessidade") e faça os subcards convergirem para 1 bloco final de próximos passos práticos (categoria "valor" ou "estrategia"). Não crie arestas cruzando horizontalmente entre colunas distintas; mantenha rótulos de setas com máximo de 20 caracteres.',
     ciclo_manutencao: 'Estruture de 4 a 6 elos do ciclo mantenedor em ordem sequencial circular fechada (b1 -> b2 -> ... -> bN -> b1, nas categorias "gatilho", "pensamento", "emocao", "comportamento", "consequencia"), com rótulos curtos nas setas ("Ativa", "Intensifica", "Leva a", "Gera", "Realimenta"). NÃO inclua bloco "Onde quebrar o ciclo" e NÃO puxe nem sugira itens externos ao relato e às notas da sessão.',
-    cinco_ps: 'Estruture exatamente os 5 blocos canônicos da Formulação dos 5 Ps (Weerasekera, 1996; Macneil et al., 2012): "Problema atual" (categoria "problema"), "Fatores predisponentes" (categoria "predisponente"), "Fatores precipitantes" (categoria "precipitante"), "Fatores perpetuadores" (categoria "perpetuador") e "Fatores protetores e forças" (categoria "protetor"), com arestas partindo dos 4 quadrantes para o "Problema atual".',
+    cinco_ps: 'Estruture exatamente os 5 blocos canônicos da Formulação dos 5 Ps (Weerasekera, 1996; Macneil et al., 2012) sobre o eixo evolutivo horizontal (Antes -> No início -> Hoje | A favor): "Fatores predisponentes" (categoria "predisponente") -> "Fatores precipitantes" (categoria "precipitante") -> "Problema atual" (categoria "problema"), acompanhado de "Fatores perpetuadores" (categoria "perpetuador" -> "Problema atual", rótulo "Mantém") e "Fatores protetores e forças" (categoria "protetor" -> "Problema atual", rótulo "Protege"), preenchendo em `instrucao` uma pergunta-guia clínica concisa para cada bloco.',
     abc: 'Estruture os 4 blocos da Análise Funcional ABC (Skinner, 1953; Hanley et al., 2003): "A — Antecedentes e contexto" (categoria "antecedente") -> "B — Comportamento observado" (categoria "comportamento") -> "C — Consequências (curto e longo prazo)" (categoria "consequencia") -> "Função e alternativa funcional" (categoria "estrategia"), conectados sequencialmente por arestas.'
   }[modelo] || ('Estruture de 4 a 7 blocos clínicos conectados coerentes com o procedimento "' + infoMod.nome + '" (' + infoMod.ref + ').');
 
@@ -16961,7 +17405,8 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
     '3. PROIBIDO fechar diagnóstico nosológico CID-10, CID-11 ou DSM-5-TR.',
     '4. PROIBIDO sugerir prescrição, introdução, ajuste ou suspensão de medicação psiquiátrica (atuação exclusiva médica; mantenha 100% dentro das intervenções psicológicas do CFP).',
     '5. PROIBIDO inventar sexo, gênero, idade ou fatos ausentes dos insumos. PROIBIDO encerrar com frases de chatbot.',
-    '6. Nos rótulos das conexões (`arestas[].rotulo`), escreva apenas verbos ou relações curtas e diretas com no máximo 20 caracteres (ex.: "Ativa", "Protege rotina", "Sustenta meta", "Reduz alerta"), sem frases longas.'
+    '6. Nos rótulos das conexões (`arestas[].rotulo`), escreva apenas verbos ou relações curtas e diretas com no máximo 20 caracteres (ex.: "Ativa", "Protege rotina", "Sustenta meta", "Reduz alerta"), sem frases longas.',
+    '7. CITAÇÕES RASTREÁVEIS PARA O PSICÓLOGO (`blocos[].citacoes`): quando um bloco se apoiar em fala literal curta da `transcricao_sessao` ou trecho objetivo de `notas_nao_privadas`, inclua até 2 itens curtos em `citacoes` (`referencia`: ex. "Transcrição da sessão" ou título do bloco público; `trecho`: excerto literal conciso <= 160 caracteres, sem nome próprio do paciente). Se não houver excerto literal direto, retorne `citacoes: []`.'
   ].join('\n');
 
   var esquema = {
@@ -16981,7 +17426,18 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
             categoria: { type: 'string' },
             titulo: { type: 'string' },
             instrucao: { type: 'string' },
-            conteudo: { type: 'string' }
+            conteudo: { type: 'string' },
+            citacoes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['trecho'],
+                properties: {
+                  referencia: { type: 'string' },
+                  trecho: { type: 'string' }
+                }
+              }
+            }
           }
         }
       },
@@ -17035,7 +17491,8 @@ function profGerarQuadroIa(s, siglaPaciente, dados) {
 
   var resp = _iaChamarGemini_(instrucao, payloadIa, esquema, modeloClinicoQ);
   if (!resp.ok) return resp;
-  var docNorm = _qdrNormalizarSaidaIa_(resp.dados, modelo, dataBR);
+  var corpusAgora = _qdrMontarCorpusCitacaoSessao_(notasPublicas, fonte && fonte.ok ? fonte.texto : '');
+  var docNorm = _qdrNormalizarSaidaIa_(resp.dados, modelo, dataBR, corpusAgora);
   if (!docNorm) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da IA veio incompleta para montar o quadro.' };
   var pers = _qdrPersistirNovoQuadroIa_(alvo.controle, alvo.profissionalId, sig, sessao.id, modelo, envioId, docNorm);
   if (!pers.ok) return pers;
@@ -17752,7 +18209,7 @@ function _copMontarContextoBrutoPaciente_(alvo, sig, pergunta) {
     var blocosPub = [];
     for (var bi = 0; bi < nt.blocos.length; bi++) {
       var b = nt.blocos[bi];
-      if (!b || b.p === true || b.p === 1 || /^(true|1|sim)$/i.test(String(b.p || '').trim())) continue; // BLINDAGEM ABSOLUTA DE PRIVADA
+      if (!b || _iaBlocoEhPrivado_(b)) continue; // BLINDAGEM CANONICA ABSOLUTA DE PRIVADA (VAC-003 / VAC-023)
       var txtPub = hig(_copNotaHtmlParaTextoPublico_(b.h || ''), 2400).trim();
       if (!txtPub) continue;
       blocosPub.push({
@@ -17888,6 +18345,7 @@ function _copMontarContextoBrutoPaciente_(alvo, sig, pergunta) {
 
   // 7. Metas GAS (ABA_PLANOS_GAS + ABA_RESPOSTAS_GAS via _gasCalcularSerie_)
   var planosGasCtx = [];
+  var planosEntidades = [];
   var abaPG = _ageAba_(alvo.controle, ABA_PLANOS_GAS, COLUNAS_PLANOS_GAS, false);
   if (abaPG) {
     var abaRG = _ageAba_(alvo.controle, ABA_RESPOSTAS_GAS, COLUNAS_RESPOSTAS_GAS, false);
@@ -17935,6 +18393,7 @@ function _copMontarContextoBrutoPaciente_(alvo, sig, pergunta) {
       }
       var dIniIso = _iaDataIsoDeQualquer_(plano.data_inicio);
       var dAlvIso = _iaDataIsoDeQualquer_(plano.data_alvo);
+      planosEntidades.push({ id: String(plano.id || ''), titulo: hig(plano.titulo || 'Plano GAS', 160), status: String(plano.status || 'ativo') });
       planosGasCtx.push({
         titulo: hig(plano.titulo || 'Plano GAS', 160),
         status: String(plano.status || 'ativo'),
@@ -17991,11 +18450,20 @@ function _copMontarContextoBrutoPaciente_(alvo, sig, pergunta) {
 
   // 8. Mapas Terapeuticos (ABA_QUADROS_CLINICOS) + resumo da grade_semanal quando houver
   var mapasCtx = [];
+  var mapasEntidades = [];
   var abaQ = _ageAba_(alvo.controle, ABA_QUADROS_CLINICOS, COLUNAS_QUADROS_CLINICOS, false);
   if (abaQ) {
     _ageLer_(abaQ).filter(function (q) { return _siglaChave_(q.sigla) === sig && !q.apagado_em; }).forEach(function (q) {
       var metaQ = _qdrMontarMeta_(q);
       var dtUpIso = _iaDataIsoDeQualquer_(metaQ.atualizado_em);
+      mapasEntidades.push({
+        id: String(metaQ.id || ''),
+        sessao_id: String(metaQ.sessao_id || ''),
+        titulo: hig(metaQ.titulo, 160),
+        modelo: metaQ.modelo,
+        modelo_nome: metaQ.modelo_nome,
+        data_br: dtUpIso ? _ageDataBR_(dtUpIso) : ''
+      });
       var itemQ = {
         titulo: hig(metaQ.titulo, 160),
         modelo: metaQ.modelo,
@@ -18053,6 +18521,12 @@ function _copMontarContextoBrutoPaciente_(alvo, sig, pergunta) {
 
   return {
     _nomesPii: nomesPii,
+    _entidades: {
+      sessoesRealizadas: sessoesRealizadas,
+      planosGas: planosEntidades,
+      mapas: mapasEntidades,
+      escalasAplicadas: Object.keys(escalasPorInst)
+    },
     dados: {
       sessoes: {
         total_realizadas: sessoesRealizadas.length,
@@ -18108,6 +18582,7 @@ function profLerCopilotoChats(s, siglaPaciente, dados) {
       papel: (m && m.papel === 'profissional') ? 'profissional' : 'assistente',
       texto: String((m && m.texto) || ''),
       fontes_citadas: Array.isArray(m && m.fontes_citadas) ? m.fontes_citadas : [],
+      instrumentos_sugeridos: Array.isArray(m && m.instrumentos_sugeridos) ? m.instrumentos_sugeridos : [],
       chips_followup: Array.isArray(m && m.chips_followup) ? m.chips_followup : [],
       modelo_ia: String((m && m.modelo_ia) || ''),
       criado_em: String((m && m.criado_em) || '')
@@ -18116,7 +18591,224 @@ function profLerCopilotoChats(s, siglaPaciente, dados) {
   return { ok: true, chat: _copMontarMetaCliente_(row), mensagens: msgs };
 }
 
-function _copNormalizarRespostaIa_(dadosBrutos, perguntaOriginal) {
+var AUTO_GRUPOS_CATALOGO = {
+  neg_sit_tipo_interpessoais: 'Situações desagradáveis · Interpessoais',
+  neg_sit_tipo_desempenho: 'Situações desagradáveis · Desempenho e demandas',
+  neg_sit_tipo_solidao: 'Situações desagradáveis · Solidão e distanciamento',
+  neg_sit_tipo_perda: 'Situações desagradáveis · Perda e frustração',
+  neg_sit_tipo_internas: 'Situações desagradáveis · Vivências internas',
+  neg_emo_tristeza: 'Emoções desagradáveis · Tristeza',
+  neg_emo_ansiedade: 'Emoções desagradáveis · Ansiedade',
+  neg_emo_raiva: 'Emoções desagradáveis · Raiva e irritação',
+  neg_emo_culpa: 'Emoções desagradáveis · Culpa e vergonha',
+  neg_emo_ciume: 'Emoções desagradáveis · Ciúme e insegurança',
+  pos_emo_felicidade: 'Emoções agradáveis · Alegria e satisfação',
+  pos_emo_orgulho: 'Emoções agradáveis · Realização e orgulho',
+  pos_emo_conexao: 'Emoções agradáveis · Conexão e afeto',
+  pos_emo_calma: 'Emoções agradáveis · Calma e serenidade',
+  pos_emo_esperanca: 'Emoções agradáveis · Esperança',
+  neg_fis_ativacao: 'Sensações físicas (mal-estar) · Ativação autonômica',
+  neg_fis_desativacao: 'Sensações físicas (mal-estar) · Cansaço e baixa energia',
+  neg_fis_tensao: 'Sensações físicas (mal-estar) · Tensão muscular',
+  neg_fis_digestivas: 'Sensações físicas (mal-estar) · Desconforto gastrointestinal',
+  neg_fis_sono: 'Sensações físicas (mal-estar) · Alterações de sono',
+  pos_fis_calma: 'Sensações físicas (bem-estar) · Calma corporal',
+  pos_fis_energia: 'Sensações físicas (bem-estar) · Disposição e vitalidade',
+  pos_fis_relaxamento: 'Sensações físicas (bem-estar) · Relaxamento muscular',
+  pos_fis_digestivo: 'Sensações físicas (bem-estar) · Conforto físico',
+  pos_fis_atencao: 'Sensações físicas (bem-estar) · Presença e foco',
+  neg_pens_sobre_mim: 'Pensamentos desadaptativos · Autocrítica',
+  neg_pens_sobre_futuro: 'Pensamentos desadaptativos · Antecipação sobre o futuro',
+  neg_pens_sobre_outros: 'Pensamentos desadaptativos · Leitura sobre os outros',
+  neg_pens_cobranca: 'Pensamentos desadaptativos · Exigência e cobrança',
+  neg_pens_culpa: 'Pensamentos desadaptativos · Ruminação e culpa',
+  pos_pens_autocompaixao: 'Pensamentos adaptativos · Autocompaixão',
+  pos_pens_esperanca: 'Pensamentos adaptativos · Perspectiva construtiva',
+  pos_pens_confianca: 'Pensamentos adaptativos · Autoeficácia',
+  pos_pens_flexibilidade: 'Pensamentos adaptativos · Flexibilidade cognitiva',
+  pos_pens_responsabilidade: 'Pensamentos adaptativos · Agência e compromisso',
+  neg_comp_evitacao: 'Respostas desadaptativas · Evitação',
+  neg_comp_isolamento: 'Respostas desadaptativas · Isolamento',
+  neg_comp_reatividade: 'Respostas desadaptativas · Reatividade impulsiva',
+  neg_comp_entorpecimento: 'Respostas desadaptativas · Entorpecimento e fuga',
+  neg_comp_controle: 'Respostas desadaptativas · Hipercontrole e checagem',
+  pos_comp_enfrentamento: 'Respostas adaptativas · Enfrentamento gradual',
+  pos_comp_conexao: 'Respostas adaptativas · Busca de apoio e vínculo',
+  pos_comp_expressao: 'Respostas adaptativas · Expressão assertiva',
+  pos_comp_autocuidado: 'Respostas adaptativas · Autocuidado e rotina',
+  pos_comp_aceitacao: 'Respostas adaptativas · Aceitação e presença'
+};
+
+function _copResolverCodigoEscalaHomologada_(codBruto) {
+  var s = String(codBruto || '').trim();
+  if (!s) return '';
+  if (Object.prototype.hasOwnProperty.call(ESCALAS_MENU, s)) return s;
+  var up = s.toUpperCase();
+  var chaves = Object.keys(ESCALAS_MENU);
+  for (var i = 0; i < chaves.length; i++) {
+    var k = chaves[i];
+    if (k.toUpperCase() === up || ESCALAS_MENU[k].toUpperCase() === up) return k;
+  }
+  return '';
+}
+
+function _copValidarInstrumentosSugeridos_(raw) {
+  if (!Array.isArray(raw) || !raw.length) return [];
+  var vistos = Object.create(null);
+  var out = [];
+  for (var i = 0; i < raw.length && out.length < 3; i++) {
+    var it = raw[i];
+    if (!it || typeof it !== 'object') continue;
+    var tipoRaw = String(it.tipo || '').trim().toLowerCase();
+    var codRaw = String(it.codigo || '').trim();
+    var motivo = _copLimparEmojisEVocab_(it.motivo || '', 220, false);
+    if (!codRaw) continue;
+    var tipoFinal = '';
+    var codFinal = '';
+    var nomeFinal = '';
+    if (tipoRaw === 'escala' || (!tipoRaw && _copResolverCodigoEscalaHomologada_(codRaw))) {
+      codFinal = _copResolverCodigoEscalaHomologada_(codRaw);
+      if (!codFinal) continue;
+      tipoFinal = 'escala';
+      nomeFinal = codFinal;
+    } else if (tipoRaw === 'automonitoramento' || tipoRaw === 'auto' || (!tipoRaw && Object.prototype.hasOwnProperty.call(AUTO_GRUPOS_CATALOGO, codRaw.toLowerCase()))) {
+      var kAuto = codRaw.toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(AUTO_GRUPOS_CATALOGO, kAuto)) continue;
+      tipoFinal = 'automonitoramento';
+      codFinal = kAuto;
+      nomeFinal = AUTO_GRUPOS_CATALOGO[kAuto];
+    } else {
+      continue;
+    }
+    var chave = tipoFinal + '|' + codFinal;
+    if (vistos[chave]) continue;
+    vistos[chave] = true;
+    out.push({
+      tipo: tipoFinal,
+      codigo: codFinal,
+      rotulo: nomeFinal,
+      motivo: motivo || (tipoFinal === 'escala' ? 'Monitoramento psicométrico longitudinal pertinente aos relatos consultados.' : 'Acompanhamento estruturado entre sessões alinhado ao foco clínico.')
+    });
+  }
+  return out;
+}
+
+function _copNormalizarFonteCitada_(f, ctxBruto) {
+  if (!f) return null;
+  var ent = (ctxBruto && ctxBruto._entidades) || {};
+  var sesLista = Array.isArray(ent.sessoesRealizadas) ? ent.sessoesRealizadas : [];
+  var gasLista = Array.isArray(ent.planosGas) ? ent.planosGas : [];
+  var mapLista = Array.isArray(ent.mapas) ? ent.mapas : [];
+
+  var mod = '', dt = '', det = '', rot = '', tipoRaw = '', sidRaw = '', idRefRaw = '', codRaw = '';
+  if (typeof f === 'string') {
+    rot = _copLimparEmojisEVocab_(f, 180, false);
+    if (!rot) return null;
+    mod = rot;
+  } else if (typeof f === 'object') {
+    mod = _copLimparEmojisEVocab_(f.modulo || '', 60, false);
+    dt = _copLimparEmojisEVocab_(f.data || '', 32, false);
+    var mIso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dt);
+    if (mIso) dt = mIso[3] + '/' + mIso[2] + '/' + mIso[1];
+    det = _copLimparEmojisEVocab_(f.detalhe || '', 160, false);
+    rot = _copLimparEmojisEVocab_(f.rotulo || '', 180, false);
+    tipoRaw = String(f.tipo || '').trim().toLowerCase();
+    sidRaw = _copLimparEmojisEVocab_(f.sessao_id || '', 64, false);
+    idRefRaw = _copLimparEmojisEVocab_(f.id_ref || '', 64, false);
+    codRaw = _copLimparEmojisEVocab_(f.codigo || '', 64, false);
+  } else {
+    return null;
+  }
+  if (!mod && !det && !rot) return null;
+
+  var textoBusca = [tipoRaw, mod, rot, det, codRaw].filter(Boolean).join(' ');
+  var tiposValidos = { sessao: 1, escala: 1, gas: 1, mapa: 1, auto: 1, anamnese: 1 };
+  var tipo = tiposValidos[tipoRaw] ? tipoRaw : '';
+
+  var codigoEsc = _copResolverCodigoEscalaHomologada_(codRaw);
+  if (!codigoEsc) {
+    var chavesEsc = Object.keys(ESCALAS_MENU).sort(function (a, b) { return b.length - a.length; });
+    for (var ei = 0; ei < chavesEsc.length; ei++) {
+      var ce = chavesEsc[ei];
+      var ceRx = new RegExp('(?:^|[^A-Za-zÀ-ÖØ-öø-ÿ0-9])' + ce.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=[^A-Za-zÀ-ÖØ-öø-ÿ0-9]|$)', 'i');
+      if (ceRx.test(textoBusca)) { codigoEsc = ce; break; }
+    }
+  }
+
+  if (!tipo) {
+    if (/anamnese|cadastro cl[ií]nico/i.test(textoBusca)) tipo = 'anamnese';
+    else if (/\bgas\b|meta(?:s)?\b|t-score/i.test(textoBusca)) tipo = 'gas';
+    else if (/mapa|quadro|grade semanal|5\s*ps|ciclo|rpd|\babc\b/i.test(textoBusca)) tipo = 'mapa';
+    else if (/automonitoramento|humor|registro di[aá]rio/i.test(textoBusca)) tipo = 'auto';
+    else if (codigoEsc || /escala|invent[aá]rio|psicom[eé]tr/i.test(textoBusca)) tipo = 'escala';
+    else tipo = 'sessao';
+  }
+
+  var sessaoIdVal = '';
+  if (sidRaw && sesLista.some(function (s) { return s.id === sidRaw; })) {
+    sessaoIdVal = sidRaw;
+  }
+  if (!sessaoIdVal) {
+    var mNumSes = /sess[aã]o\s*#?\s*(\d+)/i.exec(textoBusca);
+    if (mNumSes) {
+      var numAlvo = parseInt(mNumSes[1], 10);
+      var sPorNum = sesLista.filter(function (s) { return s.numero === numAlvo; })[0];
+      if (sPorNum) {
+        sessaoIdVal = sPorNum.id;
+        if (!dt) dt = sPorNum.data_br || '';
+      }
+    }
+  }
+  if (!sessaoIdVal && dt && tipo === 'sessao') {
+    var sPorDt = sesLista.filter(function (s) { return s.data_br === dt; })[0];
+    if (sPorDt) sessaoIdVal = sPorDt.id;
+  }
+
+  var idRefVal = '';
+  if (tipo === 'gas') {
+    if (idRefRaw && gasLista.some(function (g) { return g.id === idRefRaw; })) idRefVal = idRefRaw;
+    else if (gasLista.length === 1) idRefVal = gasLista[0].id;
+  } else if (tipo === 'mapa') {
+    if (idRefRaw && mapLista.some(function (mp) { return mp.id === idRefRaw; })) {
+      idRefVal = idRefRaw;
+    } else if (mapLista.length === 1) {
+      idRefVal = mapLista[0].id;
+      if (!sessaoIdVal && mapLista[0].sessao_id) sessaoIdVal = mapLista[0].sessao_id;
+    } else if (mapLista.length > 1) {
+      var mpMatch = mapLista.filter(function (mp) {
+        return (mp.titulo && textoBusca.toLowerCase().indexOf(mp.titulo.toLowerCase()) !== -1) ||
+          (mp.modelo_nome && textoBusca.toLowerCase().indexOf(mp.modelo_nome.toLowerCase()) !== -1);
+      })[0];
+      if (mpMatch) {
+        idRefVal = mpMatch.id;
+        if (!sessaoIdVal && mpMatch.sessao_id) sessaoIdVal = mpMatch.sessao_id;
+      }
+    }
+  }
+
+  var codigoFinal = '';
+  if (tipo === 'escala' && codigoEsc) {
+    codigoFinal = codigoEsc;
+  } else if (tipo === 'auto' && codRaw && Object.prototype.hasOwnProperty.call(AUTO_GRUPOS_CATALOGO, codRaw.toLowerCase())) {
+    codigoFinal = codRaw.toLowerCase();
+  }
+
+  var modFinal = mod || (tipo === 'escala' ? (codigoFinal || 'Escalas') : (tipo === 'gas' ? 'Metas GAS' : (tipo === 'mapa' ? 'Mapa terapêutico' : (tipo === 'auto' ? 'Automonitoramento' : (tipo === 'anamnese' ? 'Anamnese' : 'Prontuário')))));
+  var rotFinal = rot || ([modFinal, dt].filter(Boolean).join(' · ') + (det ? (' — ' + det) : ''));
+
+  return {
+    tipo: tipo,
+    rotulo: rotFinal,
+    modulo: modFinal,
+    data: dt || '',
+    detalhe: det || '',
+    sessao_id: sessaoIdVal,
+    id_ref: idRefVal,
+    codigo: codigoFinal
+  };
+}
+
+function _copNormalizarRespostaIa_(dadosBrutos, perguntaOriginal, ctxBrutoOpt) {
   var d = dadosBrutos && typeof dadosBrutos === 'object' ? dadosBrutos : {};
   var sintese = _copLimparEmojisEVocab_(d.sintese_clinica || '', 12000, true);
   if (!sintese) return null;
@@ -18125,14 +18817,10 @@ function _copNormalizarRespostaIa_(dadosBrutos, perguntaOriginal) {
     titBase = _copLimparEmojisEVocab_(perguntaOriginal || 'Síntese transversal do prontuário', 72, false);
   }
   var fontes = (Array.isArray(d.fontes_citadas) ? d.fontes_citadas : []).slice(0, 14).map(function (f) {
-    var mod = _copLimparEmojisEVocab_(f && f.modulo, 60, false);
-    var dt = _copLimparEmojisEVocab_(f && f.data, 32, false);
-    var mIso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dt);
-    if (mIso) dt = mIso[3] + '/' + mIso[2] + '/' + mIso[1];
-    var det = _copLimparEmojisEVocab_(f && f.detalhe, 160, false);
-    if (!mod && !det) return null;
-    return { modulo: mod || 'Prontuário', data: dt || '', detalhe: det || '' };
+    return _copNormalizarFonteCitada_(f, ctxBrutoOpt);
   }).filter(Boolean);
+
+  var instrumentosSugeridos = _copValidarInstrumentosSugeridos_(d.instrumentos_sugeridos);
 
   var chips = (Array.isArray(d.chips_followup) ? d.chips_followup : []).map(function (c) {
     return _copLimparEmojisEVocab_(c, 120, false);
@@ -18147,7 +18835,13 @@ function _copNormalizarRespostaIa_(dadosBrutos, perguntaOriginal) {
       if (chips.indexOf(padroes[i]) === -1) chips.push(padroes[i]);
     }
   }
-  return { titulo_sugerido: titBase, sintese_clinica: sintese, fontes_citadas: fontes, chips_followup: chips };
+  return {
+    titulo_sugerido: titBase,
+    sintese_clinica: sintese,
+    fontes_citadas: fontes,
+    instrumentos_sugeridos: instrumentosSugeridos,
+    chips_followup: chips
+  };
 }
 
 /**
@@ -18223,7 +18917,8 @@ function profPerguntarProntuarioIa(s, siglaPaciente, dados) {
     '3. DATAS, DELTAS E SÉRIES CURTAS: escreva TODAS as datas exclusivamente no formato brasileiro dd/MM/yyyy (jamais AAAA-MM-DD). Use sempre sinal "+" explícito em variações e notas positivas (ex.: +1, +2, +8). Quando uma série de escala ou GAS tiver N <= 3 aplicações/avaliações, explicite cautela metodológica contra inferência prematura de tendência estável.',
     '4. RIGOR GAS E ESCALAS: respeite os T-Scores e escores pré-calculados pelo servidor sem recalculá-los. Na GAS, diferencie `t_inicial` da 1ª avaliação real, aponte `empates_t_score_com_perfis_invertidos` quando houver (o mesmo T-Score pode ocultar metas movendo-se em direções opostas) e descreva `repetida_anterior: true` como "manutenção da última nota conhecida (sem nova avaliação na data)". Nas escalas sem `faixa_oficial` no catálogo, analise apenas a direção e variação dos escores brutos, sem inventar pontos de corte ou percentis.',
     '5. TRAVA ÉTICA CFP ABSOLUTA: é ESTRITAMENTE PROIBIDO sugerir prescrição, introdução, suspensão ou ajuste de dose de medicação psiquiátrica. Mantenha 100% das considerações dentro da competência legal da Psicologia.',
-    '6. VOCABULÁRIO E ESTILO COGNIATIVO (AGENTS.md §5): use sempre "sessão" / "sessões" (NUNCA o termo médico ambulatorial proibido) e "Status" para o status da sessão. Zero emojis Unicode. Redija em português do Brasil com acentuação ortográfica impecável, estruturando `sintese_clinica` em parágrafos claros e/ou listas "- **Tópico:** ..." sem frases finais de chatbot ("Se precisar de mais alguma coisa...").'
+    '6. VOCABULÁRIO E ESTILO COGNIATIVO (AGENTS.md §5): use sempre "sessão" / "sessões" (NUNCA o termo médico ambulatorial proibido) e "Status" para o status da sessão. Zero emojis Unicode. Redija em português do Brasil com acentuação ortográfica impecável, estruturando `sintese_clinica` em parágrafos claros e/ou listas "- **Tópico:** ..." sem frases finais de chatbot ("Se precisar de mais alguma coisa...").',
+    '7. FONTES ACIONÁVEIS E RECOMENDAÇÃO DE CATÁLOGO HOMOLOGADO: em `fontes_citadas`, classifique cada fonte com `tipo` ("sessao" | "escala" | "gas" | "mapa" | "auto" | "anamnese"), citando número da sessão ("Sessão #N") e `data` (dd/MM/yyyy) ou `codigo` da escala quando aplicável. Em `instrumentos_sugeridos`, sugira de 0 a 3 instrumentos SOMENTE quando clinicamente pertinentes para avaliação ou monitoramento do caso, escolhendo EXCLUSIVAMENTE códigos exatos presentes em `catalogo_homologado` (`escalas` ou `automonitoramento_grupos`); nunca invente siglas nem escalas fora do catálogo.'
   ].join('\n');
 
   var esquema = {
@@ -18236,11 +18931,26 @@ function profPerguntarProntuarioIa(s, siglaPaciente, dados) {
         type: 'array',
         items: {
           type: 'object',
-          required: ['modulo', 'data', 'detalhe'],
+          required: ['tipo', 'modulo', 'data', 'detalhe'],
           properties: {
+            tipo: { type: 'string', enum: ['sessao', 'escala', 'gas', 'mapa', 'auto', 'anamnese'] },
+            rotulo: { type: 'string' },
             modulo: { type: 'string' },
             data: { type: 'string' },
-            detalhe: { type: 'string' }
+            detalhe: { type: 'string' },
+            codigo: { type: 'string' }
+          }
+        }
+      },
+      instrumentos_sugeridos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['tipo', 'codigo', 'motivo'],
+          properties: {
+            tipo: { type: 'string', enum: ['escala', 'automonitoramento'] },
+            codigo: { type: 'string' },
+            motivo: { type: 'string' }
           }
         }
       },
@@ -18255,12 +18965,16 @@ function profPerguntarProntuarioIa(s, siglaPaciente, dados) {
     tratamento_gramatical: tratPac,
     pergunta_profissional: perguntaHig,
     historico_conversa: historicoPrompt,
+    catalogo_homologado: {
+      escalas: Object.keys(ESCALAS_MENU),
+      automonitoramento_grupos: Object.keys(AUTO_GRUPOS_CATALOGO)
+    },
     prontuario_bruto: ctxBruto.dados
   };
 
   var respIa = _iaChamarGemini_(instrucao, payloadIa, esquema, modeloClinico);
   if (!respIa.ok) return respIa;
-  var norm = _copNormalizarRespostaIa_(respIa.dados, pergunta);
+  var norm = _copNormalizarRespostaIa_(respIa.dados, pergunta, ctxBruto);
   if (!norm) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da síntese clínica veio incompleta. Tente novamente.' };
 
   var agora = _lemAgora_();
@@ -18276,6 +18990,7 @@ function profPerguntarProntuarioIa(s, siglaPaciente, dados) {
     papel: 'profissional',
     texto: pergunta,
     fontes_citadas: [],
+    instrumentos_sugeridos: [],
     chips_followup: [],
     modelo_ia: '',
     criado_em: agora.carimbo
@@ -18286,6 +19001,7 @@ function profPerguntarProntuarioIa(s, siglaPaciente, dados) {
     papel: 'assistente',
     texto: norm.sintese_clinica,
     fontes_citadas: norm.fontes_citadas,
+    instrumentos_sugeridos: norm.instrumentos_sugeridos,
     chips_followup: norm.chips_followup,
     modelo_ia: String(respIa.modelo_usado || modeloClinico),
     criado_em: agora.carimbo
@@ -18369,8 +19085,9 @@ function profPerguntarProntuarioIa(s, siglaPaciente, dados) {
       id: m.id,
       papel: m.papel,
       texto: m.texto,
-      fontes_citadas: m.fontes_citadas,
-      chips_followup: m.chips_followup,
+      fontes_citadas: Array.isArray(m.fontes_citadas) ? m.fontes_citadas : [],
+      instrumentos_sugeridos: Array.isArray(m.instrumentos_sugeridos) ? m.instrumentos_sugeridos : [],
+      chips_followup: Array.isArray(m.chips_followup) ? m.chips_followup : [],
       modelo_ia: m.modelo_ia,
       criado_em: m.criado_em
     };

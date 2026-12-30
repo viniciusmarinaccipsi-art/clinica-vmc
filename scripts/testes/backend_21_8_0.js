@@ -107,7 +107,7 @@ tenta('A', () => {
   const vp = S('VERSAO_PACOTE');
   ok('A1 VERSAO_PACOTE >= 21.8.0, 143 acoes no doPost e 12 abas em _loteProntuario_',
     /^(21\.([89]|\d{2})\.\d+|2[2-9]\.\d+)(\.\d+)?$/.test(vp) &&
-    S('IA_VERSAO_PROMPT') === '1c1-v5' &&
+    /^1c1-v([5-9]|\d{2,})$/.test(S('IA_VERSAO_PROMPT')) &&
     S('IA_MODELO_CLINICO') === 'gemini-4-hydrogen' &&
     (src.match(/\n      case '/g) || []).length === 152 &&
     S('_loteProntuario_()').length === 12,

@@ -185,7 +185,7 @@ tenta('A', () => {
   const pub = S('ACOES_PUBLICAS');
 
   ok('A1 VERSAO_PACOTE >= 21.11.0.1, 151 ações no doPost e 12 abas preservadas em _loteProntuario_()',
-    /^(21\.11\.\d+(\.\d+)?|21\.1[2-9]\.\d+(\.\d+)?|2[2-9]\.\d+)/.test(S('VERSAO_PACOTE')) &&
+    /^(21\.(1[1-9]|[2-9]\d)\.\d+(\.\d+)?|2[2-9]\.\d+)/.test(S('VERSAO_PACOTE')) &&
     (src.match(/\n      case '/g) || []).length === 152 &&
     S('_loteProntuario_()').length === 12);
 

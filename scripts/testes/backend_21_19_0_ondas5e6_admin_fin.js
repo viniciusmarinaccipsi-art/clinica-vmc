@@ -168,8 +168,8 @@ function extrairFuncao(src, nome) {
      ============================================================ */
   const pingResp = h.post({ acao: 'ping' });
   const versao = pingResp && pingResp.versao_pacote;
-  ok('A1. VERSAO_PACOTE === 21.19.0 no ping e pareada na linha 2 de index-dev.html',
-    versao === '21.19.0' && indexSrc.split(/\r?\n/)[1].trim().endsWith('Pacote ' + versao + ' (30/12/2026) -->'),
+  ok('A1. VERSAO_PACOTE >= 21.19.0 no ping e pareada na linha 2 de index-dev.html',
+    /^21\.(19|[2-9]\d)\.\d+/.test(String(versao || '')) && indexSrc.split(/\r?\n/)[1].trim().includes('Pacote ' + versao + ' ('),
     versao);
 
   const casosDoPost = (codigoSrc.replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length;

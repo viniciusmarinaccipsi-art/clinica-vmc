@@ -160,9 +160,9 @@ h.memo(); h.aceite(P1, 'PROF_NP'); h.memo();
 console.log('A. Baseline Pacote 21.7.4 / D3');
 tenta('A', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'Código.js'), 'utf8').replace(/\r\n/g, '\n');
-  ok('A1 VERSAO_PACOTE >= 21.7.4, IA_VERSAO_PROMPT = 1c1-v5, IA_MODELO_CLINICO = gemini-4-hydrogen, 146 acoes e 12 abas',
+  ok('A1 VERSAO_PACOTE >= 21.7.4, IA_VERSAO_PROMPT >= 1c1-v5, IA_MODELO_CLINICO = gemini-4-hydrogen, 146 acoes e 12 abas',
     /^(21\.7\.([4-9]|\d{2})|21\.([89]|\d{2})\.\d+)(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
-    S('IA_VERSAO_PROMPT') === '1c1-v5' &&
+    /^1c1-v([5-9]|\d{2,})$/.test(S('IA_VERSAO_PROMPT')) &&
     S('IA_MODELO_PADRAO') === 'gemini-3.5-flash-lite' &&
     S('IA_MODELO_CLINICO') === 'gemini-4-hydrogen' &&
     (src.match(/\n      case '/g) || []).length === 152 &&
