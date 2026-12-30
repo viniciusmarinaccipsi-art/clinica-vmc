@@ -118,8 +118,8 @@ tenta('A. Paridade de versão, tem_senha booleano sem senha_hash e convite Docto
     linhasHtml[1].slice(-120));
   const casosDoPost = (srcCodigo.match(/\n      case '/g) || []).length;
   const abasLote = S('Object.keys(_loteProntuario_(planilhaDe(pastaProfId)))');
-  ok('A3. Mantidas 151 ações no doPost e 12 abas em _loteProntuario_() (0 ações/abas novas)',
-    casosDoPost === 151 && abasLote.length === 12,
+  ok('A3. 152 ações no doPost (com profArquivarAlertaCaixa) e 12 abas em _loteProntuario_()',
+    casosDoPost === 152 && abasLote.length === 12,
     { casosDoPost, abasLote: abasLote.length });
 
   // Cadastro Doctoralia recém-importado: sem anamnese e sem senha
@@ -167,9 +167,9 @@ tenta('A. Paridade de versão, tem_senha booleano sem senha_hash e convite Docto
 /* ============================================================
    B. OS-UX-07: 10 ABAS HORIZONTAIS ACESSÍVEIS, ANEL SVG, PORTAL & LGPD 10 ABAS
    ============================================================ */
-tenta('B. 10 abas role="tablist", teclado Arrow/Home/End, Anel SVG sem vermelho e PRT.ocultarDados nas 10 abas', () => {
-  ok('B1. Zero elementos/classes .prof-pv-mod-head órfãs em index-dev.html',
-    !html.includes('prof-pv-mod-head'));
+tenta('B. 10 cartões fechados por padrão <button class="prof-pv-mod-head" aria-expanded>, exclusividade 1-por-vez, teclado Arrow/Home/End, Anel SVG sem vermelho e PRT.ocultarDados nos 10 cartões', () => {
+  ok('B1. Cabeçalhos de cartão da Ficha usam <button type="button" class="prof-pv-mod-head"> acessível e zero #pacFichaTablist horizontal',
+    html.includes('class="prof-pv-mod-head"') && !html.includes('id="pacFichaTablist"'));
 
   // DOM leve para exercitar profRenderPaciente_, profAbrirAbaPaciente_, pacTabKeydown_ e repintura LGPD
   const els = {};
@@ -205,6 +205,8 @@ tenta('B. 10 abas role="tablist", teclado Arrow/Home/End, Anel SVG sem vermelho 
       el.hidden = /\bhidden\b/.test(attrsRaw);
       const mSel = /aria-selected="([^"]+)"/.exec(attrsRaw);
       if (mSel) el.attrs['aria-selected'] = mSel[1];
+      const mExp = /aria-expanded="([^"]+)"/.exec(attrsRaw);
+      if (mExp) el.attrs['aria-expanded'] = mExp[1];
       const mTab = /tabindex="([^"]+)"/.exec(attrsRaw);
       if (mTab) el.attrs.tabindex = mTab[1];
       const mDis = /aria-disabled="([^"]+)"/.exec(attrsRaw);
@@ -323,19 +325,20 @@ tenta('B. 10 abas role="tablist", teclado Arrow/Home/End, Anel SVG sem vermelho 
     'gasOcultoProf_', 'gasSensivel_', 'gasCardResumoHtml_', 'gasModCorpoHtml_', 'gasModuloPacienteHtml_',
     'qdrVoltaCodificar_', 'qdrMapaSessaoSomenteLeitura_', 'qdrCardResumoProfHtml_', 'qdrModuloCorpoHtml_', 'qdrModuloPacienteHtml_',
     'finPacCorpoHtml_', 'finPacModuloHtml_',
-    'pacNormalizarAbaFicha_', 'pacGarantirCargaAba_', 'profAbrirAbaPaciente_', 'pacTabKeydown_',
-    'pacAnelCompletudeHtml_', 'pacCardAcessoPortalHtml_', 'profBuildHeader_', 'profToggleModulo_',
+    'pacNormalizarAbaFicha_', 'pacGarantirCargaAba_', 'profDefinirCartaoFicha_', 'profAbrirAbaPaciente_', 'pacModKeydown_',
+    'pacAnelCompletudeHtml_', 'pacCardAcessoPortalHtml_', 'profBuildHeader_', 'prtCorpoFichaHtml_', 'pacBadgesFicha_', 'profToggleModulo_',
     'profRepintarPrivacidadeFicha_', 'profRenderPaciente_'
   ];
   ctxUI.PAC_FICHA_ABAS = [
-    ['info', 'Informações'], ['sessoes', 'Sessões'], ['escalas', 'Escalas'], ['gas', 'Metas GAS'], ['mapas', 'Mapas'],
-    ['auto', 'Automonitoramento'], ['lembretes', 'Lembretes'], ['arquivos', 'Arquivos'], ['anotacoes', 'Anotações'], ['financeiro', 'Financeiro']
+    ['dados', 'Dados Cadastrais'], ['prt', 'Prontuário'], ['anam', 'Anamnese'], ['auto', 'Automonitoramento'], ['escalas', 'Escalas e Inventários'],
+    ['gas', 'Metas Terapêuticas (GAS)'], ['mapas', 'Mapas Terapêuticos'], ['lembretes', 'Plano de lembretes'], ['sessoes', 'Histórico de sessões'], ['financeiro', 'Financeiro']
   ];
   ctxUI.PAC_FICHA_MAPA_LEGADO = {
-    dados: 'info', anam: 'info', info: 'info', his: 'sessoes', prt: 'sessoes', sessoes: 'sessoes',
+    dados: 'dados', info: 'dados',
+    prt: 'prt', prontuario: 'prt', arq: 'prt', arquivos: 'prt', anot: 'prt', anotacoes: 'prt',
+    anam: 'anam', anamnese: 'anam', auto: 'auto',
     esc: 'escalas', escalas: 'escalas', gas: 'gas', quadros: 'mapas', mapas: 'mapas',
-    auto: 'auto', lem: 'lembretes', lembretes: 'lembretes', arq: 'arquivos', arquivos: 'arquivos',
-    anot: 'anotacoes', anotacoes: 'anotacoes', fin: 'financeiro', financeiro: 'financeiro'
+    lem: 'lembretes', lembretes: 'lembretes', his: 'sessoes', sessoes: 'sessoes', fin: 'financeiro', financeiro: 'financeiro'
   };
   vm.createContext(ctxUI);
   vm.runInContext(fnsB.map(extrairFuncaoIndex).join('\n\n'), ctxUI);
@@ -402,49 +405,56 @@ tenta('B. 10 abas role="tablist", teclado Arrow/Home/End, Anel SVG sem vermelho 
 
   ctxUI.profRenderPaciente_('DOC1', respDoc);
   const htmlRender = containerPac.innerHTML;
-  const qtdTabs = (htmlRender.match(/role="tab"/g) || []).length;
-  const qtdPanels = (htmlRender.match(/role="tabpanel"/g) || []).length;
-  ok('B2. Ficha renderiza role="tablist" com exatamente 10 botões role="tab" e 10 role="tabpanel", cabeçalho persistente com #prtBtnRegistros e #prtBtnCopiloto',
-    htmlRender.includes('role="tablist"') &&
-    htmlRender.includes('aria-label="Seções do paciente"') &&
-    qtdTabs === 10 &&
-    qtdPanels === 10 &&
+  const qtdModHeads = (htmlRender.match(/class="prof-pv-mod-head"/g) || []).length;
+  const qtdModBodies = (htmlRender.match(/class="prof-pv-mod-body"/g) || []).length;
+  const todosFechadosIni = ctxUI.PAC_FICHA_ABAS.every(([idM]) =>
+    els['pacModBtn-' + idM] && els['pacModBtn-' + idM].getAttribute('aria-expanded') === 'false' &&
+    els['pacPanel-' + idM] && els['pacPanel-' + idM].hidden === true
+  );
+  ok('B2. Ficha renderiza exatamente 10 cartões <button class="prof-pv-mod-head"> todos fechados por padrão (aria-expanded="false"), cabeçalho persistente com #prtBtnRegistros e #prtBtnCopiloto',
+    qtdModHeads === 10 &&
+    qtdModBodies === 10 &&
+    todosFechadosIni &&
     htmlRender.includes('id="pacFichaSwDados"') &&
     htmlRender.includes('id="prtBtnRegistros"') &&
-    htmlRender.includes('id="prtBtnCopiloto"') &&
-    els['pacTab-info'].getAttribute('aria-selected') === 'true' &&
-    els['pacTab-info'].getAttribute('tabindex') === '0' &&
-    els['pacTab-sessoes'].getAttribute('aria-selected') === 'false' &&
-    els['pacTab-sessoes'].getAttribute('tabindex') === '-1' &&
-    els['pacPanel-info'].hidden === false &&
-    els['pacPanel-sessoes'].hidden === true,
-    { qtdTabs, qtdPanels });
+    htmlRender.includes('id="prtBtnCopiloto"'),
+    { qtdModHeads, qtdModBodies, todosFechadosIni });
 
-  // Teclado ArrowRight, ArrowLeft (wrap), End, Home
+  // Teclado ArrowDown, ArrowUp (wrap), Home, End entre os cabeçalhos dos 10 cartões + exclusividade mútua 1-por-vez
   let prevDefaultCount = 0;
   const evKey = k => ({ key: k, preventDefault() { prevDefaultCount++; } });
-  ctxUI.pacTabKeydown_(evKey('ArrowRight'), 'info');
-  const aposRight = els['pacTab-sessoes'].getAttribute('aria-selected') === 'true' && !els['pacPanel-sessoes'].hidden && els['pacPanel-info'].hidden;
-  ctxUI.pacTabKeydown_(evKey('ArrowLeft'), 'sessoes');
-  ctxUI.pacTabKeydown_(evKey('ArrowLeft'), 'info'); // wrap para financeiro
-  const aposWrapLeft = els['pacTab-financeiro'].getAttribute('aria-selected') === 'true' && !els['pacPanel-financeiro'].hidden;
-  ctxUI.pacTabKeydown_(evKey('Home'), 'financeiro');
-  const aposHome = els['pacTab-info'].getAttribute('aria-selected') === 'true' && !els['pacPanel-info'].hidden;
-  ctxUI.pacTabKeydown_(evKey('End'), 'info');
-  const aposEnd = els['pacTab-financeiro'].getAttribute('aria-selected') === 'true' && !els['pacPanel-financeiro'].hidden;
-  ok('B3. Teclado ArrowRight, ArrowLeft (com wrap), Home e End alterna aria-selected, tabindex, painel visível e VMC_NAV_MEM.abaPorSigla',
-    aposRight && aposWrapLeft && aposHome && aposEnd &&
+  ctxUI.pacModKeydown_(evKey('ArrowDown'), 'dados');
+  const focouPrt = docStub.activeElement === els['pacModBtn-prt'];
+  ctxUI.pacModKeydown_(evKey('ArrowUp'), 'prt');
+  ctxUI.pacModKeydown_(evKey('ArrowUp'), 'dados'); // wrap para financeiro
+  const focouWrapFin = docStub.activeElement === els['pacModBtn-financeiro'];
+  ctxUI.pacModKeydown_(evKey('Home'), 'financeiro');
+  const focouHome = docStub.activeElement === els['pacModBtn-dados'];
+  ctxUI.pacModKeydown_(evKey('End'), 'dados');
+  const focouEnd = docStub.activeElement === els['pacModBtn-financeiro'];
+  ctxUI.profAbrirAbaPaciente_('financeiro');
+  const abriuFin = els['pacModBtn-financeiro'].getAttribute('aria-expanded') === 'true' && !els['pacPanel-financeiro'].hidden;
+  ok('B3. Teclado ArrowDown, ArrowUp (com wrap), Home e End navega foco nos 10 cartões e profAbrirAbaPaciente_ atualiza VMC_NAV_MEM.abaPorSigla',
+    focouPrt && focouWrapFin && focouHome && focouEnd && abriuFin &&
     prevDefaultCount === 5 &&
     ctxUI.VMC_NAV_MEM.abaPorSigla.DOC1 === 'financeiro',
-    { aposRight, aposWrapLeft, aposHome, aposEnd, prevDefaultCount });
+    { focouPrt, focouWrapFin, focouHome, focouEnd, abriuFin, prevDefaultCount });
 
-  // Aliases legados profToggleModulo_
+  // Aliases legados profToggleModulo_ + exclusividade mútua (abrir outro fecha o anterior; clicar no aberto fecha todos)
   ctxUI.profToggleModulo_('esc');
-  const aliasEsc = els['pacTab-escalas'].getAttribute('aria-selected') === 'true' && !els['pacPanel-escalas'].hidden;
+  const aliasEsc = els['pacModBtn-escalas'].getAttribute('aria-expanded') === 'true' &&
+    !els['pacPanel-escalas'].hidden &&
+    els['pacModBtn-financeiro'].getAttribute('aria-expanded') === 'false' &&
+    els['pacPanel-financeiro'].hidden === true;
   ctxUI.profToggleModulo_('quadros');
-  const aliasMapas = els['pacTab-mapas'].getAttribute('aria-selected') === 'true' && !els['pacPanel-mapas'].hidden;
-  ok('B4. Alias retrocompatível profToggleModulo_("esc"/"quadros") direciona às abas Escalas e Mapas sem órfãos',
-    aliasEsc && aliasMapas);
+  const aliasMapas = els['pacModBtn-mapas'].getAttribute('aria-expanded') === 'true' &&
+    !els['pacPanel-mapas'].hidden &&
+    els['pacModBtn-escalas'].getAttribute('aria-expanded') === 'false' &&
+    els['pacPanel-escalas'].hidden === true;
+  ctxUI.profToggleModulo_('mapas'); // clicar no cartão aberto fecha-o (0 abertos)
+  const fechouTodos = ctxUI.PAC_FICHA_ABAS.every(([idM]) => els['pacModBtn-' + idM].getAttribute('aria-expanded') === 'false' && els['pacPanel-' + idM].hidden === true);
+  ok('B4. Exclusividade mútua 1-por-vez e aliases retrocompatíveis profToggleModulo_("esc"/"quadros") abrem 1 cartão por vez e fecham ao clicar novamente',
+    aliasEsc && aliasMapas && fechouTodos);
 
   // Anel SVG de Completude (0% / parcial / 100%) sem vermelho decorativo
   const anelVazio = ctxUI.pacAnelCompletudeHtml_({ nome_cadastro: 'X', anamnese_preenchida: false, contato: {} });

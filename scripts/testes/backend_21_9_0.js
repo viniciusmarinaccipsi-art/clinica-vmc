@@ -126,7 +126,7 @@ tenta('A', () => {
   const cat = S('QDR_CATALOGO_MODELOS');
   ok('A1 VERSAO_PACOTE >= 21.9.0, 146 ações no doPost e 12 abas em _loteProntuario_() preservadas',
     /^(21\.(9\.\d+|\d{2}\.\d+)|2[2-9]\.\d+)(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
-    (src.match(/\n      case '/g) || []).length === 151 &&
+    (src.match(/\n      case '/g) || []).length === 152 &&
     S('_loteProntuario_()').length === 12);
   ok('A2 Formulação dos 5 Ps e Mapa Livre Colaborativo nomeados com precisão no catálogo',
     cat.cinco_ps.nome === 'Formulação dos 5 Ps' &&

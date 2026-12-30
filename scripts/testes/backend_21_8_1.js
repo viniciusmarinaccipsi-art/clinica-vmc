@@ -162,7 +162,7 @@ tenta('A', () => {
   const pub = S('ACOES_PUBLICAS');
   ok('A1 VERSAO_PACOTE >= 21.8.1, 146 acoes no doPost, 12 abas em _loteProntuario_ e 13 colunas em COLUNAS_ARQUIVOS_COMP',
     /^(21\.(8\.[1-9]|9\.\d+|\d{2}\.\d+)|2[2-9]\.\d+)(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
-    (src.match(/\n      case '/g) || []).length === 151 &&
+    (src.match(/\n      case '/g) || []).length === 152 &&
     S('_loteProntuario_()').length === 12 &&
     colsArq.length === 13 &&
     colsArq[12] === 'compartilhado_paciente',

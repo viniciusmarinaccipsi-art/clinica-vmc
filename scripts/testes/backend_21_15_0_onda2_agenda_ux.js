@@ -256,7 +256,7 @@ tenta('A. Paridade de versão e contratos', () => {
   const casosDoPost = (srcCodigo.match(/\n      case '/g) || []).length;
   const abasLote = S('Object.keys(_loteProntuario_(planilhaDe(pastaProfId)))');
   ok('A3. Mantidas 151 ações no doPost e 12 abas em _loteProntuario_() (0 ações/abas novas)',
-    casosDoPost === 151 && abasLote.length === 12,
+    casosDoPost === 152 && abasLote.length === 12,
     { casosDoPost, abasLote: abasLote.length });
 
   const grade = [1, 2, 3, 4, 5, 6].map(d => ({ dia_semana: d, hora_inicio: '08:00', hora_fim: '19:00', modalidade: 'ambas', ativo: 'sim' }));

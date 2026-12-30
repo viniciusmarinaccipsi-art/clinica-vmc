@@ -293,7 +293,7 @@ console.log('\nA. Baseline Pacote 21.12.0, Contratos Intocados & Schema Saúde_R
 tenta('A', () => {
   ok('A1 VERSAO_PACOTE >= 21.12.0, 151 ações no doPost e 12 abas em _loteProntuario_()',
     /^21\.(1[2-9]|[2-9]\d)\./.test(S('VERSAO_PACOTE')) &&
-    (FONTE_CODIGO.match(/\n      case '/g) || []).length === 151 &&
+    (FONTE_CODIGO.match(/\n      case '/g) || []).length === 152 &&
     S('_loteProntuario_()').length === 12);
 
   ok('A2 Invariantes estáticas preservadas: 1 getOAuthToken, 1 LockService.getScriptLock e 3 MailApp.sendEmail',

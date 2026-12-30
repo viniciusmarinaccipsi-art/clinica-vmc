@@ -161,7 +161,7 @@ tenta('A', () => {
     secArq21131.length > 200 &&
     !reEmoji.test(secArq21131) &&
     !/\bconsultas?\b/i.test(secArq21131) &&
-    (srcCod.match(/\n      case '/g) || []).length === 151 &&
+    (srcCod.match(/\n      case '/g) || []).length === 152 &&
     S('_loteProntuario_()').length === 12,
     { vp: S('VERSAO_PACOTE') });
 

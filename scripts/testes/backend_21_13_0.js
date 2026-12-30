@@ -119,7 +119,7 @@ console.log('\nA. Baseline Pacote 21.13.0, Contratos Intocados & Frente 6 (docs/
   ok('A1 VERSAO_PACOTE >= 21.13.0, paridade linha 2 index-dev.html, 151 ações e 12 abas',
     /^(21\.(1[3-9]|[2-9]\d)\.\d+|2[2-9]\.\d+)(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
     /Pacote 21\.13\.0 \(\d{2}\/\d{2}\/\d{4}\)/.test(l2) &&
-    (FONTE_CODIGO.match(/\n      case '/g) || []).length === 151 &&
+    (FONTE_CODIGO.match(/\n      case '/g) || []).length === 152 &&
     S('_loteProntuario_()').length === 12);
 
   const diff21130 = FONTE_ARQ.slice(FONTE_ARQ.indexOf('## Pacote 21.13.0'));
