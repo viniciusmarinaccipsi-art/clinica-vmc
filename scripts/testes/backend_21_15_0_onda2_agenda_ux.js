@@ -247,9 +247,11 @@ const sReal = uid('sreal'), sAgHoje = uid('saghoje'), sAgFut = uid('sagfut'), sF
 
 tenta('A. Paridade de versão e contratos', () => {
   const ping = h.post({ acao: 'ping' });
-  ok('A1. VERSAO_PACOTE === 21.15.0.1 no ping do Código.js', ping && ping.ok === true && ping.versao_pacote === '21.15.0.1', ping);
-  ok('A2. Linha 2 de index-dev.html termina com Pacote 21.15.0.1 (30/12/2026) -->',
-    /Pacote 21\.15\.0\.1 \(30\/12\/2026\) -->$/.test(linhasHtml[1].trim()),
+  ok('A1. VERSAO_PACOTE >= 21.15.0.1 no ping do Código.js',
+    ping && ping.ok === true && /^(21\.(1[5-9]|[2-9]\d)\.\d+|2[2-9]\.\d+)(\.\d+)?$/.test(ping.versao_pacote),
+    ping);
+  ok('A2. Linha 2 de index-dev.html termina com Pacote <VERSAO_PACOTE> (dd/mm/aaaa) -->',
+    new RegExp('Pacote ' + String((ping && ping.versao_pacote) || '').replace(/\./g, '\\.') + ' \\(\\d{2}/\\d{2}/\\d{4}\\) -->$').test(linhasHtml[1].trim()),
     linhasHtml[1].slice(-120));
   const casosDoPost = (srcCodigo.match(/\n      case '/g) || []).length;
   const abasLote = S('Object.keys(_loteProntuario_(planilhaDe(pastaProfId)))');

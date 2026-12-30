@@ -115,7 +115,8 @@
 // Pacote 21.12.0 (OS Motor 3 — Guardiao Interno) — Faxina de audios de colegas em lixeira 30d desacoplada do monitorarPing_ (E5), estorno de cota diaria com clamp >= 0, silencio noturno 22h00-06h59 BRT nas retentativas, expurgo seletivo >7d em ScriptProperties, gatilho dominical 03h30 BRT de backup (E3) e 4 heartbeats Zero-PII em Saude_Robos (E14) (29/12/2026)
 // Pacote 21.13.0 — Pos-Sessao 19: #gasAvalModal passo a passo com N/A e Partida rapida, #profLemForm multi-recurso (dados.itens sob 1 _comTrava_) e dia explicito semanal, temas_sessao grade 2x2 + anti-colisao .qdr-edge-label, correcoes PDF E1..E10 (220 DPI, Zero-PII), Arquivos Compartilhados desacoplado de Anotacoes Complementares, corte temporal <= fimDaSessao(s) (VAC-024) e integridade da evolucao/escalas (29/12/2026)
 // Pacote 21.13.1 — Polimento de barras multi-botoes com cascata mobile unificada (Debito 8.110), ajustes geometricos >= 44px e contencao da Anamnese + Escape 1:1 central (Debito 8.109), interpretacao clinica IA de escalas a partir de n >= 1 aplicacao (transversal n=1 / longitudinal n>=2) com modalidade criado_por Autorrelato x Heteroavaliacao no input_hash (Achado #10) e sintese em 3a pessoa na visao do profissional com ficha Como interpretar? e Baixar PDF Familia 5A (Achado #11) (29/12/2026)
-var VERSAO_PACOTE = '21.15.0.1';
+// Pacote 21.16.0 — Onda 3 UX Completa: Ficha do Paciente em 10 abas horizontais acessiveis role="tablist" com Anel SVG de Completude, Card Acesso ao Portal (tem_senha booleano em lerDadosPaciente, convite Doctoralia sem exigir anamnese) e Card Ultima sessao sem Privada (OS-UX-07) + congelamento historico T-Score/DeltaT, Continuidade da sessao anterior na Preparacao, profPreCarregar_ top 12 (Debito 8.92), profInicioAutoRefresh_ 180 s (Debito 8.94) e carona P2-RES-1 (30/12/2026)
+var VERSAO_PACOTE = '21.16.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -3302,6 +3303,7 @@ function lerDadosPaciente(s, siglaPaciente) {
   return {
     ok: true,
     ativo: _ativoParaCliente_(paciente.ativo), // Pacote 13.5; 18.1.2: sempre 'Sim' ou 'Nao'
+    tem_senha: !!String(paciente.senha_hash || '').trim(), // Pacote 21.16.0 (OS-UX-07): status booleano sem expor senha_hash
     anamnese_preenchida: anamnese.length > 0,
     anamnese: anamnese.length > 0 ? anamnese[0] : null,
     automonitoramento: automonitoramento,
