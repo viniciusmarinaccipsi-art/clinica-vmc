@@ -261,7 +261,7 @@ tenta('R', () => {
   const antes = G.chamadas.length;
   ok('R1 crachá de paciente recusado', pac(P1, 'profGerarNotasIA', { siglaPaciente: P1, dados: { sessao_id: s1, id_envio: uuid() } }).ok === false && pac(P1, 'profGerarEvolucaoIA', { siglaPaciente: P1, dados: { sessao_id: s1, id_envio: uuid() } }).ok === false);
   ok('R2 sessão de outro paciente recusada', prof('profGerarNotasIA', { siglaPaciente: P2, dados: { sessao_id: s1, id_envio: uuid() } }).ok === false);
-  ok('R3 sessão não realizada (agendada) recusada', prof('profGerarNotasIA', { siglaPaciente: P1, dados: { sessao_id: sAgendada, id_envio: uuid() } }).ok === false && prof('profGerarEvolucaoIA', { siglaPaciente: P1, dados: { sessao_id: sAgendada, id_envio: uuid() } }).ok === false);
+  ok('R3 Evolução IA recusada em sessão agendada (CFP) e Notas IA sem texto devolve sem_texto', prof('profGerarNotasIA', { siglaPaciente: P1, dados: { sessao_id: sAgendada, id_envio: uuid() } }).codigo === 'sem_texto' && prof('profGerarEvolucaoIA', { siglaPaciente: P1, dados: { sessao_id: sAgendada, id_envio: uuid() } }).ok === false);
   ok('R4 sessão sem texto para Notas devolve codigo sem_texto', prof('profGerarNotasIA', { siglaPaciente: P2, dados: { sessao_id: s3, id_envio: uuid() } }).codigo === 'sem_texto');
   ok('R5 nenhuma recusa chamou Gemini', G.chamadas.length === antes);
 });

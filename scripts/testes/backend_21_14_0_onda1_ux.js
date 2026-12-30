@@ -71,9 +71,11 @@ console.log('Pacote 21.14.0.1 — Onda 1 UX Completa + Hotfix VAC-026 (OS-UX-01.
    ============================================================ */
 tenta('A. Paridade de versão e contratos', () => {
   const ping = h.post({ acao: 'ping' });
-  ok('A1. VERSAO_PACOTE === 21.14.0.1 no ping do Código.js', ping && ping.ok === true && ping.versao_pacote === '21.14.0.1', ping);
-  ok('A2. Linha 2 de index-dev.html termina com Pacote 21.14.0.1 (30/12/2026) -->',
-    /Pacote 21\.14\.0\.1 \(30\/12\/2026\) -->$/.test(linhasHtml[1].trim()),
+  ok('A1. VERSAO_PACOTE >= 21.14.0 no ping do Código.js',
+    ping && ping.ok === true && /^(21\.(1[4-9]|[2-9]\d)\.\d+|2[2-9]\.\d+)(\.\d+)?$/.test(ping.versao_pacote),
+    ping);
+  ok('A2. Linha 2 de index-dev.html termina com Pacote <VERSAO_PACOTE> (dd/mm/aaaa) -->',
+    new RegExp('Pacote ' + String(ping && ping.versao_pacote || '').replace(/\./g, '\\.') + ' \\(\\d{2}/\\d{2}/\\d{4}\\) -->$').test(linhasHtml[1].trim()),
     linhasHtml[1].slice(-120));
   const abasLote = S('_loteProntuario_ ? Object.keys(_loteProntuario_(planilhaDe(pastaProfId))) : []');
   ok('A3. Mantidas 12 abas em _loteProntuario_()', Array.isArray(abasLote) && abasLote.length === 12, abasLote);
@@ -490,10 +492,10 @@ tenta('D. Frente 3 (OS-UX-03 — VMC_NAV_MEM e VMC_ROUTER)', () => {
    E. FRENTE 4 (OS-UX-04) — RASCUNHO 450 MS WHITELIST, 0 LOCALSTORAGE E SERVIDOR
    ============================================================ */
 tenta('E. Frente 4 (OS-UX-04 — Rascunho 450 ms + Whitelist + Servidor)', () => {
-  // Confirmar estaticamente que localStorage só é escrito para vmc_tema
+  // Confirmar estaticamente que localStorage só é escrito para preferências puras de UI (vmc_tema e vmc_cal_lat_recolhida)
   const escritasLocalStorage = html.match(/localStorage\.setItem\([^)]+\)/g) || [];
-  ok('E1. Zero escrita clínica em localStorage em todo o index-dev.html (apenas vmc_tema)',
-    escritasLocalStorage.length > 0 && escritasLocalStorage.every(x => x.includes("'vmc_tema'")),
+  ok('E1. Zero escrita clínica em localStorage em todo o index-dev.html (apenas vmc_tema e vmc_cal_lat_recolhida)',
+    escritasLocalStorage.length > 0 && escritasLocalStorage.every(x => x.includes("'vmc_tema'") || x.includes("'vmc_cal_lat_recolhida'")),
     escritasLocalStorage);
 
   const blocoRasc450 = extrairBlocoEntre('/* ---- OS-UX-04: Rascunho Contínuo 450 ms', '/* Fim do Pacote 21.8.2');

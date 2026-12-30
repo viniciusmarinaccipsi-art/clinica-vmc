@@ -169,7 +169,7 @@ tenta('B', () => {
 console.log('C. Recusas');
 tenta('C', () => {
   const antes = linhasN(), base = hist(P1).notas[sR].id;
-  ok('C1 sessão com falta e sessão futura', salvarN(P1, sF, '', TCC).ok === false && salvarN(P1, sFut, '', TCC).ok === false);
+  ok('C1 sessão com falta e sessão inexistente (21.15.0: agendada é aceita para preparo)', salvarN(P1, sF, '', TCC).ok === false && salvarN(P1, 'ses-inexistente-0001', '', TCC).ok === false);
   ok('C2 modelo desconhecido', salvarN(P1, sR, base, TCC, 'FREUD').ok === false);
   ok('C3 tudo vazio', salvarN(P1, sR, base, [{ k: 'summary', t: 'x', h: '<p> </p><br>', p: false }]).ok === false);
   ok('C4 chave inválida ou repetida', salvarN(P1, sR, base, [{ k: 'a b', t: 'x', h: 'y' }]).ok === false && salvarN(P1, sR, base, [{ k: 'a', t: 'x', h: 'y' }, { k: 'a', t: 'x', h: 'z' }]).ok === false);

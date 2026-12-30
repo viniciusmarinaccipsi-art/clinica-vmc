@@ -107,13 +107,15 @@ const P1 = novo('Paula Primeira', 'p1@exemplo.test');
 const P2 = novo('Pedro Segundo', 'p2@exemplo.test');
 prof('profSalvarGrade', { config: { duracao_slot_min: 60, antecedencia_min_horas: 24 }, grade: GRADE });
 irPara(2026, 11, 10, 9, 0);
-const sR = uuid(), sR2 = uuid(), sFut = uuid(), sQ = uuid();
+const sR = uuid(), sR2 = uuid(), sFut = uuid(), sFalta = uuid(), sQ = uuid();
 sessao(P1, { id: sR, data: '2026-11-18', hora: '10:00' });
 sessao(P1, { id: sR2, data: '2026-11-19', hora: '10:00' });
+sessao(P1, { id: sFalta, data: '2026-11-20', hora: '10:00' });
 sessao(P1, { id: sFut, data: '2026-12-09', hora: '10:00' });
 sessao(P2, { id: sQ, data: '2026-11-18', hora: '11:00' });
 irPara(2026, 11, 25, 14, 0);
 [sR, sR2, sQ].forEach(id => prof('profMarcarSituacao', { id: id, situacao: 'realizada', periodo: PER }));
+prof('profMarcarSituacao', { id: sFalta, situacao: 'falta', periodo: PER });
 
 console.log('A. Consentimento de gravação');
 let C1 = '';
@@ -187,7 +189,7 @@ tenta('D', () => {
   ok('D1 formato fora da lista (exe, zip, sem final)', ini(P1, sR, 'a.exe', 10).ok === false && ini(P1, sR, 'a.zip', 10).ok === false && ini(P1, sR, 'audio', 10).ok === false);
   ok('D2 áudio acima de 120 MB e texto acima de 10 MB; 120 MB exatos passam', ini(P1, sR, 'a.mp3', 120 * 1024 * 1024 + 1).ok === false && ini(P1, sR, 'a.pdf', 10 * 1024 * 1024 + 1).ok === false && ini(P1, sR, 'a.mp3', 120 * 1024 * 1024).ok === true);
   ok('D3 arquivo vazio', ini(P1, sR, 'a.txt', 0).ok === false);
-  ok('D4 sessão futura (agendada) e sessão de outro paciente', ini(P1, sFut, 'a.txt', 10).ok === false && ini(P1, sQ, 'a.txt', 10).ok === false);
+  ok('D4 sessão com falta (21.15.0: agendada é aceita) e sessão de outro paciente', ini(P1, sFalta, 'a.txt', 10).ok === false && ini(P1, sQ, 'a.txt', 10).ok === false);
   ok('D5 crachá de paciente', pac(P1, 'profEnvioIniciar', { siglaPaciente: P1, dados: { sessao_id: sR, nome: 'a.txt', tamanho: 10, id_envio: uuid() } }).ok === false);
   const semCons = ini(P2, sQ, 'a.wav', 10);
   ok('D6 áudio sem consentimento: recusa com o código sem_consentimento', semCons.ok === false && semCons.codigo === 'sem_consentimento', semCons);

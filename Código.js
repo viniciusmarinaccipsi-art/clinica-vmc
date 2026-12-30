@@ -115,7 +115,7 @@
 // Pacote 21.12.0 (OS Motor 3 — Guardiao Interno) — Faxina de audios de colegas em lixeira 30d desacoplada do monitorarPing_ (E5), estorno de cota diaria com clamp >= 0, silencio noturno 22h00-06h59 BRT nas retentativas, expurgo seletivo >7d em ScriptProperties, gatilho dominical 03h30 BRT de backup (E3) e 4 heartbeats Zero-PII em Saude_Robos (E14) (29/12/2026)
 // Pacote 21.13.0 — Pos-Sessao 19: #gasAvalModal passo a passo com N/A e Partida rapida, #profLemForm multi-recurso (dados.itens sob 1 _comTrava_) e dia explicito semanal, temas_sessao grade 2x2 + anti-colisao .qdr-edge-label, correcoes PDF E1..E10 (220 DPI, Zero-PII), Arquivos Compartilhados desacoplado de Anotacoes Complementares, corte temporal <= fimDaSessao(s) (VAC-024) e integridade da evolucao/escalas (29/12/2026)
 // Pacote 21.13.1 — Polimento de barras multi-botoes com cascata mobile unificada (Debito 8.110), ajustes geometricos >= 44px e contencao da Anamnese + Escape 1:1 central (Debito 8.109), interpretacao clinica IA de escalas a partir de n >= 1 aplicacao (transversal n=1 / longitudinal n>=2) com modalidade criado_por Autorrelato x Heteroavaliacao no input_hash (Achado #10) e sintese em 3a pessoa na visao do profissional com ficha Como interpretar? e Baixar PDF Familia 5A (Achado #11) (29/12/2026)
-var VERSAO_PACOTE = '21.14.0.1';
+var VERSAO_PACOTE = '21.15.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -9686,7 +9686,7 @@ function profSalvarNotas(s, siglaPaciente, dados) {
   var sessao = _ageLer_(_ageAba_(alvo.controle, ABA_SESSOES, COLUNAS_SESSOES, false)).filter(function (x) {
     return x.id === String(d.sessao_id).trim() && _siglaChave_(x.sigla) === sig && !_ageSemRegistro_(x);
   })[0];
-  if (!sessao || sessao.estado !== 'realizada') return { ok: false, erro: 'As notas só podem ser salvas em sessão com status Realizada.' };
+  if (!sessao || !_sessaoAceitaPreparoENotas_(sessao)) return { ok: false, erro: 'As notas só podem ser salvas em sessão Agendada ou Realizada.' };
   var entrada = Array.isArray(d.blocos) ? d.blocos : [];
   if (!entrada.length || entrada.length > NOTAS_BLOCOS_MAX) return { ok: false, erro: 'Parametros incompletos' };
   var blocos = [], algum = false, chaves = {};
@@ -9806,12 +9806,33 @@ function _enviosSessao_(controle, sig) {
   });
   return mapa;
 }
-/** 21.4: a sessao Realizada do paciente (ou null). */
+/** 21.4: a sessao Realizada do paciente (ou null) — uso estrito em Evolucao Profissional (CFP 001/2009). */
 function _envioSessaoRealizada_(controle, sig, sessaoId) {
   var x = _ageLer_(_ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false)).filter(function (y) {
     return y.id === String(sessaoId || '').trim() && _siglaChave_(y.sigla) === sig && !_ageSemRegistro_(y);
   })[0];
   return x && x.estado === 'realizada' ? x : null;
+}
+/** 21.15.0 (OS-UX-05 / UX-01): matriz estado x acao — aceita apenas 'agendada' (incl. '' legado na linha da aba Sessoes) ou 'realizada'; rejeita cancelada, falta, engano e _ageSemRegistro_. */
+function _sessaoAceitaPreparoENotas_(xOuEstado) {
+  if (xOuEstado && typeof xOuEstado === 'object') {
+    if (_ageSemRegistro_(xOuEstado)) return false;
+    var stRow = String(xOuEstado.estado || '').trim() || 'agendada';
+    return stRow === 'agendada' || stRow === 'realizada';
+  }
+  if (typeof xOuEstado === 'string') {
+    var stStr = xOuEstado.trim();
+    return stStr === 'agendada' || stStr === 'realizada';
+  }
+  return false;
+}
+function _envioSessaoAtiva_(controle, sig, sessaoId) {
+  var abaS = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
+  if (!abaS) return null;
+  var x = _ageLer_(abaS).filter(function (y) {
+    return y.id === String(sessaoId || '').trim() && _siglaChave_(y.sigla) === sig && !_ageSemRegistro_(y);
+  })[0];
+  return x && _sessaoAceitaPreparoENotas_(x) ? x : null;
 }
 /** 21.4: tipo pelo final do nome do arquivo: ['audio' | 'txt' | 'word' | 'pdf', mime] ou null. O que o navegador diz do arquivo nao vale. */
 function _envioTipo_(nome) {
@@ -9844,8 +9865,8 @@ function profEnvioIniciar(s, siglaPaciente, dados) {
   if (!alvo.ok) return alvo;
   var sig = _siglaChave_(alvo.sigla), envio = String(d.id_envio || '').trim();
   if (!_ageIdValido_(envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
-  var sessao = _envioSessaoRealizada_(alvo.controle, sig, d.sessao_id);
-  if (!sessao) return { ok: false, erro: 'O envio só pode ser feito em sessão com status Realizada.' };
+  var sessao = _envioSessaoAtiva_(alvo.controle, sig, d.sessao_id);
+  if (!sessao) return { ok: false, erro: 'O envio só pode ser feito em sessão Agendada ou Realizada.' };
   var tipo = _envioTipo_(d.nome);
   if (!tipo) return { ok: false, erro: 'Formato não aceito. Use MP3, M4A, WAV, OGG ou WebM para áudio, ou MD, TXT, Word ou PDF para texto.' };
   var total = parseInt(d.tamanho, 10);
@@ -10123,6 +10144,7 @@ function profExtrairEnvio(s, siglaPaciente, id) {
   if (!alvo.ok) return alvo;
   var sig = _siglaChave_(alvo.sigla), e = _envioDoPaciente_(alvo.controle, sig, id);
   if (!e || (e.linha.tipo !== 'word' && e.linha.tipo !== 'pdf')) return { ok: false, erro: 'Arquivo não encontrado.' };
+  if (!_envioSessaoAtiva_(alvo.controle, sig, e.linha.sessao_id)) return { ok: false, erro: 'Esta sessão está preservada somente para leitura.' };
   var lista = function () { return _enviosSessao_(alvo.controle, sig)[e.linha.sessao_id] || []; };
   if (e.linha.texto_id) return { ok: true, envios: lista() };
   var falhou = function () { return { ok: false, codigo: 'sem_texto', erro: 'Não foi possível tirar o texto deste arquivo. Ele continua anexado.', envios: lista() }; };
@@ -10169,6 +10191,7 @@ function profRemoverEnvio(s, siglaPaciente, id) {
   if (!alvo.ok) return alvo;
   var sig = _siglaChave_(alvo.sigla), e = _envioDoPaciente_(alvo.controle, sig, id);
   if (!e) return { ok: false, erro: 'Arquivo não encontrado.' };
+  if (!_envioSessaoAtiva_(alvo.controle, sig, e.linha.sessao_id)) return { ok: false, erro: 'Esta sessão está preservada somente para leitura.' };
   _ageGravar_(e.aba, COLUNAS_ENVIOS_SESSAO, e.linha.__linha, { removido_em: _lemAgora_().carimbo });
   return { ok: true, envios: _enviosSessao_(alvo.controle, sig)[e.linha.sessao_id] || [] };
 }
@@ -10746,8 +10769,8 @@ function profBuscarMeetSessao(s, siglaPaciente, dados) {
   if (!alvo.ok) return alvo;
   var sig = _siglaChave_(alvo.sigla), envio = String(d.id_envio || '').trim();
   if (!_ageIdValido_(envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
-  var sessao = _envioSessaoRealizada_(alvo.controle, sig, d.sessao_id);
-  if (!sessao) return { ok: false, erro: 'A busca no Meet só pode ser feita em sessão com status Realizada.' };
+  var sessao = _envioSessaoAtiva_(alvo.controle, sig, d.sessao_id);
+  if (!sessao) return { ok: false, erro: 'A busca no Meet só pode ser feita em sessão Agendada ou Realizada.' };
   var idLinha = 'en-' + envio;
   var abaExist = _ageAba_(alvo.controle, ABA_ENVIOS_SESSAO, COLUNAS_ENVIOS_SESSAO, false);
   if (abaExist && _ageLer_(abaExist).some(function (x) { return x.id === idLinha; })) {
@@ -11677,6 +11700,12 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
       apagarRemoto();
       return { ok: false, codigo: 'falha_ia', erro: 'O arquivo original não está mais disponível na sessão.' };
     }
+    if (!_envioSessaoAtiva_(controle, sig, envAlvo.linha.sessao_id)) {
+      reverterEnvioBatch();
+      gravarJob({ estado: 'falhou', erro: 'Sessão preservada somente para leitura.', concluido_em: _lemAgora_().carimbo });
+      apagarRemoto();
+      return { ok: false, codigo: 'sessao_inativa', erro: 'Esta sessão está preservada somente para leitura.' };
+    }
     if (String(jobRow.modelo || '').indexOf('txt:') === 0) {
       dadosJson.origem = String(jobRow.modelo).slice(4) || 'texto_ia';
       if (envAlvo.linha.tipo === 'txt' && envAlvo.linha.arquivo_id) {
@@ -11700,7 +11729,12 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
     }
     pacote = { diarizacao: pers.diarizacao, texto: pers.texto };
   } else if (alvo === 'evo') {
-    var ses = _envioSessaoRealizada_(controle, sig, jobRow.sessao_id) || { data: '', hora_inicio: '', modalidade: 'presencial' };
+    var ses = _envioSessaoRealizada_(controle, sig, jobRow.sessao_id);
+    if (!ses) {
+      gravarJob({ estado: 'falhou', erro: 'A evolução só pode ser gerada em sessão com status Realizada.', concluido_em: _lemAgora_().carimbo });
+      apagarRemoto();
+      return { ok: false, codigo: 'sessao_inativa', erro: 'A evolução só pode ser gerada em sessão com status Realizada.' };
+    }
     var dataBR = ses.data ? _ageDataBR_(ses.data) : '', hora = _lemHora_(ses.hora_inicio) || '', mod = ses.modalidade === 'online' ? 'on-line' : 'presencial';
     pacote = { campos: _iaEvoFormatar_(jobRow.tipo_sessao || 'Acompanhamento', dataBR, hora, mod, dadosJson) };
   } else if (alvo === 'gas_analise') {
@@ -11728,6 +11762,11 @@ function _iaConsultarUmBatch_(controle, profId, jobRow, consumir) {
     }
     pacote = { instrumento: persEsc.instrumento, analise: persEsc.analise };
   } else {
+    if (!_envioSessaoAtiva_(controle, sig, jobRow.sessao_id)) {
+      gravarJob({ estado: 'falhou', erro: 'As notas só podem ser geradas em sessão Agendada ou Realizada.', concluido_em: _lemAgora_().carimbo });
+      apagarRemoto();
+      return { ok: false, codigo: 'sessao_inativa', erro: 'As notas só podem ser geradas em sessão Agendada ou Realizada.' };
+    }
     var blocosAlvo = [];
     try { blocosAlvo = JSON.parse(jobRow.blocos_json || '[]'); } catch (eBl) { blocosAlvo = []; }
     pacote = { modelo: jobRow.modelo || 'TCC', blocos: _iaNotasFormatar_(blocosAlvo, dadosJson) };
@@ -11954,6 +11993,7 @@ function profTranscreverAudioIA(s, siglaPaciente, dados) {
 
   var ehAudio = e.linha.tipo === 'audio';
   var sessaoId = e.linha.sessao_id;
+  if (!_envioSessaoAtiva_(alvo.controle, sig, sessaoId)) return { ok: false, erro: 'Esta sessão está preservada somente para leitura.' };
   if (ehAudio) {
     if (e.linha.audio_expurgado_em) return { ok: false, erro: 'O áudio original já foi descartado após a confirmação da transcrição.' };
     var cons = _consentimentoSim_(alvo.controle, sig);
@@ -12139,6 +12179,7 @@ function profSalvarTranscricaoEnvio(s, siglaPaciente, dados) {
   if (!_ageIdValido_(d.envio_id) || !_ageIdValido_(d.id_envio)) return { ok: false, erro: 'Parametros incompletos' };
   var e = _envioDoPaciente_(alvo.controle, sig, d.envio_id);
   if (!e || (!e.linha.texto_id && !_meetEhImportacao_(e.linha))) return { ok: false, erro: 'Transcrição não encontrada.' };
+  if (!_envioSessaoAtiva_(alvo.controle, sig, e.linha.sessao_id)) return { ok: false, erro: 'Esta sessão está preservada somente para leitura.' };
   var diarIn = d.diarizacao && typeof d.diarizacao === 'object' ? d.diarizacao : {};
   if (e.linha.diarizacao_id && (!diarIn.origem || !diarIn.resumo_meet || !diarIn.alerta_integridade)) {
     var antDiar = _iaLerJsonBatch_(e.linha.diarizacao_id);
@@ -12815,6 +12856,7 @@ function _iaMedidasObjetivasSessao_(alvo, sig, sessao) {
   if (!alvo || !alvo.controle || !sessao || !sessao.data) return out;
   var antSessao = null;
   var reals = [];
+  var estaEmReals = false;
   try {
     var abaSes = _ageAba_(alvo.controle, ABA_SESSOES, COLUNAS_SESSOES, false);
     if (abaSes) {
@@ -12827,8 +12869,16 @@ function _iaMedidasObjetivasSessao_(alvo, sig, sessao) {
       });
       for (var i = 0; i < reals.length; i++) {
         if (reals[i].id === sessao.id) {
+          estaEmReals = true;
           if (i > 0) antSessao = reals[i - 1];
           break;
+        }
+      }
+      if (!estaEmReals && !antSessao && sessao.estado !== 'realizada' && reals.length) {
+        var chaveAlvo = String(sessao.data || '') + ' ' + _lemHora_(sessao.hora_inicio) + ' ' + String(sessao.id || '');
+        for (var rIdx = reals.length - 1; rIdx >= 0; rIdx--) {
+          var chaveCand = String(reals[rIdx].data || '') + ' ' + _lemHora_(reals[rIdx].hora_inicio) + ' ' + String(reals[rIdx].id || '');
+          if (chaveCand < chaveAlvo) { antSessao = reals[rIdx]; break; }
         }
       }
     }
@@ -12875,13 +12925,20 @@ function _iaMedidasObjetivasSessao_(alvo, sig, sessao) {
     return fimMs;
   };
   var antData = antSessao ? String(antSessao.data || '') : '';
+  var ehSesAgendada = !estaEmReals && (sessao.estado === 'agendada' || (!!sessao.__linha && String(sessao.estado || '').trim() === ''));
+  var agoraObjIa = ehSesAgendada ? _lemAgora_() : null;
+  var tetoDataSessao = (ehSesAgendada && agoraObjIa && agoraObjIa.data > sessao.data) ? agoraObjIa.data : sessao.data;
   var fimAtualMs = fimSessaoMs(sessao);
+  if (ehSesAgendada) {
+    var agoraMsIa = Date.now();
+    if (isNaN(fimAtualMs) || agoraMsIa > fimAtualMs) fimAtualMs = agoraMsIa;
+  }
   var antCorteMs = antSessao ? fimSessaoMs(antSessao) : null;
   var minIniIso = _iaDiasAntesIso_(sessao.data, 7);
   var minIniMs = minIniIso ? Date.parse(minIniIso + 'T00:00:00-03:00') : null;
 
   var dentroJanelaData = function (dataIso) {
-    if (!dataIso || dataIso > sessao.data) return false;
+    if (!dataIso || dataIso > tetoDataSessao) return false;
     if (antData) return antData < sessao.data ? dataIso > antData : dataIso === sessao.data;
     return !minIniIso || dataIso >= minIniIso;
   };
@@ -13021,8 +13078,8 @@ function profGerarNotasIA(s, siglaPaciente, dados) {
   if (!alvo.ok) return alvo;
   var sig = _siglaChave_(alvo.sigla);
   if (!_ageIdValido_(d.id_envio) || !_ageIdValido_(d.sessao_id)) return { ok: false, erro: 'Parametros incompletos' };
-  var sessao = _envioSessaoRealizada_(alvo.controle, sig, d.sessao_id);
-  if (!sessao) return { ok: false, erro: 'As notas só podem ser geradas em sessão com status Realizada.' };
+  var sessao = _envioSessaoAtiva_(alvo.controle, sig, d.sessao_id);
+  if (!sessao) return { ok: false, erro: 'As notas só podem ser geradas em sessão Agendada ou Realizada.' };
 
   var modelo = String(d.modelo || 'TCC').trim();
   var proprio = _modelosNotas_(alvo.controle, true).filter(function (m) { return m.id === modelo; })[0] || null;
@@ -14982,7 +15039,7 @@ function _qdrSessaoDoPaciente_(controle, sig, sessaoId) {
   var abaS = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
   if (!abaS) return null;
   return _ageLer_(abaS).filter(function (x) {
-    return x.id === id && _siglaChave_(x.sigla) === sig && !_ageSemRegistro_(x);
+    return x.id === id && _siglaChave_(x.sigla) === sig && _sessaoAceitaPreparoENotas_(x);
   })[0] || null;
 }
 
@@ -16494,6 +16551,9 @@ function profSalvarQuadro(s, siglaPaciente, dados) {
   if (!_qdrIdItemValido_(qid)) return { ok: false, erro: 'Identificador do quadro inválido.' };
   var existente = todasPac.filter(function (x) { return x.id === qid && !x.apagado_em; })[0];
   if (!existente) return { ok: false, codigo: 'nao_encontrado', erro: 'Quadro não encontrado.' };
+  if (existente.escopo === 'sessao' && existente.sessao_id && !_qdrSessaoDoPaciente_(alvo.controle, sig, existente.sessao_id)) {
+    return { ok: false, erro: 'Este quadro pertence a uma sessão cancelada ou com falta e está preservado somente para leitura.' };
+  }
 
   if (existente.ultimo_id_envio === envioId) {
     return {
@@ -16783,6 +16843,7 @@ function _qdrPersistirNovoQuadroIa_(controle, profId, sig, sessaoId, modelo, env
 function _qdrPersistirBatchIa_(controle, profId, sig, jobRow, dadosJson) {
   var modelo = _qdrModeloInfo_(jobRow.modelo) ? jobRow.modelo : 'mapa_clinico';
   var ses = _qdrSessaoDoPaciente_(controle, sig, jobRow.sessao_id);
+  if (!ses) return { ok: false, codigo: 'sessao_inativa', erro: 'A sessão deixou de estar ativa antes da conclusão do quadro.' };
   var dataBR = (ses && ses.data) ? _ageDataBR_(ses.data) : '';
   var docNorm = _qdrNormalizarSaidaIa_(dadosJson, modelo, dataBR);
   if (!docNorm) return { ok: false, codigo: 'falha_ia', erro: 'A resposta da IA veio sem blocos válidos para montar o quadro.' };
@@ -23028,7 +23089,7 @@ function _hojeVisao_(c, agora) {
   return (c.sessoes || []).filter(function (x) { return x.data === agora.data && x.estado !== 'cancelada'; })
     .map(function (x) {
       var p = c.pacs[_siglaChave_(x.sigla)], online = x.modalidade === 'online', agendada = x.estado === 'agendada' || x.estado === '';
-      return { id: x.id, nome: p ? p.nome : x.sigla, data: x.data, hora: _lemHora_(x.hora_inicio), modalidade: online ? 'online' : 'presencial',
+      return { id: x.id, sigla: x.sigla, nome: p ? p.nome : x.sigla, data: x.data, hora: _lemHora_(x.hora_inicio), modalidade: online ? 'online' : 'presencial',
         estado: agendada ? 'agendada' : x.estado, confirmada: !!x.confirmada_em, meet_link: (online && agendada) ? String(x.meet_link || '') : '' };
     }).sort(function (a, b) { return a.hora < b.hora ? -1 : (a.hora > b.hora ? 1 : 0); });
 }
