@@ -64,16 +64,16 @@ function extrairBlocoEntre(inicioStr, fimStr) {
   return html.slice(i, j);
 }
 
-console.log('Pacote 21.14.0 — Onda 1 UX Completa (OS-UX-01..04)');
+console.log('Pacote 21.14.0.1 — Onda 1 UX Completa + Hotfix VAC-026 (OS-UX-01..04)');
 
 /* ============================================================
    A. PARIDADE DE VERSÃO E CONTRATOS GERAIS
    ============================================================ */
 tenta('A. Paridade de versão e contratos', () => {
   const ping = h.post({ acao: 'ping' });
-  ok('A1. VERSAO_PACOTE === 21.14.0 no ping do Código.js', ping && ping.ok === true && ping.versao_pacote === '21.14.0', ping);
-  ok('A2. Linha 2 de index-dev.html termina com Pacote 21.14.0 (30/12/2026) -->',
-    /Pacote 21\.14\.0 \(30\/12\/2026\) -->$/.test(linhasHtml[1].trim()),
+  ok('A1. VERSAO_PACOTE === 21.14.0.1 no ping do Código.js', ping && ping.ok === true && ping.versao_pacote === '21.14.0.1', ping);
+  ok('A2. Linha 2 de index-dev.html termina com Pacote 21.14.0.1 (30/12/2026) -->',
+    /Pacote 21\.14\.0\.1 \(30\/12\/2026\) -->$/.test(linhasHtml[1].trim()),
     linhasHtml[1].slice(-120));
   const abasLote = S('_loteProntuario_ ? Object.keys(_loteProntuario_(planilhaDe(pastaProfId))) : []');
   ok('A3. Mantidas 12 abas em _loteProntuario_()', Array.isArray(abasLote) && abasLote.length === 12, abasLote);
@@ -89,8 +89,8 @@ tenta('B. Frente 1 (OS-UX-01)', () => {
     html.includes('<div class="app" role="main" id="conteudoPrincipal">'));
 
   const mCalAviso = /<div class="cal-vazio-aviso" id="calAvisoGrade"[^>]*>([\s\S]*?)<\/div>/.exec(html);
-  ok('B2. #calAvisoGrade usa <button type="button"> e zero tag <a> sem href',
-    !!mCalAviso && /<button type="button"[^>]*>Configurar a Grade de Atendimento<\/button>/.test(mCalAviso[1]) && !/<a\b/i.test(mCalAviso[1]),
+  ok('B2. #calAvisoGrade usa <button type="button" class="cal-aviso-acao"> e zero tag <a> sem href',
+    !!mCalAviso && /<button type="button" class="cal-aviso-acao"[^>]*>Configurar a Grade de Atendimento<\/button>/.test(mCalAviso[1]) && !/<a\b/i.test(mCalAviso[1]),
     mCalAviso && mCalAviso[1]);
 
   ok('B3. Chart.js carregado com atributo defer no <head>',
@@ -163,10 +163,10 @@ tenta('C. Frente 2 (OS-UX-02 — VMC_OVERLAY_STACK)', () => {
     idxEscListeners);
 
   // Simular árvore DOM real (body > [#topbar, #loadingOverlay, #sairFolha, div.app > [#sec-prof-paciente, #pacEdModal, #rrSubmodalInterpretar]])
-  function criarNo(id, tag, classes) {
+  function criarNo(id, tag, classes, preservarCaseTag) {
     const el = {
       id: id || '',
-      tagName: (tag || 'DIV').toUpperCase(),
+      tagName: preservarCaseTag ? String(tag || 'div') : (tag || 'DIV').toUpperCase(),
       hidden: false,
       inert: false,
       disabled: false,
@@ -224,6 +224,7 @@ tenta('C. Frente 2 (OS-UX-02 — VMC_OVERLAY_STACK)', () => {
   }
 
   const body = criarNo('body', 'BODY');
+  const svgSprite = body.appendChild(criarNo('svgSpriteGlobal', 'svg', [], true));
   const topbar = body.appendChild(criarNo('topbar', 'HEADER'));
   const loadingOv = body.appendChild(criarNo('loadingOverlay', 'DIV'));
   const sairFolha = body.appendChild(criarNo('sairFolha', 'DIV', ['folha-scrim']));
@@ -302,6 +303,41 @@ tenta('C. Frente 2 (OS-UX-02 — VMC_OVERLAY_STACK)', () => {
   ctxC.vmcOverlayReconciliarFechamentosSincrono_();
   ok('C6. Reconciliação após fechamento legado remove todo inert residual e devolve foco ao acionador',
     topbar.inert === false && secPac.inert === false && docSim.activeElement === btnEditar);
+
+  // 6. Em HTML5, <svg>.tagName é 'svg' minúsculo: jamais deve receber inert quando overlay filho de body abre
+  sairFolha.classList.add('show');
+  ctxC.vmcOverlayAbrir_('sairFolha', btnEditar);
+  const svgPermaneceuAtivo = svgSprite.inert === false && app.inert === true;
+  sairFolha.classList.remove('show');
+  ctxC.vmcOverlayReconciliarFechamentosSincrono_();
+  ok('C7. vmcOverlaySincronizarInert_ preserva <svg> com tagName minúsculo HTML5 sem inert',
+    svgPermaneceuAtivo && app.inert === false);
+
+  // 7. VAC-026 (P1): Carga fresca de PRT (sem jamais chamar prtEnvioZerar_()) inicia turnoEditIdx === -1 e retorna camada vazia ''
+  const blocoPrtDecl = extrairBlocoEntre('var PRT = {', 'var PRT_DIAS_ANTES =');
+  let secFresca = 'sec-anamnese';
+  const ctxPrtFresco = vm.createContext({
+    document: {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {}
+    },
+    window: { addEventListener: () => {}, crypto: { randomUUID: () => crypto.randomUUID() } },
+    secaoAtivaId: () => secFresca,
+    requestAnimationFrame: fn => fn(),
+    CSS: { escape: s => s }
+  });
+  vm.runInContext(blocoPrtDecl + '\n' + blocoOnda1, ctxPrtFresco);
+  const turnoInicial = vm.runInContext('PRT.envio.turnoEditIdx', ctxPrtFresco);
+  const camadaFrescaAnam = ctxPrtFresco.vmcQualCamadaAbertaAcimaFoco_(null);
+  vm.runInContext('PRT.envio.turnoEditIdx = 2;', ctxPrtFresco);
+  const camadaForaDoPrt = ctxPrtFresco.vmcQualCamadaAbertaAcimaFoco_(null);
+  secFresca = 'sec-prof-prontuario';
+  const camadaDentroDoPrt = ctxPrtFresco.vmcQualCamadaAbertaAcimaFoco_(null);
+  ok('C8. VAC-026: Carga fresca de PRT inicia turnoEditIdx === -1, retorna camada "" na Anamnese e exige sec-prof-prontuario ativa para prt_turno',
+    turnoInicial === -1 && camadaFrescaAnam === '' && camadaForaDoPrt === '' && camadaDentroDoPrt === 'prt_turno',
+    { turnoInicial, camadaFrescaAnam, camadaForaDoPrt, camadaDentroDoPrt });
 });
 
 /* ============================================================
@@ -331,7 +367,12 @@ tenta('D. Frente 3 (OS-UX-03 — VMC_NAV_MEM e VMC_ROUTER)', () => {
       replaceState(st, _t, url) { histStateAtual = st; histLog.push({ op: 'replace', st, url }); },
       back() { histLog.push({ op: 'back' }); }
     },
+    Promise,
     vmcNovoIdEnvio_: () => crypto.randomUUID(),
+    vmcOverlayTopoAtivoEl_: () => null,
+    vmcOverlayEstaAbertoDom_: () => false,
+    vmcRascElegivelContinuo_: () => false,
+    vmcRascFlushLocalAgora_: () => false,
     secaoAtivaId: () => secAtual,
     abrirSecao: id => { const ant = secAtual; secAtual = id; ctxD.vmcRouterAoAbrirSecao_(id, ant); },
     carregarSessao: () => null,
@@ -407,6 +448,42 @@ tenta('D. Frente 3 (OS-UX-03 — VMC_NAV_MEM e VMC_ROUTER)', () => {
     html.includes('id="prtBtnVerFicha"') &&
     html.includes('onclick="prtIrFichaPaciente_()"') &&
     html.includes('if (!(opcoes && opcoes.manterLista) && PRT.origemDiretaSecao)'));
+
+  // Testar idx === 0 modal aberto + fechado por Escape (remove entrada fantasma) e rearme de sentinela
+  sessaoProf = { sigla: 'VMC', token: 'tok' };
+  ctxD.vmcRouterResetarSessao_('sec-prof-dashboard');
+  secAtual = 'sec-prof-dashboard';
+  const backsAntes = histLog.filter(x => x.op === 'back').length;
+  ctxD.vmcRouterAoAbrirOverlay_('ageModal');
+  const idxAposAbrirOv = ctxD.VMC_ROUTER.idxAtual;
+  ctxD.vmcRouterAoFecharOverlay_('ageModal');
+  // Microtask dispara history.back() com silenciarPopstateDeIdx === idxAposAbrirOv
+  return Promise.resolve().then(() => {
+    const backsDepois = histLog.filter(x => x.op === 'back').length;
+    const silenciandoIdx = ctxD.VMC_ROUTER.silenciarPopstateDeIdx;
+    ctxD.vmcRouterOnPopstate_({ state: { vmcNonce: ctxD.VMC_NONCE_CARGA, idx: 0 } });
+    const voltouIdxZero = ctxD.VMC_ROUTER.idxAtual === 0 && ctxD.VMC_ROUTER.silenciarPopstateDeIdx === -1;
+
+    // Testar sentinela sujoNoDom no 1º input e rearme após fechar #sairFolha
+    secAtual = 'sec-anamnese';
+    ctxD.abrirSecao('sec-anamnese');
+    ctxD.VMC_ROUTER.sujoNoDom = true;
+    ctxD.vmcRouterArmarSentinelaFluxo_();
+    const sentinela1 = ctxD.VMC_ROUTER.sentinelaAtiva === true;
+    let abriuConfirmarSaida = 0;
+    ctxD.confirmarSaida = () => { abriuConfirmarSaida++; ctxD.vmcRouterAoAbrirOverlay_('sairFolha'); };
+    ctxD.vmcRouterOnPopstate_({ state: { vmcNonce: ctxD.VMC_NONCE_CARGA, idx: 1 } });
+    // Fechar sairFolha permanecendo no formulário -> rearma sentinela substituindo slot de overlay fechado via replaceState
+    ctxD.vmcRouterAoFecharOverlay_('sairFolha');
+    ctxD.vmcRouterArmarSentinelaFluxo_();
+    const sentinela2 = ctxD.VMC_ROUTER.sentinelaAtiva === true;
+    ctxD.vmcRouterOnPopstate_({ state: { vmcNonce: ctxD.VMC_NONCE_CARGA, idx: 1 } });
+
+    ok('D6. VAC-026: Modal fechado em idx === 0 limpa entrada fantasma e sentinela rearma abrindo #sairFolha no 1º e no 2º Back',
+      idxAposAbrirOv === 1 && backsDepois === backsAntes + 1 && silenciandoIdx === 1 && voltouIdxZero &&
+      sentinela1 && sentinela2 && abriuConfirmarSaida === 2,
+      { idxAposAbrirOv, backsAntes, backsDepois, silenciandoIdx, voltouIdxZero, sentinela1, sentinela2, abriuConfirmarSaida });
+  });
 });
 
 /* ============================================================
@@ -531,5 +608,7 @@ tenta('E. Frente 4 (OS-UX-04 — Rascunho 450 ms + Whitelist + Servidor)', () =>
     rLer);
 });
 
-console.log('\nResultado: ' + (passo - falhas) + '/' + passo + ' provas OK · falhas = ' + falhas);
-process.exit(falhas ? 1 : 0);
+Promise.resolve().then(() => Promise.resolve()).then(() => {
+  console.log('\nResultado: ' + (passo - falhas) + '/' + passo + ' provas OK · falhas = ' + falhas);
+  process.exit(falhas ? 1 : 0);
+});
