@@ -116,7 +116,8 @@
 // Pacote 21.13.0 — Pos-Sessao 19: #gasAvalModal passo a passo com N/A e Partida rapida, #profLemForm multi-recurso (dados.itens sob 1 _comTrava_) e dia explicito semanal, temas_sessao grade 2x2 + anti-colisao .qdr-edge-label, correcoes PDF E1..E10 (220 DPI, Zero-PII), Arquivos Compartilhados desacoplado de Anotacoes Complementares, corte temporal <= fimDaSessao(s) (VAC-024) e integridade da evolucao/escalas (29/12/2026)
 // Pacote 21.13.1 — Polimento de barras multi-botoes com cascata mobile unificada (Debito 8.110), ajustes geometricos >= 44px e contencao da Anamnese + Escape 1:1 central (Debito 8.109), interpretacao clinica IA de escalas a partir de n >= 1 aplicacao (transversal n=1 / longitudinal n>=2) com modalidade criado_por Autorrelato x Heteroavaliacao no input_hash (Achado #10) e sintese em 3a pessoa na visao do profissional com ficha Como interpretar? e Baixar PDF Familia 5A (Achado #11) (29/12/2026)
 // Pacote 21.16.0.1 — Hotfix pos-QA Onda 3 UX (VAC-028): bloqueio integral de finPacCorpoHtml_/finPacLer_ sob PRT.ocultarDados (P1-FIN-MASK), fim do bypass de profRepintarPrivacidadeFicha_ com #profLemForm/#profEdContatoEmail em aba oculta preservando rascunho em memoria (P1-LGPD-BYPASS), mascara prtSensivel_ + selo Somente leitura em qdrCardResumoProfHtml_ (P2-MAPAS-MASK / P2-QDR-BADGE), profissao/escolaridade/estado_civil em chavesPiiDireto (P2-ANAM-PROFISSAO) e prtTetoSessaoBrt_ alinhado ao fim da sessao realizada (P2-GAS-PREP-CORTE), sobre 21.16.0 (30/12/2026)
-var VERSAO_PACOTE = '21.17.0';
+// Pacote 21.17.0.1 — Hotfix pos-QA 21.17.0 (VAC-030): mascara LGPD integral nas 9/9 pastas do Clinical Inbox (incluindo href WhatsApp), breakpoint 1160px em Sessoes de hoje sem colapso em 920px, Object.create(null) em _caixaVistosMapa_ e outline limpo em titulos focados programaticamente, sobre 21.17.0 (30/12/2026)
+var VERSAO_PACOTE = '21.17.0.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -22322,17 +22323,17 @@ var ABA_CAIXA_VISTOS = 'Alertas_Caixa_Vistos';
 var COLUNAS_CAIXA_VISTOS = ['id_item', 'tipo', 'sigla', 'acao', 'registrado_em', 'profissional_id'];
 
 function _caixaVistosMapa_(controle) {
+  var mapa = Object.create(null);
   var aba = _finAba_(controle, ABA_CAIXA_VISTOS, false);
-  if (!aba) return {};
+  if (!aba) return mapa;
   var dados = _loteTomar_(aba);
   if (!dados) {
-    if (aba.getLastRow() < 2) return {};
+    if (aba.getLastRow() < 2) return mapa;
     dados = aba.getDataRange().getDisplayValues();
   }
-  if (!dados || dados.length < 2) return {};
+  if (!dados || dados.length < 2) return mapa;
   var cab = dados[0] || [], idxId = cab.indexOf('id_item'), idxAc = cab.indexOf('acao');
-  if (idxId < 0 || idxAc < 0) return {};
-  var mapa = {};
+  if (idxId < 0 || idxAc < 0) return mapa;
   for (var i = 1; i < dados.length; i++) {
     var row = dados[i] || [];
     var id = String(row[idxId] === undefined || row[idxId] === null ? '' : row[idxId]).trim();

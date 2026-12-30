@@ -211,6 +211,13 @@ tenta('B. Auditoria estática VAC-029 das 78 regras CSS, scrollbars thin e contr
     crRingClaro >= 3.0 && crRingEscuro >= 3.0 &&
     crThumbClaro >= 3.0 && crThumbEscuro >= 3.0,
     { crBtnClaro, crBtnEscuro, crRingClaro, crRingEscuro, crThumbClaro, crThumbEscuro });
+
+  const temBp1160 = /@media\s*\(min-width:\s*1160px\)\s*\{\s*\.stp-linha\.hoje-linha/.test(html) &&
+    /@media\s*\(max-width:\s*1159px\)\s*\{\s*\.stp-linha\.hoje-linha/.test(html);
+  const temFocusTitulo = /h1\[tabindex="-1"\]:focus[\s\S]*?outline:\s*none/.test(html);
+  ok('B5. VAC-030 (P1-HOJE-920 + Foco programático): breakpoint 1160px/1159px em .stp-linha.hoje-linha e outline: none em h1..h3[tabindex="-1"]',
+    temBp1160 && temFocusTitulo,
+    { temBp1160, temFocusTitulo });
 });
 
 /* ============================================================
@@ -384,13 +391,15 @@ tenta('D. Alertas_Caixa_Vistos + profArquivarAlertaCaixa, imutabilidade de Escal
   const rSemPrefixo = prof('profArquivarAlertaCaixa', { operacao: 'arquivar', id_item: 'LIVRE_SEM_SIGLA', tipo: 'alerta', sigla: P_CAIXA });
   const rDel = prof('profExcluirPaciente', { siglaPaciente: P_CAIXA, confirmacaoSigla: true });
   const iniPosDel = prof('profLerFinanceiro', { so: 'inicio' });
-  ok('D8. Hardening /claude-review: rejeita chaves de protótipo em profMarcarStatusLote, exige prefixo <SIGLA>| em id_item e limpa Alertas_Caixa_Vistos em profExcluirPaciente',
+  const mapaCru = S('_caixaVistosMapa_(planilhaDe(ctrl.id) || ctrl)');
+  ok('D8. Hardening /claude-review + VAC-030: rejeita chaves de protótipo em profMarcarStatusLote, Object.create(null) em _caixaVistosMapa_, exige prefixo <SIGLA>| em id_item e limpa Alertas_Caixa_Vistos em profExcluirPaciente',
     rProto.ok === false &&
     rSemPrefixo.ok === false &&
     rDel.ok === true &&
+    Object.getPrototypeOf(mapaCru) === null &&
     !iniPosDel.inicio.caixa_vistos[alerta1.id_alerta] &&
     abaVistos.getLastRow() === 1,
-    { rProto, rSemPrefixo, rDel, lastRowVistos: abaVistos.getLastRow() });
+    { rProto, rSemPrefixo, rDel, protoNull: Object.getPrototypeOf(mapaCru) === null, lastRowVistos: abaVistos.getLastRow() });
 });
 
 /* ============================================================
@@ -456,7 +465,11 @@ tenta('E. Motores frontend Clinical Inbox (9 pastas desktop/mobile + 4 KPIs + ST
     window: { get innerWidth() { return larguraTela; }, scrollY: 0, scrollTo() {}, matchMedia: () => ({ addEventListener() {} }) },
     document: docE,
     VMC_GERACAO_SESSAO: 1,
+    VMC_SITE_URL: 'https://viniciusmarinaccipsi-art.github.io/clinica-vmc/index-dev.html',
+    VMC_ICO_WHATS: '<svg></svg>',
     VMC_ICO_MAIL: '<svg></svg>',
+    ESC_ESCALAS: { 'PHQ-9': { nomeCompleto: 'PHQ-9' }, 'GAD-7': { nomeCompleto: 'GAD-7' } },
+    PROF_LEM_INI: { sigla: '', id: '', texto: '' },
     PROF_ATUALIZACOES_DIAS: 7,
     STP_DIAS: ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     PROF_SESSAO: { sigla: 'VMC', nome_completo: 'Vinícius Marinacci Cardim' },
@@ -512,18 +525,15 @@ tenta('E. Motores frontend Clinical Inbox (9 pastas desktop/mobile + 4 KPIs + ST
     },
     esc: s => String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     prtSensivel_: () => '************************',
-    profHomonimo_: () => '',
+    profHomonimo_: p => (p && p.email_homonimo) || '',
+    iniPrimeiroNome: s => String(s || '').trim().split(/\s+/)[0] || '',
+    ageModNome_: m => m === 'online' ? 'On-line' : 'Presencial',
     vmcNumeroDoItem_: s => String(s || '').replace(/\D+/g, ''),
     vmcHumorIcone: () => '<svg></svg>',
     iniDiasDesde: () => 1,
     iniTextoDias: () => 'há 1 dia',
     profEmailOk_: () => true,
-    lemOQue_: l => l.instrumento || l.tipo,
     lemDataBR_: s => s,
-    lemBotaoWhats_: () => '<a class="prof-lem-btn">WhatsApp</a>',
-    profLemLinhaHtml_: (p, l, t) => '<div>' + t + '</div>',
-    agePedidosHtml_: (p, id) => '<section class="prof-bloco" id="' + id + '">Pedidos:' + p.length + '</section>',
-    ageEventosHtml_: list => list.map(e => '<li>' + e.id + '</li>').join(''),
     stpHora_: hStr => hStr,
     stpDia_: dStr => dStr,
     finBRL_: v => 'R$ ' + (v / 100).toFixed(2),
@@ -539,7 +549,10 @@ tenta('E. Motores frontend Clinical Inbox (9 pastas desktop/mobile + 4 KPIs + ST
     'profInboxEhMobile_', 'profInboxGarantirMq_', 'profInboxSelecionarPasta_', 'profInboxAlternarAcordeao_',
     'profInboxKeydown_', 'profInboxContarResumo_', 'profRenderKpiStrip_', 'profInboxBadgeHtml_',
     'profInboxConteudoPastaHtml_', 'profRenderInicio_', 'profRenderAlertas_', 'profRenderAtualizacoes_',
-    'profRenderLembretesHoje_', 'profRenderAtrasados_', 'profRenderPedidos_', 'profRenderEventosAgenda_',
+    'lemOQue_', 'lemDetalhe_', 'lemLinkWhats_', 'lemBotaoWhats_', 'profLemLinhaHtml_',
+    'profRenderLembretesHoje_', 'profRenderAtrasados_',
+    'agePedidoTexto_', 'agePedidosHtml_', 'profRenderPedidos_',
+    'ageHaQuanto_', 'ageEventoTexto_', 'ageEventosHtml_', 'profRenderEventosAgenda_',
     'ageSalaBotoes_', 'hojeInicioHtml_', 'finInicioHtml_',
     'stpAlternarFila_', 'stpSelecionarTodasRealizadas_', 'stpLimparFilaLote_', 'stpInvalidarCachesSiglas_',
     'stpSalvarFilaLote_', 'stpInicioHtml_', 'pacBadgesFicha_'
@@ -619,6 +632,32 @@ tenta('E. Motores frontend Clinical Inbox (9 pastas desktop/mobile + 4 KPIs + ST
     badgesP1.sessoes && badgesP1.sessoes.txt.includes('status pendente') &&
     badgesP1.financeiro && badgesP1.financeiro.txt.includes('pendência'),
     badgesP1);
+
+  // 7) VAC-030 (P1-LGPD-INBOX): varredura completa das 9/9 pastas reais sob PRT.ocultarDados === true (incluindo href WhatsApp e homônimo)
+  ctxE.PROF_LISTA[0].nome_completo = 'PACIENTE_SECRETO_QA_XYZ';
+  ctxE.PROF_LISTA[0].email_homonimo = 'homonimo.secreto@exemplo.test';
+  ctxE.PROF_LISTA[0].telefone = '11999998888';
+  ctxE.PROF_LISTA[0].pedidos_agenda.push({ id: 'ped-2', sigla: 'P1', tipo: 'repor', sessao_data: '2026-12-20', data: '', sugestao: 'SUGESTAO_PII_XYZ' });
+  ctxE.PROF_LISTA[0].lembretes.push({ id: 'l-o', tipo: 'outro', texto: 'LEM_LIVRE_PII_XYZ', hora: '11:00', hoje: true, atrasado: '2026-12-27' });
+  ctxE.FIN.inicio.sessoes_hoje[0].nome = 'PACIENTE_SECRETO_QA_XYZ';
+  ctxE.FIN.inicio.lembretes_hoje = [{ id: 'lh-ag', hora: '08:30', nome: 'AG_LEM_PII_XYZ', paciente: 'PACIENTE_SECRETO_QA_XYZ', data: '2026-12-30' }];
+  ctxE.FIN.inicio.status_pendente.itens.forEach(it => { it.nome = 'PACIENTE_SECRETO_QA_XYZ'; });
+  ctxE.FIN.inicio.comprovantes[0].nome = 'PACIENTE_SECRETO_QA_XYZ';
+  ctxE.FIN.inicio.recibos[0].nome = 'PACIENTE_SECRETO_QA_XYZ';
+  ctxE.PRT.ocultarDados = true;
+
+  const pastas9 = ['alertas', 'hoje', 'pendentes', 'pedidos', 'agenda', 'lembretes_hoje', 'atrasados', 'financeiro', 'recentes'];
+  const vazamentosPorPasta = [];
+  pastas9.forEach(pid => {
+    const htmlPasta = ctxE.profInboxConteudoPastaHtml_(pid, ctxE.PROF_LISTA);
+    ['PACIENTE_SECRETO', 'homonimo.secreto', '11999998888', 'wa.me', 'SUGESTAO_PII_XYZ', 'LEM_LIVRE_PII_XYZ', 'AG_LEM_PII_XYZ'].forEach(proib => {
+      if (htmlPasta.includes(proib)) vazamentosPorPasta.push(pid + ':' + proib);
+    });
+  });
+  ctxE.PRT.ocultarDados = false;
+  ok('E7. VAC-030 (P1-LGPD-INBOX): sob PRT.ocultarDados === true, 9/9 pastas do Clinical Inbox têm 0 vazamentos de nome_completo, e-mail homônimo, texto livre ou href WhatsApp',
+    vazamentosPorPasta.length === 0,
+    vazamentosPorPasta);
 });
 
 console.log('\n' + passo + ' verificações · ' + falhas + ' falha(s)');
