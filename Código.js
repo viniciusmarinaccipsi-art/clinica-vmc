@@ -117,7 +117,8 @@
 // Pacote 21.13.1 — Polimento de barras multi-botoes com cascata mobile unificada (Debito 8.110), ajustes geometricos >= 44px e contencao da Anamnese + Escape 1:1 central (Debito 8.109), interpretacao clinica IA de escalas a partir de n >= 1 aplicacao (transversal n=1 / longitudinal n>=2) com modalidade criado_por Autorrelato x Heteroavaliacao no input_hash (Achado #10) e sintese em 3a pessoa na visao do profissional com ficha Como interpretar? e Baixar PDF Familia 5A (Achado #11) (29/12/2026)
 // Pacote 21.16.0.1 — Hotfix pos-QA Onda 3 UX (VAC-028): bloqueio integral de finPacCorpoHtml_/finPacLer_ sob PRT.ocultarDados (P1-FIN-MASK), fim do bypass de profRepintarPrivacidadeFicha_ com #profLemForm/#profEdContatoEmail em aba oculta preservando rascunho em memoria (P1-LGPD-BYPASS), mascara prtSensivel_ + selo Somente leitura em qdrCardResumoProfHtml_ (P2-MAPAS-MASK / P2-QDR-BADGE), profissao/escolaridade/estado_civil em chavesPiiDireto (P2-ANAM-PROFISSAO) e prtTetoSessaoBrt_ alinhado ao fim da sessao realizada (P2-GAS-PREP-CORTE), sobre 21.16.0 (30/12/2026)
 // Pacote 21.17.0.1 — Hotfix pos-QA 21.17.0 (VAC-030): mascara LGPD integral nas 9/9 pastas do Clinical Inbox (incluindo href WhatsApp), breakpoint 1160px em Sessoes de hoje sem colapso em 920px, Object.create(null) em _caixaVistosMapa_ e outline limpo em titulos focados programaticamente, sobre 21.17.0 (30/12/2026)
-var VERSAO_PACOTE = '21.17.0.1';
+// Pacote 21.18.0 — Onda 4A UX (OS-UX-09 / VAC-025 / Debito 8.108): metadados aditivos (envio_id, sessao_id, etapa, mensagem) em codigo === 'em_andamento' de profTranscreverAudioIA para polling somente-leitura da Central Assincrona VMC_BG_FILA, mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
+var VERSAO_PACOTE = '21.18.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -12043,7 +12044,21 @@ function profTranscreverAudioIA(s, siglaPaciente, dados) {
   }
 
   var lockKey = 'ia:aud:run:' + alvo.profissionalId + ':' + e.linha.id;
-  if (_cacheLer_(lockKey)) return { ok: false, codigo: 'em_andamento', erro: ehAudio ? 'A transcrição deste áudio já está em andamento. Aguarde alguns instantes.' : 'A organização desta transcrição já está em andamento. Aguarde alguns instantes.' };
+  var lockEtapa = _cacheLer_(lockKey);
+  if (lockEtapa) {
+    var msgEmAndamento = ehAudio
+      ? 'A transcrição deste áudio já está em andamento. Aguarde alguns instantes.'
+      : 'A organização desta transcrição já está em andamento. Aguarde alguns instantes.';
+    return {
+      ok: false,
+      codigo: 'em_andamento',
+      envio_id: e.linha.id,
+      sessao_id: sessaoId,
+      etapa: String(lockEtapa) === '1' ? (ehAudio ? 'transcrevendo_audio' : 'organizando_texto') : String(lockEtapa),
+      mensagem: msgEmAndamento,
+      erro: msgEmAndamento
+    };
+  }
 
   var modo = d.modo === 'segundo_plano' ? 'segundo_plano' : 'agora';
   var jobId = 'ia-' + String(d.id_envio).trim();
@@ -12066,7 +12081,7 @@ function profTranscreverAudioIA(s, siglaPaciente, dados) {
   }
 
   if (!ehAudio) {
-    _cacheGuardar_(lockKey, '1', 300);
+    _cacheGuardar_(lockKey, 'organizando_texto', 300);
     try {
       var arqFonteId = (e.linha.tipo === 'txt' && e.linha.arquivo_id) ? e.linha.arquivo_id : e.linha.texto_id;
       var brutoTexto = String(DriveApp.getFileById(arqFonteId).getBlob().getDataAsString('UTF-8') || '');
@@ -12133,7 +12148,7 @@ function profTranscreverAudioIA(s, siglaPaciente, dados) {
         resumo_meet: persTxt.diarizacao.resumo_meet || parsedT.resumo_meet || null,
         envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
     } finally {
-      try { CacheService.getScriptCache().remove(lockKey); } catch (eRmT) {}
+      try { delete _MEMO_.cache[lockKey]; CacheService.getScriptCache().remove(lockKey); } catch (eRmT) {}
     }
   }
 
@@ -12141,11 +12156,12 @@ function profTranscreverAudioIA(s, siglaPaciente, dados) {
   var instrucao = _iaInstrucaoTranscricaoAudio_(origem);
   var esquema = _iaSchemaTranscricaoAudio_();
 
-  _cacheGuardar_(lockKey, '1', 300);
+  _cacheGuardar_(lockKey, 'enviando_midia', 360);
   var fileUp = null;
   try {
     fileUp = _iaUploadDriveParaFilesApi_(e.linha.arquivo_id, e.linha.mime, e.linha.nome, e.linha.tamanho);
     if (!fileUp.ok) return fileUp;
+    _cacheGuardar_(lockKey, 'transcrevendo_audio', 360);
 
     if (modo === 'segundo_plano') {
       var sub = _iaEnviarBatchAudioGemini_(jobId, instrucao, fileUp.uri, fileUp.mimeType, esquema);
@@ -12177,6 +12193,7 @@ function profTranscreverAudioIA(s, siglaPaciente, dados) {
 
     var resp = _iaChamarGeminiAudio_(instrucao, fileUp.uri, fileUp.mimeType, esquema);
     if (!resp.ok) return resp;
+    _cacheGuardar_(lockKey, 'gravando_transcricao', 300);
     var pers = _iaPersistirTranscricaoDrive_(alvo.controle, alvo.profissionalId, sig, e.linha, resp.dados);
     if (!pers.ok) return pers;
     try {
@@ -12195,7 +12212,7 @@ function profTranscreverAudioIA(s, siglaPaciente, dados) {
       envios: _enviosSessao_(alvo.controle, sig)[sessaoId] || [] };
   } finally {
     if (modo === 'agora' && fileUp && fileUp.name) _iaApagarFilesApi_(fileUp.name);
-    try { CacheService.getScriptCache().remove(lockKey); } catch (eRm) {}
+    try { delete _MEMO_.cache[lockKey]; CacheService.getScriptCache().remove(lockKey); } catch (eRm) {}
   }
 }
 
