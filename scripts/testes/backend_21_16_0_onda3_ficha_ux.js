@@ -726,6 +726,17 @@ tenta('D. Congelamento histórico de T-Score/ΔT (Sessão #1 vs #19 vs agendada)
     soLeitFaltaHist === true &&
     soLeitRealHist === false &&
     soLeitCancMem === true);
+
+  // D5 (P2-GAS-PREP-CORTE): gasItensPreparacao_ inclui avaliação respondida durante a própria sessão realizada (18:20 <= 18:00 + 50 + 30) sem duplicar na sessão seguinte
+  const s20 = { id: 'ses-20', n: 20, estado: 'realizada', data: '2026-12-30', hora: '10:00', duracao_min: 50 };
+  const prepGasS19 = ctxD.gasItensPreparacao_(s2, s19);
+  const prepGasS20 = ctxD.gasItensPreparacao_(s19, s20);
+  ok('D5. P2-GAS-PREP-CORTE: prtTetoSessaoBrt_ alinha fimDaSessao(s) com gasPlanoRecorteAteData_ (av 18:20 entra em avals e ptsMini da Sessão #19 às 18:00 e não duplica na #20)',
+    prepGasS19.tem === true &&
+    prepGasS19.cards[0].includes('→ 58') &&
+    prepGasS19.cards[0].includes('data-pts="43,49,58"') &&
+    prepGasS20.tem === false,
+    { prepGasS19, prepGasS20 });
 });
 
 /* ============================================================
@@ -858,6 +869,267 @@ tenta('D. Congelamento histórico de T-Score/ΔT (Sessão #1 vs #19 vs agendada)
       intervalLimpo === true &&
       ctxE.PROF_INICIO_REFRESH.timer === null,
       { timerAtivo, bloqueiosOk, rLivre, chamadasInicio, intervalLimpo });
+
+    /* ============================================================
+       F. HOTFIX 21.16.0.1 (VAC-028): C08B P1-FIN-MASK, C08C P1-LGPD-BYPASS,
+          P2-MAPAS-MASK / P2-QDR-BADGE, P2-ANAM-PROFISSAO & P2-GAS-PREP-CORTE
+       ============================================================ */
+    console.log('\nF. Hotfix 21.16.0.1 (VAC-028) — Blindagem LGPD nas 10 abas e corte GAS Preparação');
+
+    // F1 (C08B — P1-FIN-MASK): finPacCorpoHtml_ + finPacLer_/Alternar_/Salvar_ sob PRT.ocultarDados === true
+    let chamadasFinSalvar = 0;
+    const timersFin = [];
+    const domFin = {
+      finPacValor: { value: '250,00', readOnly: false, disabled: false },
+      finPacN: { value: '4', readOnly: false, disabled: false },
+      finPacEncItem: { value: 'indicacao', readOnly: false, disabled: false },
+      finPacEncSub: { value: 'psiquiatra', readOnly: false, disabled: false },
+      finPacEncTexto: { value: '************************', readOnly: false, disabled: false },
+      finPacEncNome: { value: '************************', readOnly: false, disabled: false },
+      finPacTitNome: { value: '************************', readOnly: false, disabled: false },
+      finPacTitDoc: { value: '************************', readOnly: false, disabled: false },
+      profModFinBody: { innerHTML: '' },
+      finPacMsg: { textContent: '' }
+    };
+    const pgElsMock = [
+      { dataset: { finPg: 'nome' }, value: '************************', readOnly: false, disabled: false },
+      { dataset: { finPg: 'documento' }, value: '************************', readOnly: false, disabled: false },
+      { dataset: { finPg: 'telefone' }, value: '************************', readOnly: false, disabled: false },
+      { dataset: { finPg: 'email' }, value: '************************', readOnly: false, disabled: false }
+    ];
+    const ctxFin = {
+      Math, Number, String, Array, Object, JSON, RegExp, Boolean,
+      setTimeout: fn => { timersFin.push(fn); return timersFin.length; },
+      document: {
+        getElementById: id => domFin[id] || null,
+        querySelector: () => ({ value: 'outro' }),
+        querySelectorAll: sel => {
+          if (sel === '[data-fin-pagador]') return [{ dataset: { finPagador: '0' }, querySelectorAll: () => pgElsMock }];
+          if (sel.indexOf('[data-fin-pg]') !== -1) return pgElsMock;
+          return [];
+        }
+      },
+      PRT: { ocultarDados: true },
+      PROF_PACIENTE_SEL: { sigla: 'PFIN' },
+      PROF_LISTA: [],
+      FIN_ENC_ROTULOS: [['indicacao', 'Indicação']],
+      FIN_ENC_TXT: { indicacao: 'Observação' },
+      FIN_ENC_NOME: { indicacao: 'Quem indicou' },
+      FIN_MODOS: [['n', 'A cada N sessões'], ['mensal', 'Mensal']],
+      FIN_QUANDO: [['depois', 'Depois']],
+      FIN: {
+        pacSigla: 'PFIN',
+        pac: {
+          valor_padrao: 25000,
+          em_aberto: 0,
+          credito: 0,
+          anamnese: { nome: 'Helena Real', cpf: '123.456.789-00' },
+          extrato: [],
+          cadastro: {
+            valor: 25000,
+            n: '4',
+            enc_item: 'indicacao',
+            enc_sub: 'psiquiatra',
+            enc_texto: 'Clínica Parceira Real',
+            enc_nome: 'Dr. Roberto Real',
+            modo: 'n',
+            quando: 'depois',
+            pagador: 'outro',
+            recibo: 'Sim',
+            titular: 'outro',
+            titular_nome: 'Carlos Pagador Real',
+            titular_documento: '987.654.321-00',
+            canal: 'email',
+            pagadores: [{
+              nome: 'Carlos Pagador Real',
+              documento: '987.654.321-00',
+              telefone: '11999998888',
+              email: 'carlos.real@exemplo.test'
+            }]
+          }
+        }
+      },
+      esc: s => String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      finEncDef_: () => ['indicacao', 'Indicação', [['psiquiatra', 'Psiquiatra']]],
+      finBRL_: c => 'R$ ' + ((Number(c) || 0) / 100).toFixed(2).replace('.', ','),
+      finCartao_: (cls, r, v) => '<div>' + r + ':' + v + '</div>',
+      finDia_: s => String(s || ''),
+      finCentavos_: v => parseInt(String(v || '').replace(/\D/g, ''), 10) || 0,
+      prtMascararSeOculto_: () => '************************',
+      vmcNovoIdEnvio_: () => 'env-fin-1',
+      chamarServidor: async () => { chamadasFinSalvar++; return { ok: true }; }
+    };
+    vm.createContext(ctxFin);
+    vm.runInContext(
+      ['prtSensivel_', 'finPacCorpoHtml_', 'finPacLer_', 'finPacAlternar_', 'finPacMaisPagador_', 'finPacSalvar_', 'finPacEstornar_']
+        .map(extrairFuncaoIndex).join('\n\n'),
+      ctxFin
+    );
+
+    const htmlFinMask = ctxFin.finPacCorpoHtml_();
+    while (timersFin.length) timersFin.shift()();
+    ctxFin.finPacLer_();
+    ctxFin.finPacAlternar_();
+    ctxFin.finPacMaisPagador_();
+    await ctxFin.finPacSalvar_();
+    const cadDepoisJson = JSON.stringify(ctxFin.FIN.pac.cadastro);
+    ok('F1. C08B (P1-FIN-MASK / VAC-028): sob PRT.ocultarDados === true, todos os inputs/selects financeiros recebem disabled/readonly e finPacLer_/Alternar_/Salvar_ preservam FIN.pac.cadastro 100% intacto (0 asteriscos)',
+      htmlFinMask.includes('id="finPacValor" autocomplete="off" readonly disabled') &&
+      htmlFinMask.includes('id="finPacEncItem" onchange="finPacAlternar_()" disabled') &&
+      htmlFinMask.includes('id="finPacEncSub" onchange="finPacAlternar_()" disabled') &&
+      htmlFinMask.includes('id="finPacN" readonly disabled') &&
+      htmlFinMask.includes('id="finPacTitNome" maxlength="100" readonly disabled') &&
+      htmlFinMask.includes('id="finPgNome0" data-fin-pg="nome" readonly disabled') &&
+      !cadDepoisJson.includes('****') &&
+      ctxFin.FIN.pac.cadastro.enc_nome === 'Dr. Roberto Real' &&
+      ctxFin.FIN.pac.cadastro.titular_nome === 'Carlos Pagador Real' &&
+      ctxFin.FIN.pac.cadastro.pagadores[0].nome === 'Carlos Pagador Real' &&
+      ctxFin.FIN.pac.cadastro.pagadores[0].email === 'carlos.real@exemplo.test' &&
+      ctxFin.FIN.pac.cadastro.pagadores.length === 1 &&
+      chamadasFinSalvar === 0,
+      { cadDepois: ctxFin.FIN.pac.cadastro, chamadasFinSalvar });
+
+    // F2 (C08C — P1-LGPD-BYPASS): profRepintarPrivacidadeFicha_ com #profLemForm aberto em aba oculta
+    let renderCountC08C = 0, abriuLemRestore = null, restaurouAjuste = false;
+    const lemDomC08C = {
+      profLemForm: { id: 'profLemForm' },
+      profLemTexto: { value: 'Lembrete personalizado em rascunho' },
+      profLemQuando: { value: 'recorrente' },
+      profLemRepetir: { value: 'semanal' },
+      profLemData: { value: '2026-12-30' },
+      profLemHora: { value: '09:00' },
+      profLemTermino: { value: '' },
+      pacFichaTablist: { scrollLeft: 42 },
+      pacFichaSwDados: { id: 'pacFichaSwDados', focused: false, focus() { this.focused = true; } }
+    };
+    lemDomC08C.activeElement = lemDomC08C.pacFichaSwDados;
+    const chkMetasMock = { dataset: { lemRec: 'metas' }, checked: true, closest: () => ({ classList: { toggle: () => {} } }) };
+    const ctxBypass = {
+      String, Array, Object, Number, Boolean, JSON, parseInt, isNaN,
+      window: { scrollY: 120, scrollTo: () => {} },
+      document: {
+        activeElement: lemDomC08C.pacFichaSwDados,
+        getElementById: id => lemDomC08C[id] || null,
+        querySelector: () => null,
+        querySelectorAll: sel => {
+          if (sel.indexOf('#profLemMultiBox') !== -1) return [chkMetasMock];
+          if (sel.indexOf('#profLemDias') !== -1) return [];
+          return [];
+        }
+      },
+      PRT: { ocultarDados: true },
+      PROF_LEM: { editando: '', idNovo: 'lem-novo-77' },
+      PROF_PACIENTE_SEL: { sigla: 'VMCQA', nome: 'Mariana Teste Bypass' },
+      PROF_PACIENTES_MEM: { VMCQA: { ok: true, nome_cadastro: 'Mariana Teste Bypass' } },
+      VMC_NAV_MEM: { abaPorSigla: { VMCQA: 'info' } },
+      PAC_RASCUNHO_FORM_PRIV_: null,
+      vmcPacMemPorSigla_: () => ({ ok: true, nome_cadastro: 'Mariana Teste Bypass' }),
+      profBuildHeader_: () => '<header></header>',
+      pacMenuGerenciarInstalar_: () => {},
+      profRenderPaciente_: (sig, resp, opts) => {
+        renderCountC08C++;
+        if (ctxBypass.PRT.ocultarDados) {
+          // Simula que profRenderPaciente_ desmontou #profLemForm ao repintar #pacPanel-lembretes mascarado
+          delete lemDomC08C.profLemForm;
+        }
+      },
+      profLemAbrirForm_: (id, pre) => {
+        abriuLemRestore = { id, pre };
+        lemDomC08C.profLemForm = { id: 'profLemForm' };
+        lemDomC08C.profLemTexto = { value: '' };
+      },
+      profLemAjustarForm_: () => { restaurouAjuste = true; }
+    };
+    vm.createContext(ctxBypass);
+    vm.runInContext(
+      ['pacCapturarRascunhoFormPriv_', 'pacRestaurarRascunhoFormPriv_', 'profRepintarPrivacidadeFicha_']
+        .map(extrairFuncaoIndex).join('\n\n'),
+      ctxBypass
+    );
+
+    // 1) #profLemForm estava aberto em #pacPanel-lembretes[hidden] e o profissional ligou a máscara na aba info:
+    ctxBypass.profRepintarPrivacidadeFicha_();
+    const repintouSobMascara = renderCountC08C === 1 && !lemDomC08C.profLemForm;
+
+    // 2) Ao desligar a máscara, repinta todas as 10 abas desmascaradas e restaura o rascunho de #profLemForm:
+    ctxBypass.PRT.ocultarDados = false;
+    ctxBypass.profRepintarPrivacidadeFicha_();
+    ok('F2. C08C (P1-LGPD-BYPASS / VAC-028): #profLemForm em aba oculta NÃO aborta profRepintarPrivacidadeFicha_ (repinta 10/10 abas) e restaura o rascunho ao desmascarar',
+      repintouSobMascara &&
+      renderCountC08C === 2 &&
+      abriuLemRestore && abriuLemRestore.pre === 'metas' &&
+      lemDomC08C.profLemTexto.value === 'Lembrete personalizado em rascunho' &&
+      ctxBypass.PROF_LEM.idNovo === 'lem-novo-77' &&
+      restaurouAjuste === true &&
+      lemDomC08C.pacFichaSwDados.focused === true,
+      { repintouSobMascara, renderCountC08C, abriuLemRestore, textoRestaurado: lemDomC08C.profLemTexto.value });
+
+    // F3 (P2-MAPAS-MASK + P2-QDR-BADGE): qdrCardResumoProfHtml_ mascara título/resumo com prtSensivel_ e exibe selo Somente leitura
+    const ctxQdr = {
+      String, Array, Object, Boolean,
+      PRT: { ocultarDados: false },
+      QDR_PROF: { ocultarDados: false },
+      QDR_ACESSO_ROT: { privado: 'Só profissional', consultar: 'Paciente visualiza', preencher: 'Paciente preenche' },
+      esc: s => String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      qdrVoltaCodificar_: () => 'v',
+      qdrEhModoMapaCanvas_: () => true,
+      qdrMapaSessaoSomenteLeitura_: () => true,
+      prtQuandoBR_: s => String(s || '')
+    };
+    vm.createContext(ctxQdr);
+    vm.runInContext(['prtSensivel_', 'qdrSeloAcessoHtml_', 'qdrCardResumoProfHtml_'].map(extrairFuncaoIndex).join('\n\n'), ctxQdr);
+
+    const qMock = {
+      id: 'q-sens-1',
+      titulo: 'MAPA_CLINICO_SENSIVEL_21160',
+      resumo_curto: 'RESUMO_MAPA_SENSIVEL_21160',
+      modelo: 'conceituacao_cognitiva',
+      modelo_nome: 'Conceituação Cognitiva',
+      escopo: 'sessao',
+      revisao: 2,
+      status: 'ativo',
+      acesso_paciente: 'privado'
+    };
+    const cardQdrVis = ctxQdr.qdrCardResumoProfHtml_('VMCQA', qMock, null, 'ses-falta-1', false);
+    ctxQdr.PRT.ocultarDados = true;
+    const cardQdrMask = ctxQdr.qdrCardResumoProfHtml_('VMCQA', qMock, null, 'ses-falta-1', false);
+    ok('F3. P2-MAPAS-MASK + P2-QDR-BADGE: qdrCardResumoProfHtml_ exibe selo "Somente leitura" em sessão falta/cancelada e oculta 100% de título/resumo sob PRT.ocultarDados',
+      cardQdrVis.includes('data-qdr-selo-soleitura="1">Somente leitura</span>') &&
+      !cardQdrVis.includes('Abrir Studio') &&
+      !cardQdrVis.includes('Registrar na Evolução') &&
+      !cardQdrMask.includes('MAPA_CLINICO_SENSIVEL_21160') &&
+      !cardQdrMask.includes('RESUMO_MAPA_SENSIVEL_21160') &&
+      cardQdrMask.includes('************************'),
+      { cardQdrVis, cardQdrMask });
+
+    // F4 (P2-ANAM-PROFISSAO): profRenderizarAnamnese_ mascara profissao, escolaridade e estado_civil
+    const ctxAnam = {
+      String, Array, Object, Boolean, Date: DataFixa,
+      PROF_SESSAO: { sigla: 'VMC' },
+      PRT: { ocultarDados: true, sigla: 'VMCQA' },
+      ANAM_PROF_STATE: { sigla: 'VMCQA', nome: 'Lucas Demográfico', dados: null },
+      PROF_PACIENTE_SEL: { sigla: 'VMCQA' },
+      profEscHtml_: s => String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      formatarDataBR: s => String(s || ''),
+      calcularIdade: () => 34,
+      vmcCarimboHtml_: () => '',
+      prtMascararNomePacienteTexto_: s => String(s || '')
+    };
+    vm.createContext(ctxAnam);
+    vm.runInContext(extrairFuncaoIndex('profRenderizarAnamnese_'), ctxAnam);
+    const htmlAnamMask = ctxAnam.profRenderizarAnamnese_({
+      nome_completo: 'Lucas Demográfico',
+      data_nascimento: '1992-05-10',
+      cpf: '111.222.333-44',
+      profissao: 'Engenheiro QA',
+      escolaridade: 'Pós-graduação Stricto Sensu',
+      estado_civil: 'Casado'
+    });
+    ok('F4. P2-ANAM-PROFISSAO: profRenderizarAnamnese_ mascara profissao, escolaridade e estado_civil sob PRT.ocultarDados === true',
+      !htmlAnamMask.includes('Engenheiro QA') &&
+      !htmlAnamMask.includes('Pós-graduação Stricto Sensu') &&
+      !htmlAnamMask.includes('Casado') &&
+      !htmlAnamMask.includes('Lucas Demográfico'));
   } catch (e) {
     falhas++;
     console.log('  FALHA E (exceção) — ' + (e && e.stack || e));
