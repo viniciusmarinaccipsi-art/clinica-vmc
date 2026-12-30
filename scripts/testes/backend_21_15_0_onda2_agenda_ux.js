@@ -1,6 +1,6 @@
-/* Pacote 21.15.0 (@155 · 205ª edição — Onda 2 UX Completa: OS-UX-05 / UX-01 e OS-UX-06 / UX-02+03):
+/* Pacote 21.15.0 / 21.15.0.1 (@155/@156 · 205ª/206ª edição — Onda 2 UX Completa + Hotfix Pós-QA VAC-027):
    Suíte determinística e adversarial (backend real Código.js + motores puros do frontend):
-   - A: Paridade de versão (21.15.0), linha 2 de index-dev.html, 151 ações no doPost, 12 abas em _loteProntuario_()
+   - A: Paridade de versão (21.15.0.1), linha 2 de index-dev.html, 151 ações no doPost, 12 abas em _loteProntuario_()
         e sigla presente em _hojeVisao_ (FIN.inicio.sessoes_hoje);
    - B: Matriz completa estado x ação no motor real Código.js:
         * _sessaoAceitaPreparoENotas_ (agendada, realizada, '' legado na linha vs cancelada, falta, engano, null/undefined);
@@ -237,7 +237,7 @@ const tokProf = S("cracha('profissional', 'NP', sProf.profissional_id, hashProf)
 const prof = (acao, extra) => h.post(Object.assign({ acao, token: tokProf }, extra || {}));
 const PER = { de: '2026-12-01', ate: '2027-01-15' };
 
-console.log('Pacote 21.15.0 — Onda 2 UX Completa (OS-UX-05 + OS-UX-06)');
+console.log('Pacote 21.15.0.1 — Onda 2 UX Completa + Hotfix Pós-QA VAC-027 (OS-UX-05 + OS-UX-06)');
 
 /* ============================================================
    A. PARIDADE DE VERSÃO, CONTRATOS GERAIS E _hojeVisao_
@@ -247,9 +247,9 @@ const sReal = uid('sreal'), sAgHoje = uid('saghoje'), sAgFut = uid('sagfut'), sF
 
 tenta('A. Paridade de versão e contratos', () => {
   const ping = h.post({ acao: 'ping' });
-  ok('A1. VERSAO_PACOTE === 21.15.0 no ping do Código.js', ping && ping.ok === true && ping.versao_pacote === '21.15.0', ping);
-  ok('A2. Linha 2 de index-dev.html termina com Pacote 21.15.0 (30/12/2026) -->',
-    /Pacote 21\.15\.0 \(30\/12\/2026\) -->$/.test(linhasHtml[1].trim()),
+  ok('A1. VERSAO_PACOTE === 21.15.0.1 no ping do Código.js', ping && ping.ok === true && ping.versao_pacote === '21.15.0.1', ping);
+  ok('A2. Linha 2 de index-dev.html termina com Pacote 21.15.0.1 (30/12/2026) -->',
+    /Pacote 21\.15\.0\.1 \(30\/12\/2026\) -->$/.test(linhasHtml[1].trim()),
     linhasHtml[1].slice(-120));
   const casosDoPost = (srcCodigo.match(/\n      case '/g) || []).length;
   const abasLote = S('Object.keys(_loteProntuario_(planilhaDe(pastaProfId)))');
@@ -632,6 +632,117 @@ tenta('D. Modelagem prtDados_, corte temporal VAC-024, bloqueio futuro e Agenda 
     temTarja6pxAgenda === false &&
     temCapsulaDiaSemMes === true &&
     escritasLs.every(x => x.includes("'vmc_tema'") || x.includes("'vmc_cal_lat_recolhida'")));
+
+  // E. Hotfix Pós-QA VAC-027 (P1-A, P1-B, P1-C, P2-A, P2-B, P2-C)
+  const blocoDiar = extrairBlocoEntre('function prtDiarHtml_(', '/* Word e PDF:');
+  const blocoRemover = extrairBlocoEntre('function prtEnvioRemover_(', 'async function prtEnvioBuscarMeet_(');
+  const blocoSessaoAtual = extrairBlocoEntre('function prtSessaoAtual_(', 'function prtQuandoBR_(');
+  const blocoQdrCard = extrairBlocoEntre('function qdrMapaSessaoSomenteLeitura_(', '/* ---- 3. Visão Global');
+  const blocoGasCard = extrairBlocoEntre('function gasCardResumoHtml_(', '/* ---- Gráficos SVG Nativos');
+  const blocoFmtSem = extrairBlocoEntre('function calFmtDia_(', '/* ---------- Renderização da grade');
+
+  sandbox.PRT.envio = {
+    verTexto: 'env-diar-1',
+    salvandoDiar: false,
+    ocultarCurtas: false,
+    buscaDiar: '',
+    remover: 'env-diar-1',
+    alertas: {},
+    editDiar: {},
+    diarSuja: {},
+    diarizacoes: {
+      'env-diar-1': {
+        origem: 'audio',
+        estatisticas: { profissional_pct: 45, paciente_pct: 50, silencio_pct: 5 },
+        turnos: [{ falante: 'Profissional', texto: 'Turno preservado.' }]
+      }
+    }
+  };
+  sandbox.prtDiarAtiva_ = id => sandbox.PRT.envio.diarizacoes[id] || null;
+  sandbox.prtDiarSujo_ = id => !!sandbox.PRT.envio.diarSuja[id];
+  sandbox.prtCapturaDataHora_ = () => '28/12/2026 às 14:00';
+  sandbox.prtDiarNomePacienteCurto_ = () => 'Paciente';
+  sandbox.prtMeetNotasHtml_ = () => '';
+  sandbox.prtDiarListaHtml_ = () => '<li>turno</li>';
+  sandbox.prtRender_ = () => {};
+  sandbox.QDR_PROF = { sigla: P1, ocultarDados: false };
+  sandbox.qdrVoltaCodificar_ = () => 'sec-prof-prontuario||quadro';
+  sandbox.qdrGradeExtrasNome_ = () => [];
+  sandbox.prtMascararSeOculto_ = s => s;
+  sandbox.qdrEhModoMapaCanvas_ = m => m === 'mapa_clinico';
+  sandbox.qdrSeloAcessoHtml_ = () => '<span>Privado</span>';
+  sandbox.gasOcultoProf_ = () => false;
+  sandbox.gasSensivel_ = s => String(s || '');
+  sandbox.gasRecorrenciaPaciente_ = () => '';
+  sandbox.prtQuantas_ = (n, s1, s2) => n + ' ' + (n === 1 ? s1 : s2);
+  sandbox.gasStatusRot_ = () => 'Ativo';
+  sandbox.gasSeloFaixaCls_ = () => 'gas-selo';
+  sandbox.gasDeltaTxt_ = () => '+5';
+  sandbox.gasSvgMiniTScore_ = () => '<svg></svg>';
+  sandbox.CAL_MESES_NOMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+  vm.runInContext(
+    blocoSessaoAtual + '\n' + blocoDiar + '\n' + blocoRemover + '\n' + blocoQdrCard + '\n' + blocoGasCard + '\n' + blocoFmtSem,
+    sandbox
+  );
+
+  sandbox.PRT.id = sTransicao;
+  const htmlDiarSoLeit = sandbox.prtDiarHtml_({ id: 'env-diar-1', enviado_em: '2026-12-28 14:00' });
+  sandbox.PRT.envio.remover = '';
+  sandbox.prtEnvioRemover_('env-diar-1');
+  sandbox.prtDiarInverter_();
+  sandbox.prtDiarTrocarFalante_(0);
+  sandbox.prtDiarEditarTexto_(0, 'Alterado');
+  ok('E1. VAC-027 (P1-A): prtDiarHtml_ em sessão preservada somente-leitura suprime #prtTrExcluir, #prtDiarSalvar, #prtDiarInverter e #prtEnvioConfirma, e bloqueia handlers de mutação',
+    sandbox.prtSessaoEhSomenteLeitura_() === true &&
+    !htmlDiarSoLeit.includes('id="prtTrExcluir"') &&
+    !htmlDiarSoLeit.includes('id="prtDiarSalvar"') &&
+    !htmlDiarSoLeit.includes('id="prtDiarInverter"') &&
+    !htmlDiarSoLeit.includes('id="prtEnvioConfirma"') &&
+    htmlDiarSoLeit.includes('id="prtDiarCopiar"') &&
+    htmlDiarSoLeit.includes('id="prtDiarExportar"') &&
+    sandbox.PRT.envio.remover === '' &&
+    !sandbox.PRT.envio.diarSuja['env-diar-1'],
+    { htmlDiarSoLeit: htmlDiarSoLeit.slice(0, 260) });
+
+  const htmlQdrSoLeit = sandbox.qdrCardResumoProfHtml_(
+    P1,
+    { id: 'qdr-pres-1', titulo: 'Mapa pré-sessão', modelo: 'mapa_clinico', modelo_nome: 'Mapa clínico', escopo: 'sessao', sessao_id: sTransicao, revisao: 1 },
+    { secao: 'sec-prof-prontuario', sessaoId: sTransicao, aba: 'quadro' },
+    sTransicao,
+    true
+  );
+  const htmlGasSoLeit = sandbox.gasCardResumoHtml_(
+    P1,
+    { id: 'gas-1', titulo: 'Plano ativo', status: 'ativo', metas_ativas_count: 2, t_inicial: 40, t_atual: 50, delta_t: 10, ultimos_t: [] },
+    { secao: 'sec-prof-prontuario', sessaoId: sTransicao, aba: 'metas' },
+    true,
+    true
+  );
+  ok('E2. VAC-027 (P1-B): qdrCardResumoProfHtml_ e gasCardResumoHtml_ em sessão somente-leitura suprimem Abrir Studio, Registrar na Evolução, Avaliar em sessão e Duplicar',
+    htmlQdrSoLeit.includes('Ver mapa') &&
+    !htmlQdrSoLeit.includes('Abrir Studio') &&
+    !htmlQdrSoLeit.includes('Registrar na Evolução') &&
+    htmlGasSoLeit.includes('Abrir plano') &&
+    !htmlGasSoLeit.includes('Avaliar em sessão') &&
+    !htmlGasSoLeit.includes('Duplicar'),
+    { htmlQdrSoLeit, htmlGasSoLeit });
+
+  const cssPopFixed = /\.cal-leg-pop\{[^}]*position:\s*fixed;[^}]*inset:\s*auto;/.test(html);
+  const temToggleListener = /function calLegendaPopInstalar_\([\s\S]*?pop\.addEventListener\('toggle'/.test(html);
+  const temSyncLocLegenda = /function locLegenda_\([\s\S]*?calLegendaPopCorpo[\s\S]*?setAttribute\('aria-pressed'/.test(html);
+  ok('E3. VAC-027 (P1-C + P2-A + P2-B): #calLegendaPop usa position:fixed + inset:auto, listener nativo toggle e sincronização aria-pressed em tempo real dentro de locLegenda_',
+    cssPopFixed === true && temToggleListener === true && temSyncLocLegenda === true,
+    { cssPopFixed, temToggleListener, temSyncLocLegenda });
+
+  const perViradaAno = sandbox.calFormatarPeriodoSemana_(new DataFixa(2026, 11, 28), new DataFixa(2027, 0, 3));
+  const perViradaMes = sandbox.calFormatarPeriodoSemana_(new DataFixa(2027, 0, 25), new DataFixa(2027, 0, 31));
+  const perCruzouMes = sandbox.calFormatarPeriodoSemana_(new DataFixa(2027, 0, 25), new DataFixa(2027, 1, 1));
+  ok('E4. VAC-027 (P2-C): calFormatarPeriodoSemana_ formata limpamente virada de ano ("28/12/2026 – 03/01/2027"), virada de mês ("25/01 – 01/02/2027") e mesmo mês ("25 – 31 de janeiro, 2027")',
+    perViradaAno === '28/12/2026 – 03/01/2027' &&
+    perCruzouMes === '25/01 – 01/02/2027' &&
+    perViradaMes === '25 – 31 de janeiro, 2027',
+    { perViradaAno, perCruzouMes, perViradaMes });
 });
 
 console.log('\nTotal: ' + passo + ' provas · ' + falhas + ' falhas');

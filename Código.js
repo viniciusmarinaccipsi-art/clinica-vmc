@@ -115,7 +115,7 @@
 // Pacote 21.12.0 (OS Motor 3 — Guardiao Interno) — Faxina de audios de colegas em lixeira 30d desacoplada do monitorarPing_ (E5), estorno de cota diaria com clamp >= 0, silencio noturno 22h00-06h59 BRT nas retentativas, expurgo seletivo >7d em ScriptProperties, gatilho dominical 03h30 BRT de backup (E3) e 4 heartbeats Zero-PII em Saude_Robos (E14) (29/12/2026)
 // Pacote 21.13.0 — Pos-Sessao 19: #gasAvalModal passo a passo com N/A e Partida rapida, #profLemForm multi-recurso (dados.itens sob 1 _comTrava_) e dia explicito semanal, temas_sessao grade 2x2 + anti-colisao .qdr-edge-label, correcoes PDF E1..E10 (220 DPI, Zero-PII), Arquivos Compartilhados desacoplado de Anotacoes Complementares, corte temporal <= fimDaSessao(s) (VAC-024) e integridade da evolucao/escalas (29/12/2026)
 // Pacote 21.13.1 — Polimento de barras multi-botoes com cascata mobile unificada (Debito 8.110), ajustes geometricos >= 44px e contencao da Anamnese + Escape 1:1 central (Debito 8.109), interpretacao clinica IA de escalas a partir de n >= 1 aplicacao (transversal n=1 / longitudinal n>=2) com modalidade criado_por Autorrelato x Heteroavaliacao no input_hash (Achado #10) e sintese em 3a pessoa na visao do profissional com ficha Como interpretar? e Baixar PDF Familia 5A (Achado #11) (29/12/2026)
-var VERSAO_PACOTE = '21.15.0';
+var VERSAO_PACOTE = '21.15.0.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
