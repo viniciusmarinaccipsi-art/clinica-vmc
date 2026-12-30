@@ -146,7 +146,7 @@ Método completo, travadas e mensagem de abertura: `..\VMC-offline\METODO_INSERC
 
 **Tema G (`index-dev.html`, o index oficial):** `docs/design/tokens.css` no `:root` — 134 tokens claros + 78 escuros (`prefers-color-scheme: dark`) em três blocos `:root` (claro, escuro, apelidos); **fonte única Figtree** via Google Fonts (400/500/600/700) — títulos, escores e horas em 600, texto em 400; nenhuma serifa; sem `<link rel="manifest">`; **cor por significado** — risco/erro só vermelho (`--c-risk*`), Registro Negativo ameixa (`--c-reg-neg*`), Positivo verde-água (`--c-reg-pos*`), ação índigo (`--c-action*`), atenção âmbar (`--c-warn*`), um par tinte/tinta por instrumento (`--c-phq9-*` … `--c-bai-*`); texto usa a variante `-ink`; sombras `--sh-1/2/3/bar`, raios `--r-*`, toque `--hit-min`/`--hit-likert`/`--hit-thumb`; ícones pelo sprite SVG inline `#i-*` (60 símbolos + o símbolo da marca `#i-marca`, Pacote 16.10; `docs/design/icones.md`); zero emoji (as faces do humor são `#i-humor-1..5`). Nenhuma cor fixa fora dos `:root`.
 
-**Produção antiga (`admin.html`; o `index.html` antigo até o 18.1):** Nunito e Quicksand, cards com borda lateral colorida, paleta por significado no `:root` (`--adm*` só no admin; `--cal-*` na agenda). Não estender; trabalho visual novo é no tema G.
+**`admin.html` (alinhado ao Tema G no Pacote 21.19.0):** fonte `Figtree`, tokens claros e escuros contidos (`--c-btn-pri-*` `VAC-029`, `scrollbar-width: thin`), zero emoji e zero hex/rgba fora de `:root` (conferido por `scripts/validar_tokens_sync.py`). O `index.html` antigo ficou congelado na tag `v18.8.1`.
 
 ## Referências
 

@@ -1130,6 +1130,40 @@ const prof = (acao, extra) => h.post(Object.assign({ acao, token: tokProf }, ext
       itQueda && itQueda.estado === 'observando' && Boolean(ctxUi.PRT.envio.idTransc));
     ctxUi.vmcBgDispensarItem_(itQueda.seqId);
 
+    // D24 (Pacote 21.19.0 — P2-01 da Auditoria 21.18.0): quando exigeDiarizacaoTxt === true, { ok: true, texto: "curto" } (precisa_diarizacao === undefined) permanece observando
+    await ctxUi.vmcBgIniciarTarefa_({
+      sigla: 'HIS',
+      sessaoId: 'ses-1',
+      sessaoRotulo: '#1',
+      alvo: 'transcricao',
+      acao: 'profTranscreverAudioIA',
+      modo: 'agora',
+      ehAudio: false,
+      exigeDiarizacaoTxt: true,
+      envioId: 'en-txt-curto',
+      payload: { siglaPaciente: 'HIS', dados: { envio_id: 'en-txt-curto', modo: 'agora' } },
+      mensagem: 'Organizando transcrição…'
+    });
+    const itTxtCurto = ctxUi.vmcBgObterItem_('HIS', 'ses-1', 'transcricao');
+    itTxtCurto.estado = 'observando';
+    itTxtCurto.pollEmVoo = false;
+    rpcHandler = async (acao) => {
+      if (acao === 'profLerEnvio') return { ok: true, texto: 'curto' }; // precisa_diarizacao === undefined
+      return { ok: true };
+    };
+    await ctxUi.vmcBgConsultarItemLeitura_(itTxtCurto);
+    const permaneceuObservando = itTxtCurto.estado === 'observando';
+    rpcHandler = async (acao) => {
+      if (acao === 'profLerEnvio') return { ok: true, texto: 'curto', precisa_diarizacao: false };
+      return { ok: true };
+    };
+    await ctxUi.vmcBgConsultarItemLeitura_(itTxtCurto);
+    const concluiuComFalseExplicito = itTxtCurto.estado === 'pronto' || !ctxUi.vmcBgObterItem_('HIS', 'ses-1', 'transcricao');
+    if (ctxUi.vmcBgObterItem_('HIS', 'ses-1', 'transcricao')) ctxUi.vmcBgDispensarItem_(itTxtCurto.seqId);
+    ok('D24. P2-01 (21.19.0): exigeDiarizacaoTxt === true mantém estado observando diante de { ok: true, texto: "curto" } (precisa_diarizacao === undefined) e só conclui com precisa_diarizacao === false explícito ou turnos diarizados',
+      permaneceuObservando && concluiuComFalseExplicito,
+      { permaneceuObservando, concluiuComFalseExplicito });
+
     // D23 (Red-Team Claude Rodada 5 P1): banner inline #vmcBgInline-notas da sessão A jamais é sobrescrito por tarefa notas de outra sessão/paciente
     ctxUi.PRT.sigla = 'HIS';
     ctxUi.PRT.id = 'ses-1';

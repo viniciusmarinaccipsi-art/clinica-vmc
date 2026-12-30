@@ -118,7 +118,7 @@
 // Pacote 21.16.0.1 — Hotfix pos-QA Onda 3 UX (VAC-028): bloqueio integral de finPacCorpoHtml_/finPacLer_ sob PRT.ocultarDados (P1-FIN-MASK), fim do bypass de profRepintarPrivacidadeFicha_ com #profLemForm/#profEdContatoEmail em aba oculta preservando rascunho em memoria (P1-LGPD-BYPASS), mascara prtSensivel_ + selo Somente leitura em qdrCardResumoProfHtml_ (P2-MAPAS-MASK / P2-QDR-BADGE), profissao/escolaridade/estado_civil em chavesPiiDireto (P2-ANAM-PROFISSAO) e prtTetoSessaoBrt_ alinhado ao fim da sessao realizada (P2-GAS-PREP-CORTE), sobre 21.16.0 (30/12/2026)
 // Pacote 21.17.0.1 — Hotfix pos-QA 21.17.0 (VAC-030): mascara LGPD integral nas 9/9 pastas do Clinical Inbox (incluindo href WhatsApp), breakpoint 1160px em Sessoes de hoje sem colapso em 920px, Object.create(null) em _caixaVistosMapa_ e outline limpo em titulos focados programaticamente, sobre 21.17.0 (30/12/2026)
 // Pacote 21.18.0 — Onda 4A UX (OS-UX-09 / VAC-025 / Debito 8.108): metadados aditivos (envio_id, sessao_id, etapa, mensagem) em codigo === 'em_andamento' de profTranscreverAudioIA para polling somente-leitura da Central Assincrona VMC_BG_FILA, mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
-var VERSAO_PACOTE = '21.18.0';
+var VERSAO_PACOTE = '21.19.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -10055,12 +10055,16 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
         if (diarObj) {
           var diarNorm = _iaNormalizarDiarizacao_(diarObj);
           respTxt.diarizacao = diarNorm;
+          if (diarNorm.turnos && diarNorm.turnos.length) respTxt.precisa_diarizacao = false;
           if (diarNorm.origem && diarNorm.origem !== 'audio') respTxt.texto = _iaSerializarTranscricaoTxt_(diarNorm);
           if (diarNorm.resumo_meet) respTxt.resumo_meet = diarNorm.resumo_meet;
           if (diarNorm.alerta_integridade) respTxt.alerta_integridade = diarNorm.alerta_integridade;
         }
       } else {
-        respTxt.precisa_diarizacao = true;
+        var emDiarTxtSalvo = !!_cacheLer_('ia:aud:run:' + alvo.profissionalId + ':' + e.linha.id);
+        var txtSalvoTrim = String(textoLido || '').trim();
+        var jaTemTurnosSalvo = /^\[(?:\d{1,2}:)?\d{2}:\d{2}\]\s+(?:Profissional|Paciente):/m.test(txtSalvoTrim);
+        respTxt.precisa_diarizacao = (!emDiarTxtSalvo && jaTemTurnosSalvo) ? false : true;
         if (e.linha.tipo === 'txt' && e.linha.arquivo_id && e.linha.arquivo_id !== e.linha.texto_id) {
           try {
             var brutoRef = DriveApp.getFileById(e.linha.arquivo_id).getBlob().getDataAsString('UTF-8');
@@ -10086,7 +10090,7 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
       if (modo === 'texto' && _meetEhImportacao_(e.linha)) {
         var rep = _meetParseMarkdown_(brutoTxt, _profNomeCompleto_(alvo.profissionalId), _pacienteNomeParaDiar_(alvo.paciente));
         var respRep = { ok: true, texto: rep.texto, reparo_meet: true };
-        if (rep.diarizacao && rep.diarizacao.turnos && rep.diarizacao.turnos.length) respRep.diarizacao = rep.diarizacao;
+        if (rep.diarizacao && rep.diarizacao.turnos && rep.diarizacao.turnos.length) { respRep.diarizacao = rep.diarizacao; respRep.precisa_diarizacao = false; }
         else respRep.precisa_diarizacao = true;
         if (rep.resumo_meet) respRep.resumo_meet = rep.resumo_meet;
         return respRep;
@@ -10095,7 +10099,7 @@ function profLerEnvio(s, siglaPaciente, id, modo) {
         var repExt = _envioParseTextoExterno_(brutoTxt, e.linha.nome, _profNomeCompleto_(alvo.profissionalId), _pacienteNomeParaDiar_(alvo.paciente));
         if (repExt && (repExt.diarizacao || repExt.precisa_diarizacao)) {
           var outExt = { ok: true, texto: repExt.texto || brutoTxt };
-          if (repExt.diarizacao && repExt.diarizacao.turnos && repExt.diarizacao.turnos.length) outExt.diarizacao = repExt.diarizacao;
+          if (repExt.diarizacao && repExt.diarizacao.turnos && repExt.diarizacao.turnos.length) { outExt.diarizacao = repExt.diarizacao; outExt.precisa_diarizacao = false; }
           else outExt.precisa_diarizacao = true;
           if (repExt.resumo_meet) outExt.resumo_meet = repExt.resumo_meet;
           if (repExt.alerta_integridade) outExt.alerta_integridade = repExt.alerta_integridade;
@@ -22291,6 +22295,33 @@ function _finComprovantes_(c) {
     return { id: p.id, sigla: p.sigla, nome: pac.nome || p.sigla, valor: parseInt(p.valor, 10) || 0, data: p.data, arquivo_nome: p.arquivo_nome, arquivo_tipo: p.arquivo_tipo };
   });
 }
+/** 21.19.0 (Debito 8.97): historico de pagamentos estornados no periodo — estritamente fora de somatorios, credito e resumo. */
+function _finEstornados_(c, de, ate) {
+  return c.pagamentos.filter(function (p) {
+    if (p.situacao !== 'estornado') return false;
+    var dt = String(p.data || '');
+    var dec = String(p.decidido_em || '').slice(0, 10);
+    if (!de || !ate) return true;
+    return (dt >= de && dt <= ate) || (dec >= de && dec <= ate);
+  }).map(function (p) {
+    var pac = c.pacs[_siglaChave_(p.sigla)] || {};
+    return {
+      id: p.id,
+      sigla: p.sigla,
+      nome: pac.nome || p.sigla,
+      valor: parseInt(p.valor, 10) || 0,
+      data: p.data,
+      forma: p.forma || '',
+      quem: p.quem || '',
+      obs: p.obs || '',
+      origem: p.origem || 'lancado',
+      situacao: 'estornado',
+      decidido_em: String(p.decidido_em || '').slice(0, 10)
+    };
+  }).sort(function (a, b) {
+    return String(b.data || '').localeCompare(String(a.data || '')) || String(b.decidido_em || '').localeCompare(String(a.decidido_em || ''));
+  });
+}
 /** A leitura da pagina Fluxo de caixa. */
 function _finLeitura_(c, p, agora) {
   var e = _finEstado_(c, agora), per = _finPeriodo_(p, agora.data), comSessao = {};
@@ -22305,7 +22336,7 @@ function _finLeitura_(c, p, agora) {
   }).sort(function (a, b) { return String(a.nome).localeCompare(String(b.nome), 'pt-BR'); });
   return { hoje: agora.data, periodo: { de: per.de, ate: per.ate, rotulo: per.rotulo }, config: c.config, pacientes: pacientes, sessoes: sessoes, abertas: abertas,
     cobrancas: c.cobrancas.map(function (cb) { var v = _finCobranca_(cb, e, agora.data); v.recibo_emitido = c.recibos.some(function (r) { return _siglaChave_(r.sigla) === _siglaChave_(cb.sigla) && r.mes === cb.mes && (r.situacao === 'emitido' || r.situacao === 'no_lote'); }); return v; }).sort(function (a, b) { return String(b.vence_em).localeCompare(String(a.vence_em)); }),
-    propostas: _finPropostas_(c, e, agora.data), despesas: _finDespesas_(c, per.de, per.ate, agora.data), comprovantes: _finComprovantes_(c),
+    propostas: _finPropostas_(c, e, agora.data), despesas: _finDespesas_(c, per.de, per.ate, agora.data), comprovantes: _finComprovantes_(c), estornados: _finEstornados_(c, per.de, per.ate),
     recibos: c.config.fiscal ? _finRecibos_(c, e, per, agora.data) : [], lote: c.config.fiscal ? _finLote_(c, e, per, agora.data) : null, fiscal: c.config.fiscal ? _finDemonstrativo_(c, per) : null, // 20.1
     resumo: _finResumo_(c, e, per, agora) };
 }

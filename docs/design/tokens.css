@@ -16,6 +16,7 @@
    ========================================================================== */
 
 :root {
+  color-scheme: light;
   /* ---------- Superfície e tinta ---------- */
   --c-bg:            #F3F3F8;  /* fundo da aplicação */
   --c-bg-deep:       #E9E9F1;  /* fundo de área de documento e de prancha */
@@ -24,6 +25,7 @@
   --c-ink:           #1D1B2B;  /* texto principal  — 14.8:1 sobre --c-surface */
   --c-ink-2:         #3F3C52;  /* corpo secundário — 9.6:1 */
   --c-ink-3:         #5E5B73;  /* rótulo e metadado — 6.1:1 (mínimo permitido) */
+  --c-ink-carimbo:   #6F6C85;  /* 18.6.1: só o carimbo "Alterado por…" — 5.0:1 (decisão do usuário: mais claro, sem poluir) */
   --c-ink-inv:       #F7F6FB;  /* texto sobre fundo índigo, ameixa ou teal cheio */
 
   /* ---------- Traço ---------- */
@@ -34,16 +36,24 @@
   --c-line-alpha:    rgba(29,27,43,.08);  /* 16.5 r3: divisor sobre fundo tinte (herda o tom do fundo) */
   --c-scrim:         rgba(29,27,43,.45);  /* 16.5 r3: fundo escurecido atrás de folha inferior e modal */
   --c-inv-alpha:     rgba(255,255,255,.20); /* 16.5e: botão translúcido sobre cabeçalho cheio (índigo) */
+  --c-alerta-box:    rgba(255,255,255,.15); /* 21.19.0: subcaixa translúcida sobre cartão de alerta */
+  --c-loading-bg:    rgba(255,255,255,.85); /* 21.19.0: véu de carregamento */
 
   /* ---------- Ação · índigo ---------- */
-  --c-action:        #4C4A8F;  /* botão primário, link, aba ativa, seleção */
+  --c-action:        #4C4A8F;  /* link, aba ativa, seleção, ícone */
   --c-action-hover:  #3D3B75;
   --c-action-press:  #34326A;
-  --c-action-ring:   #C9C7E6;  /* anel de foco: 3px, offset 2px */
+  --c-btn-pri-bg:    #4C4A8F;  /* 21.17.0 (VAC-029): botão primário cheio contido nos dois temas */
+  --c-btn-pri-hover: #3F3D7A;
+  --c-btn-pri-press: #353368;
+  --c-btn-pri-ink:   #FFFFFF;
+  --c-action-ring:   #6E6BC4;  /* >= 3,2:1 WCAG 1.4.11 */
+  --c-scroll-thumb:  #86829E;  /* >= 3,3:1 contra --c-surface/--c-surface-sub/--c-bg (WCAG 1.4.11) */
+  --c-scroll-track:  transparent;
   --c-action-tint:   #E7E6F5;  /* fundo de ícone, monograma, chip selecionado leve */
   --c-action-ink:    #3D3A6B;  /* texto sobre o tinte índigo */
   --c-marca-ponto:   #A8A5E0;  /* Pacote 16.10: ponto do símbolo — sempre um tom mais claro que o C */
-  --c-marca-quadro:  #3D3A6B;  /* Pacote 16.10: o C dentro do quadrado lavanda */
+  --c-marca-quadro:  #3D3A6B;  /* Pacote 16.10: o C dentro do quadrado lavanda (login) */
 
   /* ---------- Tipo de registro · o código semântico do paciente ----------
      Registro Negativo  = situação que fez mal   → ameixa
@@ -107,6 +117,14 @@
   --c-bhs-ink:       #6A5236;
   --c-bss-tint:      #E6EAEE;  /* Pacote 17.1 — BSS, grafite-azulado */
   --c-bss-ink:       #3F4F5E;
+  --c-urica-tint:    #DCEEF3;  /* Pacote 17.2 — URICA (as quatro versões), petróleo */
+  --c-urica-ink:     #22596B;
+  --c-trauma-tint:   #EFE3E9;  /* Pacote 17.3 — PCL-5, vinho suave */
+  --c-trauma-ink:    #6B3A52;
+  --c-bemestar-tint: #E3F0E5;  /* Pacote 17.3 — EAR, SWLS, MAAS (bem-estar), verde-folha */
+  --c-bemestar-ink:  #2F6B46;
+  --c-processo-tint: #ECE6F3;  /* Pacote 17.3 — PSWQ, AAQ-II, WBSI (processos), lilás */
+  --c-processo-ink:  #5A467F;
 
   /* ---------- Módulos do menu · tinte de identificação ---------- */
   --c-mod-anamnese:  #E7E6F5;  /* Anamnese */
@@ -140,6 +158,7 @@
   --t-body:      400 14px/1.5 var(--f-text);
   --t-body-sm:   400 13px/1.45 var(--f-text);
   --t-label:     700 12px/1.3 var(--f-text);
+  --t-carimbo:   400 12px/1.35 var(--f-text);   /* 18.6.1: carimbo "Alterado por…" (menor que o texto, sem negrito) */
   --t-action:    600 14px/1.2 var(--f-text);
   --ls-label:    .08em;
   --num-tnum:    'tnum' 1;   /* font-feature-settings de escore, data e hora */
@@ -179,11 +198,71 @@
   --c-placeholder: var(--c-ink-3);
   --c-bg-app:     var(--c-bg);
   --t-quote:      italic 400 18px/1.5 var(--f-title);
+
+  /* ---------- Agenda visual (Pacote 14.2) · sem token no Design; apelidos para manter declarado ---------- */
+  --cal-disp:      var(--c-surface-sub);
+  /* 14.14 (paleta escolhida pelo usuário em 25/11/2026): on-line azul, presencial laranja; ocupado em cinza listrado */
+  --cal-ev-online:     #D8E8FB;
+  --cal-ev-presencial: #D7EFE2;
+  /* 14.38: cores dos locais de atendimento (fundo do cartão; o texto continua na tinta de sempre). Sem vermelho e sem amarelo. */
+  --loc-azul: #D8E8FB; --loc-safira: #D3DCF8; --loc-turquesa: #D2EEF2; --loc-verde-agua: #D7EFE2; --loc-bambu: #DDEFD0; --loc-oliva: #E7EBCB;
+  --loc-lilas: #E7DEF7; --loc-violeta: #DDD9F6; --loc-rosa: #F8DDEA; --loc-ameixa: #EFD9EC; --loc-areia: #F0E6D8; --loc-cinza: #DFE4EC;
+  --cal-ocup-a:        #EEEDF3;
+  --cal-ocup-b:        #E1DFEA;
+  --cal-ocup-linha:    #C9C6D8;
+  --cal-hoje-bg:       #F4F3FB;
+  --cal-meia-hora:     #ECEAF5;
+
+  /* ---------- Padrão Editorial PDF (Pacote 21.8.0 / AGENTS.md §6 — imune ao tema escuro) ---------- */
+  --pdf-paper:         #FFFFFF;
+  --pdf-ink:           #1D1B2B;
+  --pdf-text:          #24292F;
+  --pdf-muted:         #5E5B73;
+  --pdf-primary:       #4C4A8F;
+  --pdf-primary-deep:  #3D3A6B;
+  --pdf-accent:        #A8A5E0;
+  --pdf-surface:       #F6F6FB;
+  --pdf-surface-soft:  #FAF9FE;
+  --pdf-border:        #E2E1EE;
+  --pdf-border-soft:   #ECEBF3;
+  --pdf-line:          #B6B8CE;
+  --pdf-risk-ink:      #8F3333;
+  --pdf-risk-tint:     #FBE7E7;
+  --pdf-risk-line:     #F0CFCF;
+  --pdf-pos-ink:       #245F5A;
+  --pdf-pos-tint:      #E2F0EE;
+  --pdf-pos-line:      #C9E2DF;
+  --pdf-warn-ink:      #6E4A12;
+  --pdf-warn-tint:     #FBF0D8;
+  --pdf-warn-line:     #EFDCAE;
+  --pdf-chart-teal:    #2F7D77;
+  --pdf-chart-plum:    #8E4A6B;
+  --pdf-chart-plum-bg: #F6E9EF;
+  --pdf-chart-amber:   #84591A;
+  --pdf-chart-blue:    #2E4F8A;
+  --pdf-chart-blue-bg: #EBF1FA;
+  --pdf-chart-green:   #2B6844;
+  --pdf-chart-green-bg:#E9F5EE;
+  --pdf-chart-slate:   #3D5166;
+  --pdf-chart-slate-bg:#EDF1F5;
+  --pdf-font-body:     'Figtree', 'Inter', 'Plus Jakarta Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --pdf-font-display:  'Figtree', 'Plus Jakarta Sans', 'Inter', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
 }
 
-/* ---------- Tema escuro ---------- */
-@media (prefers-color-scheme: dark) {
-  :root {
+/* ---------- Tema escuro ----------
+   Pacote 19.4: vale pelo atributo data-tema da raiz, posto por vmcTemaAplicar_ (escolha da pessoa ou, em "Automático",
+   o tema do aparelho). Era @media (prefers-color-scheme: dark); os valores são os mesmos. */
+  :root[data-tema="escuro"] {
+    color-scheme: dark;
+    --cal-ev-online:     #1B2C45;
+    --cal-ev-presencial: #18352A;
+    --loc-azul: #1B2C45; --loc-safira: #1F2750; --loc-turquesa: #153A40; --loc-verde-agua: #18352A; --loc-bambu: #24381A; --loc-oliva: #33361A;
+    --loc-lilas: #2F2550; --loc-violeta: #28254F; --loc-rosa: #452036; --loc-ameixa: #3D2139; --loc-areia: #3A2E1E; --loc-cinza: #262E3B;
+    --cal-ocup-a:        #252333;
+    --cal-ocup-b:        #2E2B40;
+    --cal-ocup-linha:    #454260;
+    --cal-hoje-bg:       #222036;
+    --cal-meia-hora:     #2A273E;
     --c-bg:          #14131C;
     --c-bg-deep:     #0F0E16;
     --c-surface:     #1E1C29;
@@ -191,6 +270,7 @@
     --c-ink:         #EDECF4;
     --c-ink-2:       #C6C4D4;
     --c-ink-3:       #9C99AD;
+    --c-ink-carimbo: #8A879C;
     --c-ink-inv:     #14131C;
     --c-line-soft:   #262436;
     --c-line-inner:  #2B2940;
@@ -199,10 +279,18 @@
     --c-line-alpha:  rgba(255,255,255,.10);
     --c-scrim:       rgba(0,0,0,.60);
     --c-inv-alpha:   rgba(255,255,255,.14);
+    --c-alerta-box:  rgba(255,255,255,.18);
+    --c-loading-bg:  rgba(20,19,28,.82);
     --c-action:      #A8A5E0;
     --c-action-hover:#B8B5EA;
     --c-action-press:#9895D6;
-    --c-action-ring: #4C4A8F;
+    --c-btn-pri-bg:  #4C4A8F;
+    --c-btn-pri-hover:#5C59A8;
+    --c-btn-pri-press:#42407D;
+    --c-btn-pri-ink: #F4F3FB;
+    --c-action-ring: #8E8AD6;
+    --c-scroll-thumb:#736E9C;
+    --c-scroll-track:transparent;
     --c-action-tint: #262441;
     --c-action-ink:  #C4C2EE;
     --c-marca-ponto: #C4C2EE;
@@ -244,6 +332,10 @@
     --c-bai-tint:    #232815; --c-bai-ink:    #C3CE8E;
     --c-bhs-tint:    #2A2418; --c-bhs-ink:    #D2BE9A;
     --c-bss-tint:    #1E252C; --c-bss-ink:    #AEBFCD;
+    --c-urica-tint:  #15303A; --c-urica-ink:  #8FC9DB;
+    --c-trauma-tint: #2E1F28; --c-trauma-ink: #D9AEC4;
+    --c-bemestar-tint:#192B1E; --c-bemestar-ink:#9FD4B0;
+    --c-processo-tint:#241F33; --c-processo-ink:#C3B4E6;
     --c-chart-neg:   #D97A7A;
     --c-chart-neutro:#6E6B85;
     --c-chart-pos:   #5FAFA8;
@@ -254,16 +346,11 @@
     --sh-2: 0 6px 18px rgba(0,0,0,.45);
     --sh-3: 0 18px 44px rgba(0,0,0,.55);
   }
-}
 
-/* ---------- Base mínima ---------- */
-*, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; background: var(--c-bg); color: var(--c-ink); font: var(--t-body); -webkit-font-smoothing: antialiased; }
-a { color: var(--c-action); }
-a:hover { color: var(--c-action-hover); }
-:focus-visible { outline: 3px solid var(--c-action-ring); outline-offset: 2px; border-radius: var(--r-field); }
-.num { font: var(--t-num); font-feature-settings: var(--num-tnum); }
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+/* ---------- Pacote 16.2 · máscaras dos pseudo-elementos que eram emoji (traço preto = só forma; a cor vem de currentColor) ---------- */
+:root {
+  --ico-lock:  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E");
+  --ico-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E");
+  --ico-check-square: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='3'/%3E%3Cpath d='M8 12.5l3 3 5-6'/%3E%3C/svg%3E");
+  --ico-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l10 18H2L12 3z'/%3E%3Cpath d='M12 10v5M12 18h.01'/%3E%3C/svg%3E");
 }

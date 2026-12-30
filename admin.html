@@ -2,612 +2,1008 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<!-- Pacote 18.8 (A8): CSP. Origem nova (script, fonte, fetch) só funciona depois de entrar nesta lista. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<!-- Pacote 18.8 (A8) + 21.19.0 (OS-UX-11): CSP editorial alinhada ao sistema (fonte Figtree, sem codigo dinamico). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#4A3B6B">
+<meta name="theme-color" content="#4C4A8F">
 <title>COGNIATIVO — Área Administrativa</title>
 <!-- Pacote 16.10: ícones da marca (marca/) -->
 <link rel="icon" href="marca/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="marca/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="marca/apple-touch-icon.png">
-<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script data-vmc="tema">
+var VMC_TEMA_MQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function vmcTemaLer_() {
+  try {
+    var t = localStorage.getItem('vmc_tema');
+    return (t === 'claro' || t === 'escuro') ? t : 'auto';
+  } catch (e) {
+    return 'auto';
+  }
+}
+function vmcTemaResolvido_() {
+  var t = vmcTemaLer_();
+  return (t === 'escuro' || (t === 'auto' && VMC_TEMA_MQ && VMC_TEMA_MQ.matches)) ? 'escuro' : 'claro';
+}
+function vmcTemaSincronizarBotao_() {
+  var btn = document.getElementById('admBtnTema');
+  if (!btn) return;
+  var escuro = document.documentElement.getAttribute('data-tema') === 'escuro';
+  btn.setAttribute('aria-pressed', escuro ? 'true' : 'false');
+  btn.setAttribute('aria-label', escuro ? 'Ativar tema claro' : 'Ativar tema escuro');
+  var rot = btn.querySelector('[data-tema-rotulo]');
+  if (rot) rot.textContent = escuro ? 'Tema claro' : 'Tema escuro';
+  var icSol = btn.querySelector('[data-ico-sol]');
+  var icLua = btn.querySelector('[data-ico-lua]');
+  if (icSol) icSol.classList.toggle('hidden', !escuro);
+  if (icLua) icLua.classList.toggle('hidden', escuro);
+}
+function vmcTemaAplicar_() {
+  document.documentElement.setAttribute('data-tema', vmcTemaResolvido_());
+  vmcTemaSincronizarBotao_();
+}
+function vmcTemaAlternar_() {
+  var prox = document.documentElement.getAttribute('data-tema') === 'escuro' ? 'claro' : 'escuro';
+  try { localStorage.setItem('vmc_tema', prox); } catch (e) {}
+  vmcTemaAplicar_();
+}
+if (VMC_TEMA_MQ) {
+  var _admMqFn = function () { if (vmcTemaLer_() === 'auto') vmcTemaAplicar_(); };
+  if (typeof VMC_TEMA_MQ.addEventListener === 'function') VMC_TEMA_MQ.addEventListener('change', _admMqFn);
+  else if (typeof VMC_TEMA_MQ.addListener === 'function') VMC_TEMA_MQ.addListener(_admMqFn);
+}
+vmcTemaAplicar_();
+</script>
 <style>
 /* ==========================================================
-   PACOTE 13.1.2 — FRONTEND ADMIN
-   Identidade visual: mesma da app principal, paleta roxa.
-   Variável CSS principal: --adm (cor da área administrativa).
-   Trocar --adm em :root altera a cor de TUDO de uma vez.
+   PACOTE 21.19.0 (OS-UX-11 / VAC-029) — FRONTEND ADMIN EDITORIAL
+   Tokens compartilhados com docs/design/tokens.css e index-dev.html.
+   Separação estrita entre --c-action (texto/ícone/borda) e
+   --c-btn-pri-* (preenchimento contido de botão primário nos 2 temas).
    ========================================================== */
 
 :root {
-  /* Paleta admin (pode ser trocada se o Vinicius pedir cor diferente) */
-  --adm:        #4A3B6B;     /* roxo escuro/grafite */
-  --adm-bg:     #F5F1FA;     /* roxo muito claro (fundo de destaques) */
-  --adm-lt:     #DDD3EC;     /* roxo claro (bordas, hovers) */
-  --adm-dk:     #3A2D55;     /* roxo mais escuro (hover de botões) */
+  color-scheme: light;
+  /* Superfície e tinta */
+  --c-bg:            #F3F3F8;
+  --c-bg-deep:       #E9E9F1;
+  --c-surface:       #FFFFFF;
+  --c-surface-sub:   #F7F6FB;
+  --c-ink:           #1D1B2B;
+  --c-ink-2:         #3F3C52;
+  --c-ink-3:         #5E5B73;
+  --c-ink-carimbo:   #6F6C85;
+  --c-ink-inv:       #F7F6FB;
 
-  /* Estados (alinhados com a paleta da app principal) */
-  --green:      #6BBF8A;
-  --green-bg:   #F2FBF5;
-  --red:        #D94444;
-  --red-bg:     #FEF2F2;
-  --amber:      #D4A843;
-  --amber-bg:   #FFFBF0;
-  --gray:       #7A8D9C;
-  --gray-bg:    #F5F7F9;
-  --gray-lt:    #E8ECF0;
+  /* Traço e camadas */
+  --c-line-soft:     #F1F0F7;
+  --c-line-inner:    #ECEBF3;
+  --c-line:          #E2E1EE;
+  --c-line-strong:   #D6D5E4;
+  --c-line-alpha:    rgba(29,27,43,.08);
+  --c-scrim:         rgba(29,27,43,.45);
+  --c-inv-alpha:     rgba(255,255,255,.20);
+  --c-alerta-box:    rgba(255,255,255,.15);
+  --c-loading-bg:    rgba(255,255,255,.85);
 
-  /* Texto */
-  --txt:        #2D3748;
-  --txt-m:      #4A5568;
-  --txt-l:      #718096;
+  /* Ação e botões primários contidos (VAC-029) */
+  --c-action:        #4C4A8F;
+  --c-action-hover:  #3D3B75;
+  --c-action-press:  #34326A;
+  --c-btn-pri-bg:    #4C4A8F;
+  --c-btn-pri-hover: #3F3D7A;
+  --c-btn-pri-press: #353368;
+  --c-btn-pri-ink:   #FFFFFF;
+  --c-action-ring:   #6E6BC4;
+  --c-scroll-thumb:  #86829E;
+  --c-scroll-track:  transparent;
+  --c-action-tint:   #E7E6F5;
+  --c-action-ink:    #3D3A6B;
+  --c-marca-ponto:   #A8A5E0;
+  --c-marca-quadro:  #3D3A6B;
 
-  /* Estrutura */
-  --w:          #FFF;
-  --r:          14px;
-  --rs:         8px;
-  --border:     #DDE4EA;
+  /* Semânticos */
+  --c-pos:           #2F7D77;
+  --c-pos-ink:       #245F5A;
+  --c-pos-tint:      #E2F0EE;
+  --c-reg-pos-line:  #C9E2DF;
+  --c-warn:          #84591A;
+  --c-warn-ink:      #6E4A12;
+  --c-warn-tint:     #FBF0D8;
+  --c-warn-line:     #EFDCAE;
+  --c-risk:          #A83E3E;
+  --c-risk-ink:      #8F3333;
+  --c-risk-tint:     #FBE7E7;
+  --c-risk-line:     #F0CFCF;
+  --c-disabled-bg:   #E2E1EE;
+  --c-disabled-ink:  #6E6B80;
+
+  /* Marca fixa imune a tema (AGENTS.md §5) */
+  --pdf-primary:     #4C4A8F;
+  --pdf-accent:      #A8A5E0;
+
+  /* Tipografia, raios, sombras e alvos */
+  --f-title:   'Figtree', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --f-text:    'Figtree', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --r-chip:    999px;
+  --r-field:   10px;
+  --r-card:    14px;
+  --hit-min:   44px;
+  --sh-1:      0 1px 2px rgba(29,27,43,.05);
+  --sh-2:      0 6px 18px rgba(29,27,43,.10);
+  --sh-3:      0 18px 44px rgba(29,27,43,.18);
 }
 
-* { margin:0; padding:0; box-sizing:border-box; }
-html, body { height:100%; }
+:root[data-tema="escuro"] {
+  color-scheme: dark;
+  --c-bg:            #14131C;
+  --c-bg-deep:       #0F0E16;
+  --c-surface:       #1E1C29;
+  --c-surface-sub:   #252333;
+  --c-ink:           #EDECF4;
+  --c-ink-2:         #C6C4D4;
+  --c-ink-3:         #9C99AD;
+  --c-ink-carimbo:   #8A879C;
+  --c-ink-inv:       #14131C;
+  --c-line-soft:     #262436;
+  --c-line-inner:    #2B2940;
+  --c-line:          #322F47;
+  --c-line-strong:   #3E3B57;
+  --c-line-alpha:    rgba(255,255,255,.10);
+  --c-scrim:         rgba(0,0,0,.60);
+  --c-inv-alpha:     rgba(255,255,255,.14);
+  --c-alerta-box:    rgba(255,255,255,.18);
+  --c-loading-bg:    rgba(20,19,28,.82);
+  --c-action:        #A8A5E0;
+  --c-action-hover:  #B8B5EA;
+  --c-action-press:  #9895D6;
+  --c-btn-pri-bg:    #4C4A8F;
+  --c-btn-pri-hover: #5C59A8;
+  --c-btn-pri-press: #42407D;
+  --c-btn-pri-ink:   #F4F3FB;
+  --c-action-ring:   #8E8AD6;
+  --c-scroll-thumb:  #736E9C;
+  --c-scroll-track:  transparent;
+  --c-action-tint:   #262441;
+  --c-action-ink:    #C4C2EE;
+  --c-marca-ponto:   #C4C2EE;
+  --c-marca-quadro:  #A8A5E0;
+  --c-pos:           #6FC0B8;
+  --c-pos-ink:       #8FD3CC;
+  --c-pos-tint:      #16302E;
+  --c-reg-pos-line:  #234945;
+  --c-warn:          #E2B45C;
+  --c-warn-ink:      #EFC97F;
+  --c-warn-tint:     #32270F;
+  --c-warn-line:     #4C3C18;
+  --c-risk:          #E98787;
+  --c-risk-ink:      #F2A5A5;
+  --c-risk-tint:     #35181B;
+  --c-risk-line:     #512427;
+  --c-disabled-bg:   #2B2940;
+  --c-disabled-ink:  #7C798E;
+  --sh-1:            0 1px 2px rgba(0,0,0,.4);
+  --sh-2:            0 6px 18px rgba(0,0,0,.5);
+  --sh-3:            0 18px 44px rgba(0,0,0,.6);
+}
+
+/* Scrollbars finas (WCAG 1.4.11 >= 3,0:1 nos dois temas) */
+html, .modal-backdrop, .prof-table-wrap {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-scroll-thumb) var(--c-scroll-track);
+}
+@supports not (scrollbar-color: auto) {
+  html::-webkit-scrollbar, .modal-backdrop::-webkit-scrollbar, .prof-table-wrap::-webkit-scrollbar {
+    width: 6px; height: 6px;
+  }
+  html::-webkit-scrollbar-thumb, .modal-backdrop::-webkit-scrollbar-thumb, .prof-table-wrap::-webkit-scrollbar-thumb {
+    background: var(--c-scroll-thumb); border-radius: var(--r-chip);
+  }
+  html::-webkit-scrollbar-track, .modal-backdrop::-webkit-scrollbar-track, .prof-table-wrap::-webkit-scrollbar-track {
+    background: var(--c-scroll-track);
+  }
+}
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { min-height: 100%; }
 
 body {
-  font-family:'Nunito', sans-serif;
-  color:var(--txt);
-  background:linear-gradient(135deg, #EDE7F6, #E8E2F0, #F0EAF7);
-  min-height:100vh;
-  -webkit-tap-highlight-color:transparent;
+  font-family: var(--f-text);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--c-ink);
+  background: var(--c-bg);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.app { max-width:1100px; margin:0 auto; padding:20px 16px 80px; }
+:focus-visible {
+  outline: 3px solid var(--c-action-ring);
+  outline-offset: 2px;
+  border-radius: var(--r-field);
+}
 
-/* ===== Cabeçalho ===== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+}
+
+.app { max-width: 1120px; margin: 0 auto; padding: 20px 16px 80px; }
+
+.ico-svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
+}
+
+/* ===== Cabeçalho Editorial ===== */
 .app-header {
-  text-align:center;
-  padding:24px 0 20px;
-  position:relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 16px 0 22px;
+  gap: 6px;
+}
+.app-header-top {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.btn-tema {
+  min-height: var(--hit-min);
+  min-width: var(--hit-min);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-chip);
+  font-family: var(--f-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--sh-1);
+  transition: background .15s, border-color .15s;
+}
+.btn-tema:hover {
+  background: var(--c-action-tint);
+  border-color: var(--c-action);
+  color: var(--c-action-ink);
 }
 .app-header h1 {
-  font-family:'Quicksand', sans-serif;
-  font-size:24px;
-  font-weight:700;
-  color:var(--adm);
-  display:inline-flex;
-  align-items:center;
-  gap:8px;
+  font-family: var(--f-title);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--c-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
 }
-/* Pacote 16.10: símbolo da marca ao lado do título (cores fixas da marca: C #4C4A8F, ponto #A8A5E0) */
-.adm-marca-simbolo { width:24px; height:24px; flex-shrink:0; }
+.adm-marca-simbolo { width: 26px; height: 26px; flex-shrink: 0; }
+.adm-marca-c { fill: none; stroke: var(--pdf-primary); stroke-width: 11; stroke-linecap: round; }
+.adm-marca-pt { fill: var(--pdf-accent); }
 .app-header p {
-  font-size:13px;
-  color:var(--txt-l);
-  margin-top:4px;
+  font-size: 14px;
+  color: var(--c-ink-2);
+  max-width: 560px;
 }
 .adm-badge {
-  display:inline-block;
-  background:var(--adm);
-  color:var(--w);
-  font-size:11px;
-  font-weight:700;
-  padding:4px 10px;
-  border-radius:12px;
-  letter-spacing:.5px;
-  text-transform:uppercase;
-  margin-top:8px;
+  display: inline-flex;
+  align-items: center;
+  background: var(--c-action-tint);
+  color: var(--c-action-ink);
+  border: 1px solid var(--c-line-strong);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: var(--r-chip);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  margin-top: 4px;
 }
 
-/* ===== Seções (cada tela é um <div class="section">) ===== */
-.section { display:none; }
-.section.active { display:block; }
+/* ===== Seções ===== */
+.section { display: none; }
+.section.active { display: block; }
 
 /* ============================================================
    LOGIN ADMIN
    ============================================================ */
 .login-card {
-  background:var(--w);
-  border-radius:var(--r);
-  padding:32px 28px;
-  max-width:420px;
-  margin:60px auto 0;
-  box-shadow:0 8px 28px rgba(74, 59, 107, 0.18);
-  border-top:6px solid var(--adm);
+  background: var(--c-surface);
+  border-radius: var(--r-card);
+  padding: 32px 28px;
+  max-width: 430px;
+  margin: 28px auto 0;
+  box-shadow: var(--sh-2);
+  border: 1px solid var(--c-line);
+  border-top: 4px solid var(--c-btn-pri-bg);
 }
 .login-icon {
-  font-size:42px;
-  text-align:center;
-  margin-bottom:12px;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: var(--c-action-tint);
+  color: var(--c-action);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
+.login-icon .ico-svg { width: 24px; height: 24px; }
 .login-title {
-  font-family:'Quicksand', sans-serif;
-  font-size:22px;
-  font-weight:700;
-  color:var(--adm);
-  text-align:center;
-  margin-bottom:6px;
+  font-family: var(--f-title);
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--c-ink);
+  text-align: center;
+  margin-bottom: 6px;
 }
 .login-sub {
-  font-size:13px;
-  color:var(--txt-l);
-  text-align:center;
-  margin-bottom:24px;
+  font-size: 14px;
+  color: var(--c-ink-2);
+  text-align: center;
+  margin-bottom: 24px;
+  line-height: 1.5;
 }
 .field {
-  margin-bottom:16px;
+  margin-bottom: 16px;
 }
 .field label {
-  display:block;
-  font-size:13px;
-  font-weight:600;
-  color:var(--txt-m);
-  margin-bottom:6px;
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-ink-2);
+  margin-bottom: 6px;
+}
+.field-req {
+  color: var(--c-risk);
 }
 .field input, .field select, .field textarea {
-  width:100%;
-  padding:11px 14px;
-  border:2px solid var(--gray-lt);
-  border-radius:var(--rs);
-  font-family:'Nunito', sans-serif;
-  font-size:15px;
-  color:var(--txt);
-  background:var(--w);
-  transition:border-color .2s;
+  width: 100%;
+  min-height: var(--hit-min);
+  padding: 10px 14px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-field);
+  font-family: var(--f-text);
+  font-size: 15px;
+  color: var(--c-ink);
+  background: var(--c-surface);
+  transition: border-color .15s, box-shadow .15s;
 }
 .field input:focus, .field select:focus, .field textarea:focus {
-  outline:none;
-  border-color:var(--adm);
+  border-color: var(--c-action);
 }
-/* Pacote 18.12: olho da senha e aviso de Caps Lock (montado por admSenhaPreparar_) */
-.senha-campo { position:relative; display:block; }
-.field .senha-campo input, .senha-campo input { padding-right:48px; }
+/* Pacote 18.12: olho da senha e aviso de Caps Lock */
+.senha-campo { position: relative; display: block; }
+.field .senha-campo input, .senha-campo input { padding-right: 48px; }
 .senha-olho {
-  position:absolute; top:0; right:0; width:44px; height:100%; min-height:44px;
-  display:flex; align-items:center; justify-content:center;
-  background:none; border:0; padding:0; color:var(--txt-m); cursor:pointer; border-radius:var(--rs);
+  position: absolute; top: 0; right: 0; width: var(--hit-min); height: 100%; min-height: var(--hit-min);
+  display: flex; align-items: center; justify-content: center;
+  background: none; border: 0; padding: 0; color: var(--c-ink-2); cursor: pointer; border-radius: var(--r-field);
 }
-.senha-olho:hover, .senha-olho[aria-pressed="true"] { color:var(--adm); }
-.senha-olho:focus-visible { outline:2px solid var(--adm); outline-offset:-2px; }
-.senha-olho svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.senha-caps { margin:6px 0 0; font-size:13px; font-weight:700; color:var(--txt-m); }
+.senha-olho:hover, .senha-olho[aria-pressed="true"] { color: var(--c-action); }
+.senha-olho svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.senha-caps { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--c-warn-ink); }
 .field .hint {
-  font-size:11px;
-  color:var(--txt-l);
-  margin-top:4px;
+  font-size: 13px;
+  color: var(--c-ink-3);
+  margin-top: 4px;
+  line-height: 1.4;
 }
 
 .btn-primary {
-  width:100%;
-  padding:13px;
-  background:var(--adm);
-  color:var(--w);
-  border:none;
-  border-radius:var(--rs);
-  font-family:'Nunito', sans-serif;
-  font-size:15px;
-  font-weight:700;
-  cursor:pointer;
-  transition:background .2s, transform .15s;
+  width: 100%;
+  min-height: var(--hit-min);
+  padding: 11px 18px;
+  background: var(--c-btn-pri-bg);
+  color: var(--c-btn-pri-ink);
+  border: 1px solid transparent;
+  border-radius: var(--r-field);
+  font-family: var(--f-text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s;
 }
 .btn-primary:hover {
-  background:var(--adm-dk);
+  background: var(--c-btn-pri-hover);
 }
 .btn-primary:active {
-  transform:translateY(1px);
+  background: var(--c-btn-pri-press);
 }
 .btn-primary:disabled {
-  opacity:.5;
-  cursor:not-allowed;
-  transform:none;
+  background: var(--c-disabled-bg);
+  color: var(--c-disabled-ink);
+  cursor: not-allowed;
 }
 
 .btn-secondary {
-  padding:11px 18px;
-  background:var(--w);
-  color:var(--adm);
-  border:2px solid var(--adm);
-  border-radius:var(--rs);
-  font-family:'Nunito', sans-serif;
-  font-size:14px;
-  font-weight:700;
-  cursor:pointer;
-  transition:background .2s;
+  min-height: var(--hit-min);
+  padding: 10px 18px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-field);
+  font-family: var(--f-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
 }
-.btn-secondary:hover { background:var(--adm-bg); }
+.btn-secondary:hover {
+  background: var(--c-action-tint);
+  border-color: var(--c-action);
+  color: var(--c-action-ink);
+}
 
 .btn-danger {
-  padding:11px 18px;
-  background:var(--red);
-  color:var(--w);
-  border:none;
-  border-radius:var(--rs);
-  font-family:'Nunito', sans-serif;
-  font-size:14px;
-  font-weight:700;
-  cursor:pointer;
-  transition:background .2s;
+  min-height: var(--hit-min);
+  padding: 10px 18px;
+  background: var(--c-risk);
+  color: var(--c-ink-inv);
+  border: 1px solid transparent;
+  border-radius: var(--r-field);
+  font-family: var(--f-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter .15s;
 }
-.btn-danger:hover { background:#B83838; }
+.btn-danger:hover { filter: brightness(0.93); }
 
 .alert {
-  padding:11px 14px;
-  border-radius:var(--rs);
-  font-size:13px;
-  margin-top:12px;
+  padding: 11px 14px;
+  border-radius: var(--r-field);
+  font-size: 13px;
+  line-height: 1.45;
+  margin-top: 12px;
 }
-.alert-error { background:var(--red-bg); color:var(--red); border:1px solid var(--red); }
-.alert-success { background:var(--green-bg); color:#2E7D45; border:1px solid var(--green); }
-.alert-info { background:var(--adm-bg); color:var(--adm); border:1px solid var(--adm-lt); }
-.hidden { display:none !important; }
+.alert-error { background: var(--c-risk-tint); color: var(--c-risk-ink); border: 1px solid var(--c-risk-line); }
+.alert-success { background: var(--c-pos-tint); color: var(--c-pos-ink); border: 1px solid var(--c-reg-pos-line); }
+.alert-info { background: var(--c-surface-sub); color: var(--c-ink-2); border: 1px solid var(--c-line); }
+.hidden { display: none !important; }
 
 .login-footer {
-  font-size:12px;
-  color:var(--txt-l);
-  text-align:center;
-  margin-top:18px;
-  line-height:1.5;
+  font-size: 13px;
+  color: var(--c-ink-2);
+  text-align: center;
+  margin-top: 18px;
+  line-height: 1.5;
 }
 .login-footer a {
-  color:var(--adm);
-  text-decoration:none;
-  font-weight:600;
+  color: var(--c-action);
+  text-decoration: underline;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-min);
+  padding: 0 4px;
+}
+.login-footer a:hover {
+  color: var(--c-action-hover);
 }
 
 /* ============================================================
-   DASHBOARD
+   DASHBOARD ADMIN
    ============================================================ */
 .dash-bar {
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  background:var(--w);
-  border-radius:var(--r);
-  padding:14px 20px;
-  margin-bottom:18px;
-  box-shadow:0 2px 8px rgba(0,0,0,.06);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-card);
+  padding: 12px 18px;
+  margin-bottom: 18px;
+  box-shadow: var(--sh-1);
 }
 .dash-user {
-  display:flex;
-  align-items:center;
-  gap:10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dash-user-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--c-action-tint);
+  color: var(--c-action);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 .dash-user-info {
-  display:flex;
-  flex-direction:column;
+  display: flex;
+  flex-direction: column;
 }
 .dash-user-info strong {
-  font-size:14px;
-  color:var(--txt);
+  font-size: 14px;
+  color: var(--c-ink);
 }
 .dash-user-info small {
-  font-size:11px;
-  color:var(--txt-l);
+  font-size: 13px;
+  color: var(--c-ink-3);
+}
+.dash-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn-portal-link {
+  min-height: var(--hit-min);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: var(--r-field);
+  border: 1px solid var(--c-line-strong);
+  background: var(--c-surface);
+  color: var(--c-action);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background .15s, border-color .15s;
+}
+.btn-portal-link:hover {
+  background: var(--c-action-tint);
+  border-color: var(--c-action);
+  color: var(--c-action-ink);
 }
 .btn-logout {
-  min-height:44px; min-width:44px; /* 14.36.2: toque */
-  background:none;
-  border:none;
-  color:var(--adm);
-  font-size:13px;
-  font-weight:600;
-  cursor:pointer;
-  padding:6px 10px;
-  border-radius:var(--rs);
+  min-height: var(--hit-min);
+  min-width: var(--hit-min);
+  background: var(--c-surface-sub);
+  border: 1px solid var(--c-line-strong);
+  color: var(--c-ink);
+  font-family: var(--f-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0 14px;
+  border-radius: var(--r-field);
+  transition: background .15s, border-color .15s;
 }
-.btn-logout:hover { background:var(--adm-bg); }
+.btn-logout:hover {
+  background: var(--c-action-tint);
+  border-color: var(--c-action);
+  color: var(--c-action-ink);
+}
 
 .dash-actions {
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  margin-bottom:18px;
-  gap:12px;
-  flex-wrap:wrap;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 .dash-title {
-  font-family:'Quicksand', sans-serif;
-  font-size:18px;
-  font-weight:700;
-  color:var(--txt);
+  font-family: var(--f-title);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--c-ink);
 }
 .dash-count {
-  color:var(--txt-l);
-  font-size:13px;
-  font-weight:400;
-  margin-left:6px;
+  color: var(--c-ink-3);
+  font-size: 14px;
+  font-weight: 500;
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
 }
 
 .btn-add {
-  display:inline-flex;
-  align-items:center;
-  gap:8px;
-  padding:11px 18px;
-  background:var(--adm);
-  color:var(--w);
-  border:none;
-  border-radius:var(--rs);
-  font-family:'Nunito', sans-serif;
-  font-size:14px;
-  font-weight:700;
-  cursor:pointer;
-  transition:background .2s;
+  min-height: var(--hit-min);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  background: var(--c-btn-pri-bg);
+  color: var(--c-btn-pri-ink);
+  border: 1px solid transparent;
+  border-radius: var(--r-field);
+  font-family: var(--f-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s;
 }
-.btn-add:hover { background:var(--adm-dk); }
+.btn-add:hover { background: var(--c-btn-pri-hover); }
+
+/* ===== Busca rápida instantânea acima da tabela (OS-UX-11) ===== */
+.prof-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-field);
+  padding: 0 6px 0 14px;
+  box-shadow: var(--sh-1);
+}
+.prof-search-bar:focus-within {
+  border-color: var(--c-action);
+}
+.prof-search-ico {
+  color: var(--c-ink-3);
+}
+.prof-search-input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--hit-min);
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font-family: var(--f-text);
+  font-size: 14px;
+  padding: 8px 4px;
+}
+.prof-search-input:focus {
+  outline: none;
+}
+.prof-search-clear {
+  min-width: var(--hit-min);
+  min-height: var(--hit-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 0;
+  border-radius: var(--r-field);
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+.prof-search-clear:hover {
+  background: var(--c-surface-sub);
+  color: var(--c-ink);
+}
 
 /* ===== Tabela de profissionais ===== */
 .prof-table-wrap {
-  background:var(--w);
-  border-radius:var(--r);
-  overflow:hidden;
-  box-shadow:0 2px 8px rgba(0,0,0,.06);
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-card);
+  overflow-x: auto;
+  box-shadow: var(--sh-1);
 }
 .prof-table {
-  width:100%;
-  border-collapse:collapse;
+  width: 100%;
+  border-collapse: collapse;
 }
 .prof-table thead {
-  background:var(--adm-bg);
+  background: var(--c-surface-sub);
 }
 .prof-table th {
-  text-align:left;
-  padding:14px 16px;
-  font-family:'Quicksand', sans-serif;
-  font-size:12px;
-  font-weight:700;
-  color:var(--adm);
-  text-transform:uppercase;
-  letter-spacing:.5px;
-  border-bottom:2px solid var(--adm-lt);
+  text-align: left;
+  padding: 13px 16px;
+  font-family: var(--f-title);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--c-ink-2);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  border-bottom: 1px solid var(--c-line);
+}
+.prof-table th.col-acoes {
+  text-align: right;
 }
 .prof-table td {
-  padding:14px 16px;
-  font-size:14px;
-  color:var(--txt-m);
-  border-bottom:1px solid var(--gray-lt);
-  vertical-align:middle;
+  padding: 14px 16px;
+  font-size: 14px;
+  color: var(--c-ink-2);
+  border-bottom: 1px solid var(--c-line-soft);
+  vertical-align: middle;
 }
 .prof-table tr:last-child td {
-  border-bottom:none;
+  border-bottom: none;
 }
-.prof-table tr:hover {
-  background:#FAFAFC;
+.prof-table tbody tr:hover {
+  background: var(--c-surface-sub);
 }
 .prof-sigla {
-  font-family:'Quicksand', sans-serif;
-  font-weight:700;
-  color:var(--adm);
-  font-size:14px;
+  font-family: var(--f-title);
+  font-weight: 700;
+  color: var(--c-action);
+  font-size: 14px;
 }
 .prof-nome {
-  font-weight:600;
-  color:var(--txt);
+  font-weight: 600;
+  color: var(--c-ink);
+}
+.prof-crp {
+  font-variant-numeric: tabular-nums;
 }
 .prof-status {
-  display:inline-block;
-  padding:3px 10px;
-  border-radius:10px;
-  font-size:11px;
-  font-weight:700;
-  text-transform:uppercase;
-  letter-spacing:.5px;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--r-chip);
+  font-size: 13px;
+  font-weight: 600;
 }
 .prof-status.ativo {
-  background:var(--green-bg);
-  color:#2E7D45;
+  background: var(--c-pos-tint);
+  color: var(--c-pos-ink);
+  border: 1px solid var(--c-reg-pos-line);
 }
 .prof-status.inativo {
-  background:var(--red-bg);
-  color:var(--red);
+  background: var(--c-surface-sub);
+  color: var(--c-ink-2);
+  border: 1px solid var(--c-line-strong);
 }
 .prof-actions {
-  display:flex;
-  gap:6px;
-  justify-content:flex-end;
-  flex-wrap:wrap;
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
-/* Pacote 18.1: WhatsApp por profissional (link de convite gerado nesta tela) e links do login */
-a.btn-icon { text-decoration:none; display:inline-flex; align-items:center; }
-a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
-.adm-link { min-height:44px; background:none; border:none; color:var(--adm); font-weight:600; font-size:13px; cursor:pointer;
-  text-decoration:underline; padding:8px; font-family:'Nunito', sans-serif; }
-.adm-links { text-align:center; margin-top:6px; }
+a.btn-icon { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+a.btn-icon[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.adm-link {
+  min-height: var(--hit-min);
+  min-width: var(--hit-min);
+  background: none;
+  border: none;
+  color: var(--c-action);
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 8px 12px;
+  font-family: var(--f-text);
+}
+.adm-link:hover { color: var(--c-action-hover); }
+.adm-links { text-align: center; margin-top: 8px; }
 .btn-icon {
-  min-height:44px; /* 14.36.2: toque */
-  background:var(--w);
-  border:1px solid var(--gray-lt);
-  border-radius:var(--rs);
-  padding:6px 12px;
-  font-size:12px;
-  font-weight:600;
-  color:var(--txt-m);
-  cursor:pointer;
-  transition:all .2s;
-  font-family:'Nunito', sans-serif;
+  min-height: var(--hit-min);
+  min-width: var(--hit-min);
+  background: var(--c-surface);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-field);
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-ink);
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+  font-family: var(--f-text);
 }
 .btn-icon:hover {
-  border-color:var(--adm);
-  color:var(--adm);
-  background:var(--adm-bg);
+  border-color: var(--c-action);
+  color: var(--c-action-ink);
+  background: var(--c-action-tint);
 }
-/* Pacote 18.8.1: profissional com pedido de alteração de dados */
-.btn-icon.pedido { border-color:var(--adm); color:var(--adm); font-weight:700; }
-.pedido-linha { padding:8px 0; border-bottom:1px solid var(--adm-lt); overflow-wrap:anywhere; }
-.pedido-linha:last-child { border-bottom:none; }
-.pedido-campo { font-weight:700; }
+.btn-icon.pedido {
+  border-color: var(--c-warn);
+  background: var(--c-warn-tint);
+  color: var(--c-warn-ink);
+  font-weight: 700;
+}
+.pedido-linha { padding: 8px 0; border-bottom: 1px solid var(--c-line); overflow-wrap: anywhere; }
+.pedido-linha:last-child { border-bottom: none; }
+.pedido-campo { font-weight: 700; color: var(--c-ink); }
+.ed-sigla-nota { color: var(--c-ink-3); }
 .btn-icon.danger:hover {
-  border-color:var(--red);
-  color:var(--red);
-  background:var(--red-bg);
+  border-color: var(--c-risk);
+  color: var(--c-risk-ink);
+  background: var(--c-risk-tint);
 }
 
 .empty-state {
-  padding:50px 20px;
-  text-align:center;
-  color:var(--txt-l);
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--c-ink-2);
 }
-.empty-state-icon { font-size:48px; opacity:.4; margin-bottom:12px; }
-.empty-state-title { font-size:16px; font-weight:700; color:var(--txt-m); margin-bottom:6px; }
-.empty-state-sub { font-size:13px; }
+.empty-state-icon {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  background: var(--c-surface-sub);
+  color: var(--c-ink-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.empty-state-icon .ico-svg { width: 24px; height: 24px; }
+.empty-state-title { font-size: 16px; font-weight: 700; color: var(--c-ink); margin-bottom: 6px; }
+.empty-state-sub { font-size: 14px; color: var(--c-ink-2); }
 
 /* Tabela compacta em telas pequenas */
 @media (max-width: 768px) {
-  .prof-table thead { display:none; }
+  .prof-table thead { display: none; }
   .prof-table tr {
-    display:block;
-    padding:12px;
-    border-bottom:2px solid var(--gray-lt);
+    display: block;
+    padding: 14px;
+    border-bottom: 1px solid var(--c-line);
   }
   .prof-table td {
-    display:block;
-    padding:6px 0;
-    border:none;
+    display: block;
+    padding: 5px 0;
+    border: none;
   }
   .prof-table td::before {
-    content:attr(data-label) ': ';
-    font-weight:700;
-    color:var(--adm);
-    font-size:11px;
-    text-transform:uppercase;
+    content: attr(data-label) ': ';
+    font-weight: 700;
+    color: var(--c-ink-3);
+    font-size: 13px;
+    text-transform: uppercase;
   }
-  .prof-actions { justify-content:flex-start; flex-wrap:wrap; margin-top:8px; }
+  .prof-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
 }
 
 /* ============================================================
-   MODAL (cadastrar / editar / trocar senha / confirmar)
+   MODAIS (5 modais com fechamento Escape 1:1 e foco restaurado)
    ============================================================ */
 .modal-backdrop {
-  position:fixed;
-  top:0; left:0; right:0; bottom:0;
-  background:rgba(74, 59, 107, 0.55);
-  z-index:1000;
-  display:flex;
-  align-items:flex-start;
-  justify-content:center;
-  padding:30px 16px;
-  overflow-y:auto;
+  position: fixed;
+  inset: 0;
+  background: var(--c-scrim);
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 28px 16px;
+  overflow-y: auto;
 }
-.modal-backdrop.hidden { display:none; }
+.modal-backdrop.hidden { display: none; }
 .modal {
-  background:var(--w);
-  border-radius:var(--r);
-  max-width:500px;
-  width:100%;
-  box-shadow:0 14px 40px rgba(0,0,0,.25);
-  overflow:hidden;
-  margin:auto;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-card);
+  max-width: 500px;
+  width: 100%;
+  box-shadow: var(--sh-3);
+  overflow: hidden;
+  margin: auto;
 }
 .modal-head {
-  padding:18px 22px;
-  background:var(--adm-bg);
-  border-bottom:1px solid var(--adm-lt);
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
+  padding: 14px 18px 14px 22px;
+  background: var(--c-surface-sub);
+  border-bottom: 1px solid var(--c-line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
 }
 .modal-title {
-  font-family:'Quicksand', sans-serif;
-  font-size:17px;
-  font-weight:700;
-  color:var(--adm);
+  font-family: var(--f-title);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--c-ink);
 }
 .modal-close {
-  background:none;
-  border:none;
-  font-size:22px;
-  color:var(--txt-m);
-  cursor:pointer;
-  padding:0 4px;
-  line-height:1;
+  min-width: var(--hit-min);
+  min-height: var(--hit-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--r-field);
+  color: var(--c-ink-2);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background .15s, color .15s, border-color .15s;
 }
-.modal-close:hover { color:var(--adm); }
+.modal-close:hover {
+  background: var(--c-action-tint);
+  border-color: var(--c-line-strong);
+  color: var(--c-action-ink);
+}
 .modal-body {
-  padding:22px;
+  padding: 22px;
 }
 .modal-foot {
-  padding:14px 22px;
-  background:var(--gray-bg);
-  border-top:1px solid var(--gray-lt);
-  display:flex;
-  justify-content:flex-end;
-  gap:10px;
+  padding: 14px 22px;
+  background: var(--c-surface-sub);
+  border-top: 1px solid var(--c-line);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 .modal-foot .btn-secondary,
 .modal-foot .btn-primary,
 .modal-foot .btn-danger {
-  width:auto;
+  width: auto;
 }
 .modal-body p {
-  font-size:14px;
-  color:var(--txt-m);
-  line-height:1.5;
-  margin-bottom:12px;
+  font-size: 14px;
+  color: var(--c-ink-2);
+  line-height: 1.5;
+  margin-bottom: 12px;
 }
 
 /* ============================================================
-   LOADING OVERLAY
+   LOADING OVERLAY & FAIXA DE REDE
    ============================================================ */
 .loading-overlay {
-  position:fixed;
-  top:0; left:0; right:0; bottom:0;
-  background:rgba(255,255,255,0.7);
-  z-index:9999;
-  display:none;
-  align-items:center;
-  justify-content:center;
+  position: fixed;
+  inset: 0;
+  background: var(--c-loading-bg);
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  justify-content: center;
 }
-.loading-overlay.visible { display:flex; }
+.loading-overlay.visible { display: flex; }
 
-/* 18.11 (8.18): faixa "O servidor não respondeu" — o mesmo padrão do index, acima do loading e dos modais */
 .erro-rede {
-  position:fixed; left:50%; bottom:16px; transform:translateX(-50%);
-  width:min(calc(100% - 32px), 768px); z-index:10300;
-  display:none; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px;
-  background:#fff; border:1px solid var(--red); border-left:4px solid var(--red);
-  border-radius:12px; box-shadow:0 8px 28px rgba(0,0,0,.18);
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+  width: min(calc(100% - 32px), 768px); z-index: 10300;
+  display: none; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px;
+  background: var(--c-surface); border: 1px solid var(--c-risk-line); border-left: 4px solid var(--c-risk);
+  border-radius: var(--r-card); box-shadow: var(--sh-3); color: var(--c-ink);
 }
-.erro-rede.visivel { display:flex; }
-.erro-rede-txt { flex:1; min-width:180px; font-size:15px; }
+.erro-rede.visivel { display: flex; }
+.erro-rede-txt { flex: 1; min-width: 180px; font-size: 15px; color: var(--c-ink); }
 .erro-rede-btn {
-  min-height:44px; padding:0 20px; border:none; border-radius:10px;
-  background:var(--adm); color:#fff; font:inherit; font-weight:700; cursor:pointer;
+  min-height: var(--hit-min); padding: 0 20px; border: none; border-radius: var(--r-chip);
+  background: var(--c-btn-pri-bg); color: var(--c-btn-pri-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
 }
-.erro-rede-btn:hover { background:var(--adm-dk); }
+.erro-rede-btn:hover { background: var(--c-btn-pri-hover); }
 .loading-spinner {
-  width:48px;
-  height:48px;
-  border:4px solid var(--adm-lt);
-  border-top-color:var(--adm);
-  border-radius:50%;
-  animation:spin .8s linear infinite;
+  width: 48px;
+  height: 48px;
+  border: 4px solid var(--c-action-tint);
+  border-top-color: var(--c-action);
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
 }
 @keyframes spin {
-  to { transform:rotate(360deg); }
+  to { transform: rotate(360deg); }
 }
-
 </style>
 </head>
 <body>
 
-<div class="app">
+<div class="app" role="main">
 
-  <div class="app-header">
-    <h1><svg class="adm-marca-simbolo" viewBox="0 0 64 64" aria-hidden="true"><path d="M47.32 19.14A20 20 0 1 0 47.32 44.86" fill="none" stroke="#4C4A8F" stroke-width="11" stroke-linecap="round"/><circle cx="32" cy="32" r="7.5" fill="#A8A5E0"/></svg>COGNIATIVO</h1>
+  <header class="app-header">
+    <div class="app-header-top">
+      <button type="button" class="btn-tema" id="admBtnTema" onclick="vmcTemaAlternar_()" aria-pressed="false" aria-label="Ativar tema escuro">
+        <svg class="ico-svg hidden" data-ico-sol viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="ico-svg" data-ico-lua viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+        <span data-tema-rotulo>Tema escuro</span>
+      </button>
+    </div>
+    <h1><svg class="adm-marca-simbolo" viewBox="0 0 64 64" aria-hidden="true"><path class="adm-marca-c" d="M47.32 19.14A20 20 0 1 0 47.32 44.86"/><circle class="adm-marca-pt" cx="32" cy="32" r="7.5"/></svg>COGNIATIVO</h1>
     <p>Psicoterapia para além das sessões, com intervenções cognitivo-comportamentais no dia a dia.</p>
     <span class="adm-badge">Área Administrativa</span>
-  </div>
+  </header>
 
   <!-- ============================================================
        TELA 1 — LOGIN ADMIN
        ============================================================ -->
   <div class="section active" id="sec-login-adm">
     <div class="login-card">
-      <div class="login-icon">🔐</div>
+      <div class="login-icon" aria-hidden="true">
+        <svg class="ico-svg" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      </div>
       <div class="login-title" id="admLoginTitulo">Acesso Administrativo</div>
       <div class="login-sub" id="admLoginSub">Apenas administradores autorizados podem entrar aqui.</div>
 
       <!-- Pacote 18.1: login por e-mail; "Esqueci a senha" manda o link de redefinição (tela "Crie sua senha" no index-dev.html) -->
       <div id="admEntrar">
-        <!-- Pacote 18.12: formulário de verdade, para o gerenciador de senhas do navegador oferecer guardar e preencher -->
+        <!-- Pacote 18.12: formulário semântico para gerenciador de senhas -->
         <form id="admFormLogin" novalidate onsubmit="admFazerLogin(); return false;">
         <div class="field">
           <label for="admEmail">E-mail</label>
@@ -627,12 +1023,12 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
           <label for="admEmailEsqueci">E-mail</label>
           <input type="email" id="admEmailEsqueci" autocomplete="username" inputmode="email" autocapitalize="off">
         </div>
-        <button class="btn-primary" id="admBtnEsqueci" onclick="admPedirRedefinicao()">Enviar link</button>
+        <button class="btn-primary" id="admBtnEsqueci" type="button" onclick="admPedirRedefinicao()">Enviar link</button>
         <div class="adm-links"><button class="adm-link" type="button" onclick="admMostrarLogin('entrar')">Voltar</button></div>
       </div>
 
-      <div class="alert alert-error hidden" id="admLoginError"></div>
-      <div class="alert alert-success hidden" id="admLoginOk"></div>
+      <div class="alert alert-error hidden" id="admLoginError" role="alert"></div>
+      <div class="alert alert-success hidden" id="admLoginOk" role="status"></div>
 
       <div class="login-footer">
         Esta é a área administrativa do sistema. Para acessar como
@@ -647,16 +1043,21 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
   <div class="section" id="sec-dash">
     <div class="dash-bar">
       <div class="dash-user">
-        <span style="font-size:24px;">👤</span>
+        <span class="dash-user-avatar" aria-hidden="true">
+          <svg class="ico-svg" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+        </span>
         <div class="dash-user-info">
           <strong id="dashUserNome">—</strong>
           <small id="dashUserSigla">—</small>
         </div>
       </div>
-      <button class="btn-logout" onclick="admLogout()">Sair</button>
+      <div class="dash-bar-right">
+        <a class="btn-portal-link" href="index-dev.html">Portal clínico</a>
+        <button class="btn-logout" type="button" onclick="admLogout()">Sair</button>
+      </div>
     </div>
 
-    <!-- Pacote 18.1: confirmação do convite e erros das ações da tabela -->
+    <!-- Pacote 18.1: retorno de "Enviar convite" e erros das ações da tabela -->
     <div class="alert alert-success hidden" id="dashMsg" role="status"></div>
     <div class="alert alert-error hidden" id="dashErro" role="alert"></div>
 
@@ -665,9 +1066,18 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
         Profissionais
         <span class="dash-count" id="dashCount"></span>
       </div>
-      <button class="btn-add" onclick="admAbrirModalCadastro()">
-        <span style="font-size:18px;">+</span>
+      <button class="btn-add" id="admBtnNovoProf" type="button" onclick="admAbrirModalCadastro(this)">
+        <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         Cadastrar Novo Profissional
+      </button>
+    </div>
+
+    <div class="prof-search-bar" id="admBuscaWrap">
+      <svg class="ico-svg prof-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+      <label for="admBuscaProf" class="sr-only">Buscar profissionais por nome, e-mail, sigla, ID, CRP ou status</label>
+      <input type="search" id="admBuscaProf" class="prof-search-input" placeholder="Buscar por nome, e-mail, sigla, ID, CRP ou status…" autocomplete="off">
+      <button type="button" id="admBuscaLimpar" class="prof-search-clear hidden" aria-label="Limpar busca" onclick="admLimparBuscaProf_()">
+        <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
     </div>
 
@@ -680,7 +1090,7 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
             <th>Email</th>
             <th>CRP</th>
             <th>Status</th>
-            <th style="text-align:right;">Ações</th>
+            <th class="col-acoes">Ações</th>
           </tr>
         </thead>
         <tbody id="profTableBody">
@@ -688,9 +1098,18 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
         </tbody>
       </table>
       <div id="profEmptyState" class="empty-state hidden">
-        <div class="empty-state-icon">📋</div>
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg class="ico-svg" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>
+        </div>
         <div class="empty-state-title">Nenhum profissional cadastrado</div>
         <div class="empty-state-sub">Clique em "Cadastrar Novo Profissional" para começar.</div>
+      </div>
+      <div id="profFilterEmptyState" class="empty-state hidden">
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg class="ico-svg" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+        </div>
+        <div class="empty-state-title">Nenhum profissional encontrado</div>
+        <div class="empty-state-sub">Ajuste ou limpe o termo da busca para ver todos os registros.</div>
       </div>
     </div>
   </div>
@@ -699,24 +1118,26 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
   <!-- ============================================================
        MODAL: CADASTRAR PROFISSIONAL
        ============================================================ -->
-  <div class="modal-backdrop hidden" id="modalCadastro">
-    <div class="modal">
+  <div class="modal-backdrop hidden" id="modalCadastro" onclick="if(event.target===this)admFecharModal('modalCadastro')">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalCadastroTitulo">
       <div class="modal-head">
-        <div class="modal-title">Cadastrar Novo Profissional</div>
-        <button class="modal-close" onclick="admFecharModal('modalCadastro')">×</button>
+        <div class="modal-title" id="modalCadastroTitulo">Cadastrar Novo Profissional</div>
+        <button class="modal-close" type="button" aria-label="Fechar janela" onclick="admFecharModal('modalCadastro')">
+          <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <div class="field">
-          <label for="cadSigla">Sigla <span style="color:var(--red);">*</span></label>
+          <label for="cadSigla">Sigla <span class="field-req">*</span></label>
           <input type="text" id="cadSigla" autocapitalize="characters" maxlength="15" placeholder="Ex: JOAO">
           <div class="hint">Identificador único. Letras maiúsculas, números e underline.</div>
         </div>
         <div class="field">
-          <label for="cadNome">Nome completo <span style="color:var(--red);">*</span></label>
+          <label for="cadNome">Nome completo <span class="field-req">*</span></label>
           <input type="text" id="cadNome" placeholder="Ex: João Silva">
         </div>
         <div class="field">
-          <label for="cadEmail">Email <span style="color:var(--red);">*</span></label>
+          <label for="cadEmail">Email <span class="field-req">*</span></label>
           <input type="email" id="cadEmail" placeholder="joao@exemplo.com">
           <div class="hint">Será o login do profissional. O acesso é criado depois, pelo botão "Enviar convite" na lista.</div>
         </div>
@@ -732,12 +1153,12 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
           <label for="cadDataInicio">Data de início</label>
           <input type="date" id="cadDataInicio">
         </div>
-        <div class="alert alert-error hidden" id="cadError"></div>
-        <div class="alert alert-success hidden" id="cadSuccess"></div>
+        <div class="alert alert-error hidden" id="cadError" role="alert"></div>
+        <div class="alert alert-success hidden" id="cadSuccess" role="status"></div>
       </div>
       <div class="modal-foot">
-        <button class="btn-secondary" onclick="admFecharModal('modalCadastro')">Cancelar</button>
-        <button class="btn-primary" id="cadBtnSalvar" onclick="admSalvarCadastro()">Cadastrar</button>
+        <button class="btn-secondary" type="button" onclick="admFecharModal('modalCadastro')">Cancelar</button>
+        <button class="btn-primary" id="cadBtnSalvar" type="button" onclick="admSalvarCadastro()">Cadastrar</button>
       </div>
     </div>
   </div>
@@ -746,16 +1167,18 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
   <!-- ============================================================
        MODAL: EDITAR PROFISSIONAL
        ============================================================ -->
-  <div class="modal-backdrop hidden" id="modalEditar">
-    <div class="modal">
+  <div class="modal-backdrop hidden" id="modalEditar" onclick="if(event.target===this)admFecharModal('modalEditar')">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalEditarTitulo">
       <div class="modal-head">
-        <div class="modal-title">Editar Profissional</div>
-        <button class="modal-close" onclick="admFecharModal('modalEditar')">×</button>
+        <div class="modal-title" id="modalEditarTitulo">Editar Profissional</div>
+        <button class="modal-close" type="button" aria-label="Fechar janela" onclick="admFecharModal('modalEditar')">
+          <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <div class="alert alert-info" id="edInfo">
           Editando: <strong id="edInfoSigla">—</strong>
-          <span style="opacity:.7;">(sigla não pode ser alterada)</span>
+          <span class="ed-sigla-nota">(sigla não pode ser alterada)</span>
         </div>
         <div class="field">
           <label for="edNome">Nome completo</label>
@@ -778,12 +1201,12 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
           <input type="date" id="edDataInicio">
         </div>
         <input type="hidden" id="edProfId">
-        <div class="alert alert-error hidden" id="edError"></div>
-        <div class="alert alert-success hidden" id="edSuccess"></div>
+        <div class="alert alert-error hidden" id="edError" role="alert"></div>
+        <div class="alert alert-success hidden" id="edSuccess" role="status"></div>
       </div>
       <div class="modal-foot">
-        <button class="btn-secondary" onclick="admFecharModal('modalEditar')">Cancelar</button>
-        <button class="btn-primary" id="edBtnSalvar" onclick="admSalvarEdicao()">Salvar alterações</button>
+        <button class="btn-secondary" type="button" onclick="admFecharModal('modalEditar')">Cancelar</button>
+        <button class="btn-primary" id="edBtnSalvar" type="button" onclick="admSalvarEdicao()">Salvar alterações</button>
       </div>
     </div>
   </div>
@@ -792,11 +1215,13 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
   <!-- ============================================================
        MODAL: PEDIDO DE ALTERAÇÃO DE DADOS (Pacote 18.8.1)
        ============================================================ -->
-  <div class="modal-backdrop hidden" id="modalPedido">
-    <div class="modal">
+  <div class="modal-backdrop hidden" id="modalPedido" onclick="if(event.target===this)admFecharModal('modalPedido')">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalPedidoTitulo">
       <div class="modal-head">
-        <div class="modal-title">Pedido de alteração de dados</div>
-        <button class="modal-close" onclick="admFecharModal('modalPedido')">×</button>
+        <div class="modal-title" id="modalPedidoTitulo">Pedido de alteração de dados</div>
+        <button class="modal-close" type="button" aria-label="Fechar janela" onclick="admFecharModal('modalPedido')">
+          <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <div class="alert alert-info">
@@ -804,12 +1229,12 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
         </div>
         <div id="pedCampos"></div>
         <input type="hidden" id="pedProfId">
-        <div class="alert alert-error hidden" id="pedError"></div>
-        <div class="alert alert-success hidden" id="pedSuccess"></div>
+        <div class="alert alert-error hidden" id="pedError" role="alert"></div>
+        <div class="alert alert-success hidden" id="pedSuccess" role="status"></div>
       </div>
       <div class="modal-foot">
-        <button class="btn-secondary" id="pedBtnRecusar" onclick="admDecidirPedido(false)">Recusar</button>
-        <button class="btn-primary" id="pedBtnAprovar" onclick="admDecidirPedido(true)">Aprovar</button>
+        <button class="btn-secondary" id="pedBtnRecusar" type="button" onclick="admDecidirPedido(false)">Recusar</button>
+        <button class="btn-primary" id="pedBtnAprovar" type="button" onclick="admDecidirPedido(true)">Aprovar</button>
       </div>
     </div>
   </div>
@@ -818,11 +1243,13 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
   <!-- ============================================================
        MODAL: TROCAR SENHA
        ============================================================ -->
-  <div class="modal-backdrop hidden" id="modalSenha">
-    <div class="modal">
+  <div class="modal-backdrop hidden" id="modalSenha" onclick="if(event.target===this)admFecharModal('modalSenha')">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalSenhaTitulo">
       <div class="modal-head">
-        <div class="modal-title">Trocar Senha do Profissional</div>
-        <button class="modal-close" onclick="admFecharModal('modalSenha')">×</button>
+        <div class="modal-title" id="modalSenhaTitulo">Trocar Senha do Profissional</div>
+        <button class="modal-close" type="button" aria-label="Fechar janela" onclick="admFecharModal('modalSenha')">
+          <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <p>Troca a senha de <strong id="senhaInfoSigla">—</strong>.
@@ -836,12 +1263,12 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
           <input type="password" id="senhaConfirma" maxlength="128" placeholder="Digite a mesma senha de novo">
         </div>
         <input type="hidden" id="senhaProfId">
-        <div class="alert alert-error hidden" id="senhaError"></div>
-        <div class="alert alert-success hidden" id="senhaSuccess"></div>
+        <div class="alert alert-error hidden" id="senhaError" role="alert"></div>
+        <div class="alert alert-success hidden" id="senhaSuccess" role="status"></div>
       </div>
       <div class="modal-foot">
-        <button class="btn-secondary" onclick="admFecharModal('modalSenha')">Cancelar</button>
-        <button class="btn-primary" id="senhaBtnSalvar" onclick="admSalvarNovaSenha()">Trocar Senha</button>
+        <button class="btn-secondary" type="button" onclick="admFecharModal('modalSenha')">Cancelar</button>
+        <button class="btn-primary" id="senhaBtnSalvar" type="button" onclick="admSalvarNovaSenha()">Trocar Senha</button>
       </div>
     </div>
   </div>
@@ -850,26 +1277,28 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
   <!-- ============================================================
        MODAL: CONFIRMAR DESATIVAR / REATIVAR
        ============================================================ -->
-  <div class="modal-backdrop hidden" id="modalStatus">
-    <div class="modal">
+  <div class="modal-backdrop hidden" id="modalStatus" onclick="if(event.target===this)admFecharModal('modalStatus')">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="statusTitulo">
       <div class="modal-head">
-        <div class="modal-title" id="statusTitulo">—</div>
-        <button class="modal-close" onclick="admFecharModal('modalStatus')">×</button>
+        <div class="modal-title" id="statusTitulo">Confirmar</div>
+        <button class="modal-close" type="button" aria-label="Fechar janela" onclick="admFecharModal('modalStatus')">
+          <svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
-        <p id="statusTextoConfirma">—</p>
-        <div class="alert alert-error hidden" id="statusError"></div>
+        <p id="statusTextoConfirma"></p>
+        <div class="alert alert-error hidden" id="statusError" role="alert"></div>
       </div>
       <div class="modal-foot">
-        <button class="btn-secondary" onclick="admFecharModal('modalStatus')">Cancelar</button>
-        <button class="btn-primary" id="statusBtnConfirma" onclick="admConfirmarStatus()">Confirmar</button>
+        <button class="btn-secondary" type="button" onclick="admFecharModal('modalStatus')">Cancelar</button>
+        <button class="btn-primary" id="statusBtnConfirma" type="button" onclick="admConfirmarStatus()">Confirmar</button>
       </div>
     </div>
   </div>
 
 
   <!-- ============================================================
-       LOADING
+       LOADING & REDE
        ============================================================ -->
   <div class="erro-rede" id="admErroRede" role="alert">
     <span class="erro-rede-txt">O servidor não respondeu. Verifique a conexão e tente de novo.</span>
@@ -885,7 +1314,7 @@ a.btn-icon[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
 
 <script>
 /* ==========================================================
-   PACOTE 13.1.2 — FRONTEND ADMIN
+   PACOTE 13.1.2 + 21.19.0 (OS-UX-11 / VAC-029) — FRONTEND ADMIN
    ========================================================== */
 
 // URL do Apps Script (mesma do index-dev.html — backend unificado)
@@ -897,21 +1326,37 @@ const ADM_STATE = {
   nomeCompleto: null,
   convites: {},        // Pacote 18.1: profissional_id -> link do último convite gerado nesta tela (WhatsApp)
   profissionais: [],
-  statusPendente: null,  // {profId, sigla, acao: 'desativar'|'reativar'}
+  busca: '',           // 21.19.0: termo de busca instantânea na tabela
+  statusPendente: null // {profId, sigla, acao: 'desativar'|'reativar'}
 };
+
+const ADM_MODAIS = ['modalCadastro', 'modalEditar', 'modalPedido', 'modalSenha', 'modalStatus'];
+var ADM_MODAL_PILHA = [];
+
+vmcTemaSincronizarBotao_();
+
+(function () {
+  try {
+    var qs = new URLSearchParams(location.search || '');
+    if (qs.get('senha_criada') === '1') {
+      var ok = document.getElementById('admLoginOk');
+      if (ok) {
+        ok.textContent = 'Senha criada. Entre com o seu e-mail e a senha nova.';
+        ok.classList.remove('hidden');
+      }
+      history.replaceState(null, '', location.pathname);
+    }
+  } catch (e) {}
+})();
 
 
 /* ============================================================
    CHAMADA AO SERVIDOR
    ============================================================ */
-// Pacote 18.1: ações sem crachá; todas as outras levam ADM_STATE.token.
 const ADM_ACOES_PUBLICAS = ['ping', 'autenticar', 'pedirRedefinicao', 'definirSenha'];
 
-// Pacote 18.11 (8.18): limite de tempo e "Tentar de novo", no padrão do index (16.4.6). Sem resposta em
-// ADM_TIMEOUT_MS (ou com erro de rede) a faixa aparece e a MESMA chamada só é refeita no clique — nada se
-// repete sozinho (cadastro, convite e troca de senha não podem sair em dobro). Sair da área admin desiste.
 var ADM_TIMEOUT_MS = 60000;
-var ADM_GERACAO = 0;          // sobe a cada login e a cada saída: resposta de sessão anterior é descartada
+var ADM_GERACAO = 0;
 var ADM_ESPERANDO_FAIXA = [];
 
 function admAguardarTentarDeNovo_() {
@@ -969,7 +1414,7 @@ function mostrarLoading(visivel) {
 
 
 /* ============================================================
-   NAVEGAÇÃO ENTRE SEÇÕES
+   NAVEGAÇÃO ENTRE SEÇÕES & PILHA 1:1 DE MODAIS
    ============================================================ */
 function admIrPara(idSecao) {
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
@@ -977,12 +1422,66 @@ function admIrPara(idSecao) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function admSeletorAcionador_(el) {
+  if (!el || el === document.body || el === document.documentElement) return '';
+  if (el.id) return '#' + el.id;
+  if (el.dataset && el.dataset.admAcao) {
+    var ac = String(el.dataset.admAcao).replace(/"/g, '');
+    var pr = String(el.dataset.prof || '').replace(/"/g, '');
+    return '[data-adm-acao="' + ac + '"][data-prof="' + pr + '"]';
+  }
+  return '';
+}
+
+function admAbrirModal_(id, focoInicialId, acionadorOpt) {
+  var m = document.getElementById(id);
+  if (!m) return;
+  var origem = acionadorOpt || document.activeElement;
+  ADM_MODAL_PILHA = ADM_MODAL_PILHA.filter(function (x) { return x.id !== id; });
+  ADM_MODAL_PILHA.push({
+    id: id,
+    el: origem,
+    seletor: admSeletorAcionador_(origem)
+  });
+  m.classList.remove('hidden');
+  setTimeout(function () {
+    if (m.classList.contains('hidden')) return;
+    var alvo = focoInicialId ? document.getElementById(focoInicialId) : null;
+    if (!alvo) alvo = m.querySelector('input:not([type="hidden"]):not([disabled]), button.btn-primary:not([disabled]), button.btn-danger:not([disabled]), .modal-close');
+    if (alvo && typeof alvo.focus === 'function') alvo.focus();
+  }, 40);
+}
+
+function admFecharModal(id, opcoes) {
+  var m = document.getElementById(id);
+  if (!m) return;
+  var estavaAberto = !m.classList.contains('hidden');
+  m.classList.add('hidden');
+  var registro = null;
+  for (var i = ADM_MODAL_PILHA.length - 1; i >= 0; i--) {
+    if (ADM_MODAL_PILHA[i].id === id) {
+      registro = ADM_MODAL_PILHA.splice(i, 1)[0];
+      break;
+    }
+  }
+  if (!estavaAberto || (opcoes && opcoes.semFoco)) return;
+  if (registro) {
+    var dest = (registro.el && registro.el.isConnected && registro.el.offsetParent !== null) ? registro.el : null;
+    if (!dest && registro.seletor) {
+      try { dest = document.querySelector(registro.seletor); } catch (e) { dest = null; }
+    }
+    if (dest && typeof dest.focus === 'function') {
+      try { dest.focus(); } catch (eF) {}
+    }
+  }
+}
+
 
 /* ============================================================
    LOGIN ADMIN
    ============================================================ */
 async function admFazerLogin() {
-  admSenhaOcultarTodas_(); // 18.12
+  admSenhaOcultarTodas_();
   const email = document.getElementById('admEmail').value.trim().toLowerCase();
   const senha = document.getElementById('admSenha').value;
   const erroBox = document.getElementById('admLoginError');
@@ -1013,19 +1512,16 @@ async function admFazerLogin() {
     return;
   }
 
-  // Pacote 18.1: guarda só o crachá de sessão (memória); a senha não fica em lugar nenhum
   const perfil = resp.perfil || {};
   ADM_GERACAO++;
   ADM_STATE.token = resp.token;
   ADM_STATE.nomeCompleto = perfil.nome_completo || perfil.nome;
   ADM_STATE.convites = {};
 
-  // Limpa os campos do form de login
   document.getElementById('admEmail').value = '';
   document.getElementById('admSenha').value = '';
   document.getElementById('admLoginOk').classList.add('hidden');
 
-  // Atualiza header e vai pro dashboard
   document.getElementById('dashUserNome').textContent = ADM_STATE.nomeCompleto || perfil.sigla;
   document.getElementById('dashUserSigla').textContent = 'Admin · ' + perfil.sigla;
 
@@ -1034,21 +1530,27 @@ async function admFazerLogin() {
 }
 
 function admLogout() {
-  // Limpa estado em memória (não tem sessionStorage por segurança)
   ADM_GERACAO++;
   ADM_STATE.token = null;
   ADM_STATE.nomeCompleto = null;
   ADM_STATE.profissionais = [];
   ADM_STATE.convites = {};
+  ADM_STATE.busca = '';
   ADM_STATE.statusPendente = null;
   admSoltarFaixa_();
-  ['modalCadastro','modalEditar','modalSenha','modalStatus','modalPedido'].forEach(admFecharModal);
-  document.getElementById('pedCampos').innerHTML = ''; document.getElementById('pedProfId').value = ''; document.getElementById('pedInfoSigla').textContent = '—'; // 18.8.1
-  // 18.11 (8.54): a tela também sai — lista, cabeçalho, avisos e o que ficou digitado nos modais
+  ADM_MODAIS.forEach(function (id) { admFecharModal(id, { semFoco: true }); });
+  ADM_MODAL_PILHA = [];
+  document.getElementById('pedCampos').innerHTML = '';
+  document.getElementById('pedProfId').value = '';
+  document.getElementById('pedInfoSigla').textContent = '—';
   document.getElementById('profTableBody').innerHTML = '';
   document.getElementById('dashCount').textContent = '';
   document.getElementById('dashUserNome').textContent = '—';
   document.getElementById('dashUserSigla').textContent = '—';
+  var campoBusca = document.getElementById('admBuscaProf');
+  if (campoBusca) campoBusca.value = '';
+  var btnLimpar = document.getElementById('admBuscaLimpar');
+  if (btnLimpar) btnLimpar.classList.add('hidden');
   ['dashMsg','dashErro'].forEach(id => { const el = document.getElementById(id); el.textContent = ''; el.classList.add('hidden'); });
   ['cadSigla','cadNome','cadEmail','cadTelefone','cadCRP','cadDataInicio','edProfId','edNome','edEmail','edTelefone','edCRP','edDataInicio',
    'senhaProfId','senhaNova','senhaConfirma'].forEach(id => { document.getElementById(id).value = ''; });
@@ -1058,7 +1560,6 @@ function admLogout() {
   admIrPara('sec-login-adm');
 }
 
-/* Pacote 18.1: "Esqueci a senha" do admin (link de redefinição; resposta idêntica exista ou não o e-mail) */
 function admMostrarLogin(tela) {
   const esqueci = tela === 'esqueci';
   document.getElementById('admLoginTitulo').textContent = esqueci ? 'Esqueci a senha' : 'Acesso Administrativo';
@@ -1083,13 +1584,39 @@ async function admPedirRedefinicao() {
 
 
 /* ============================================================
-   CARREGAR E RENDERIZAR LISTA DE PROFISSIONAIS
+   CARREGAR, FILTRAR E RENDERIZAR LISTA DE PROFISSIONAIS
    ============================================================ */
+function admNormBusca_(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function admLimparBuscaProf_() {
+  ADM_STATE.busca = '';
+  var inp = document.getElementById('admBuscaProf');
+  if (inp) {
+    inp.value = '';
+    inp.focus();
+  }
+  var btn = document.getElementById('admBuscaLimpar');
+  if (btn) btn.classList.add('hidden');
+  admRenderizarTabela();
+}
+
+document.getElementById('admBuscaProf').addEventListener('input', function () {
+  ADM_STATE.busca = this.value || '';
+  var btn = document.getElementById('admBuscaLimpar');
+  if (btn) btn.classList.toggle('hidden', !ADM_STATE.busca.trim());
+  admRenderizarTabela();
+});
+
 async function admCarregarProfissionais() {
   const resp = await admChamarServidor('admListarProfissionais', {});
 
   if (!resp.ok) {
-    // Pacote 18.1: aviso na tela do login em vez de alert(); sessão expirada já voltou ao login
     if (resp.codigo !== 'sessao_expirada') {
       admLogout();
       mostrarErro(document.getElementById('admLoginError'), 'Erro ao carregar profissionais: ' + (resp.erro || 'erro desconhecido'));
@@ -1104,20 +1631,43 @@ async function admCarregarProfissionais() {
 function admRenderizarTabela() {
   const tbody = document.getElementById('profTableBody');
   const empty = document.getElementById('profEmptyState');
+  const filterEmpty = document.getElementById('profFilterEmptyState');
   const count = document.getElementById('dashCount');
-  const lista = ADM_STATE.profissionais;
+  const lista = ADM_STATE.profissionais || [];
+  const termo = admNormBusca_(ADM_STATE.busca);
 
-  count.textContent = '(' + lista.length + ')';
+  const filtrados = !termo ? lista : lista.filter(function (p) {
+    const ativo = String(p.ativo || '').trim().toLowerCase() === 'sim';
+    const alvo = admNormBusca_([
+      p.sigla,
+      p.nome_completo,
+      p.email,
+      p.profissional_id,
+      p.crp,
+      ativo ? 'ativo' : 'inativo'
+    ].join(' '));
+    return alvo.indexOf(termo) !== -1;
+  });
+
+  count.textContent = termo ? ('(' + filtrados.length + ' de ' + lista.length + ')') : ('(' + lista.length + ')');
 
   if (lista.length === 0) {
     tbody.innerHTML = '';
     empty.classList.remove('hidden');
+    if (filterEmpty) filterEmpty.classList.add('hidden');
     return;
   }
   empty.classList.add('hidden');
 
+  if (filtrados.length === 0) {
+    tbody.innerHTML = '';
+    if (filterEmpty) filterEmpty.classList.remove('hidden');
+    return;
+  }
+  if (filterEmpty) filterEmpty.classList.add('hidden');
+
   let html = '';
-  for (const p of lista) {
+  for (const p of filtrados) {
     const ativo = String(p.ativo || '').trim().toLowerCase() === 'sim';
     const statusClass = ativo ? 'ativo' : 'inativo';
     const statusTxt = ativo ? 'Ativo' : 'Inativo';
@@ -1126,8 +1676,6 @@ function admRenderizarTabela() {
     const nome = escapeHtml(p.nome_completo || '—');
     const email = escapeHtml(p.email || '—');
     const crp = escapeHtml(p.crp || '—');
-    // Pacote 18.1.2 (8.64): WhatsApp com telefone válido, com ou sem convite por e-mail; sem link
-    // guardado, o clique gera um (canal 'link') antes de abrir
     const tel = String(p.telefone || '').replace(/\D/g, '');
     const telOk = tel.length === 10 || tel.length === 11;
     const link = admLinkGuardado(p.profissional_id);
@@ -1136,25 +1684,24 @@ function admRenderizarTabela() {
       : link
         ? `<a class="btn-icon" target="_blank" rel="noopener" aria-disabled="false" href="${escapeHtml(admLinkWhatsApp(tel, link))}">WhatsApp</a>`
         : `<a class="btn-icon" target="_blank" rel="noopener" aria-disabled="false" data-adm-acao="whats" data-prof="${profId}">WhatsApp</a>`;
-    // 18.11 (8.54): nenhum valor do servidor dentro do JS de um onclick — o botão leva data-* e a tabela tem um ouvinte só
-    const convite = ativo ? `<button class="btn-icon" data-adm-acao="convite" data-prof="${profId}">Enviar convite</button>${whats}` : '';
+    const convite = ativo ? `<button class="btn-icon" type="button" data-adm-acao="convite" data-prof="${profId}">Enviar convite</button>${whats}` : '';
 
     const btnStatus = ativo
-      ? `<button class="btn-icon danger" data-adm-acao="desativar" data-prof="${profId}" data-sigla="${sigla}">Desativar</button>`
-      : `<button class="btn-icon" data-adm-acao="reativar" data-prof="${profId}" data-sigla="${sigla}">Reativar</button>`;
+      ? `<button class="btn-icon danger" type="button" data-adm-acao="desativar" data-prof="${profId}" data-sigla="${sigla}">Desativar</button>`
+      : `<button class="btn-icon" type="button" data-adm-acao="reativar" data-prof="${profId}" data-sigla="${sigla}">Reativar</button>`;
 
     html += `
       <tr>
         <td data-label="Sigla"><span class="prof-sigla">${sigla}</span></td>
         <td data-label="Nome"><span class="prof-nome">${nome}</span></td>
         <td data-label="Email">${email}</td>
-        <td data-label="CRP">${crp}</td>
+        <td data-label="CRP" class="prof-crp">${crp}</td>
         <td data-label="Status"><span class="prof-status ${statusClass}">${statusTxt}</span></td>
         <td data-label="Ações">
           <div class="prof-actions">
-            ${p.pedido ? `<button class="btn-icon pedido" data-adm-acao="pedido" data-prof="${profId}">Pedido de alteração</button>` : ''}
-            <button class="btn-icon" data-adm-acao="editar" data-prof="${profId}">Editar</button>
-            <button class="btn-icon" data-adm-acao="senha" data-prof="${profId}" data-sigla="${sigla}">Senha</button>
+            ${p.pedido ? `<button class="btn-icon pedido" type="button" data-adm-acao="pedido" data-prof="${profId}">Pedido de alteração</button>` : ''}
+            <button class="btn-icon" type="button" data-adm-acao="editar" data-prof="${profId}">Editar</button>
+            <button class="btn-icon" type="button" data-adm-acao="senha" data-prof="${profId}" data-sigla="${sigla}">Senha</button>
             ${convite}
             ${btnStatus}
           </div>
@@ -1165,36 +1712,33 @@ function admRenderizarTabela() {
   tbody.innerHTML = html;
 }
 
-document.getElementById('admErroRedeBtn').addEventListener('click', admSoltarFaixa_); // 18.11 (8.18)
+document.getElementById('admErroRedeBtn').addEventListener('click', admSoltarFaixa_);
 
-// 18.11 (8.54): um ouvinte para todos os botões da tabela (o valor vem do data-*, nunca de código montado)
 document.getElementById('profTableBody').addEventListener('click', function (e) {
   const el = e.target.closest('[data-adm-acao]');
   if (!el) return;
   const profId = el.dataset.prof || '', sigla = el.dataset.sigla || '';
   switch (el.dataset.admAcao) {
-    case 'editar': admAbrirModalEditar(profId); break;
-    case 'pedido': admAbrirModalPedido(profId); break; // 18.8.1
-    case 'senha': admAbrirModalSenha(profId, sigla); break;
+    case 'editar': admAbrirModalEditar(profId, el); break;
+    case 'pedido': admAbrirModalPedido(profId, el); break;
+    case 'senha': admAbrirModalSenha(profId, sigla, el); break;
     case 'convite': admEnviarConvite(profId); break;
     case 'whats': e.preventDefault(); admWhatsGerarLink(profId); break;
-    case 'desativar': admConfirmarDesativar(profId, sigla); break;
-    case 'reativar': admConfirmarReativar(profId, sigla); break;
+    case 'desativar': admConfirmarDesativar(profId, sigla, el); break;
+    case 'reativar': admConfirmarReativar(profId, sigla, el); break;
   }
 });
 
 
 /* ============================================================
-   Pacote 18.1: CONVITE DO PROFISSIONAL (e-mail) E WHATSAPP
+   CONVITE DO PROFISSIONAL (e-mail) E WHATSAPP
    ============================================================ */
 function admLinkWhatsApp(telefone, link) {
-  // 18.10: quem assina é o admin da sessão (primeiro nome do cadastro); o resto do texto não mudou
   const quem = String(ADM_STATE.nomeCompleto || '').trim().split(/\s+/)[0] || '';
   const msg = 'Olá! ' + (quem ? 'Aqui é o ' + quem + '. ' : '') + 'Seu acesso ao COGNIATIVO está pronto. Toque no link para criar sua senha: ' + link + '. Ele vale por 48 horas.';
   return 'https://wa.me/55' + String(telefone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(msg);
 }
 
-// 18.1.2 (8.64): link guardado por profissional enquanto a página viver (vale 48 h no servidor)
 function admLinkGuardado(profId) {
   const g = ADM_STATE.convites[profId];
   return (g && Date.now() - g.em < 47 * 3600 * 1000) ? g.link : '';
@@ -1203,8 +1747,6 @@ function admGuardarLink(profId, link) {
   ADM_STATE.convites[profId] = { link: link, em: Date.now() };
 }
 
-// Sem link guardado: a aba abre no próprio clique (síncrono, para o bloqueador de pop-up não barrar),
-// o link é gerado (canal 'link') e só então a aba vai para o wa.me
 async function admWhatsGerarLink(profId) {
   const p = (ADM_STATE.profissionais || []).find(x => x.profissional_id === profId);
   const tel = String((p && p.telefone) || '').replace(/\D/g, '');
@@ -1228,7 +1770,6 @@ async function admEnviarConvite(profId) {
   const erro = document.getElementById('dashErro');
   msg.classList.add('hidden'); erro.classList.add('hidden');
   const resp = await admChamarServidor('admEnviarConvite', { profissionalId: profId, canal: 'email' });
-  // 18.1.2: o link do e-mail vale junto com o do WhatsApp; o WhatsApp continua com o link que já tinha
   if (resp && resp.ok && resp.link && !admLinkGuardado(profId)) admGuardarLink(profId, resp.link);
   admRenderizarTabela();
   if (!resp || !resp.ok) {
@@ -1243,18 +1784,13 @@ async function admEnviarConvite(profId) {
 /* ============================================================
    MODAL: CADASTRAR
    ============================================================ */
-function admAbrirModalCadastro() {
-  // Limpa form
+function admAbrirModalCadastro(acionadorOpt) {
   ['cadSigla','cadNome','cadEmail','cadTelefone','cadCRP','cadDataInicio']
     .forEach(id => document.getElementById(id).value = '');
   document.getElementById('cadError').classList.add('hidden');
   document.getElementById('cadSuccess').classList.add('hidden');
-
-  // Preenche data início com hoje (sugestão)
   document.getElementById('cadDataInicio').value = new Date().toISOString().slice(0,10);
-
-  document.getElementById('modalCadastro').classList.remove('hidden');
-  setTimeout(() => document.getElementById('cadSigla').focus(), 100);
+  admAbrirModal_('modalCadastro', 'cadSigla', acionadorOpt);
 }
 
 async function admSalvarCadastro() {
@@ -1273,7 +1809,6 @@ async function admSalvarCadastro() {
     dataInicio: document.getElementById('cadDataInicio').value
   };
 
-  // Validação básica no cliente (servidor revalida)
   if (!dados.sigla) {
     return mostrarErro(erroBox, 'Sigla obrigatória.');
   }
@@ -1301,25 +1836,23 @@ async function admSalvarCadastro() {
     return mostrarErro(erroBox, resp.erro || 'Erro ao cadastrar.');
   }
 
-  sucBox.textContent = '✓ Profissional ' + resp.sigla + ' cadastrado com sucesso!';
+  sucBox.textContent = 'Profissional ' + resp.sigla + ' cadastrado com sucesso.';
   sucBox.classList.remove('hidden');
 
-  // Fecha modal e recarrega lista após pequeno delay
   setTimeout(async () => {
-    admFecharModal('modalCadastro');
     await admCarregarProfissionais();
+    admFecharModal('modalCadastro');
   }, 1200);
 }
 
 
 /* ============================================================
    MODAL: PEDIDO DE ALTERAÇÃO DE DADOS (Pacote 18.8.1)
-   O profissional pede em "Meus dados"; aqui o admin vê campo a campo "atual → pedido" e aprova ou recusa.
    ============================================================ */
 const ADM_PEDIDO_CAMPOS = [['nomeCompleto', 'nome_completo', 'Nome completo'], ['email', 'email', 'Email'],
   ['telefone', 'telefone', 'Telefone'], ['crp', 'crp', 'CRP']];
 
-function admAbrirModalPedido(profId) {
+function admAbrirModalPedido(profId, acionadorOpt) {
   const p = ADM_STATE.profissionais.find(x => x.profissional_id === profId);
   if (!p || !p.pedido || !p.pedido.campos) return;
   document.getElementById('pedProfId').value = p.profissional_id;
@@ -1336,7 +1869,7 @@ function admAbrirModalPedido(profId) {
   document.getElementById('pedSuccess').classList.add('hidden');
   document.getElementById('pedBtnAprovar').disabled = false;
   document.getElementById('pedBtnRecusar').disabled = false;
-  document.getElementById('modalPedido').classList.remove('hidden');
+  admAbrirModal_('modalPedido', 'pedBtnAprovar', acionadorOpt);
 }
 
 async function admDecidirPedido(aprovar) {
@@ -1355,12 +1888,12 @@ async function admDecidirPedido(aprovar) {
     botoes.forEach(b => { b.disabled = false; });
     return mostrarErro(erroBox, resp.erro || 'Erro ao gravar a decisão.');
   }
-  if (aprovar) delete ADM_STATE.convites[profId]; // e-mail trocado invalida os links pendentes no servidor
+  if (aprovar) delete ADM_STATE.convites[profId];
   sucBox.textContent = aprovar ? 'Alteração aprovada.' : 'Pedido recusado.';
   sucBox.classList.remove('hidden');
   setTimeout(async () => {
-    admFecharModal('modalPedido');
     await admCarregarProfissionais();
+    admFecharModal('modalPedido');
   }, 1000);
 }
 
@@ -1368,7 +1901,7 @@ async function admDecidirPedido(aprovar) {
 /* ============================================================
    MODAL: EDITAR
    ============================================================ */
-function admAbrirModalEditar(profId) {
+function admAbrirModalEditar(profId, acionadorOpt) {
   const p = ADM_STATE.profissionais.find(x => x.profissional_id === profId);
   if (!p) return;
 
@@ -1378,14 +1911,12 @@ function admAbrirModalEditar(profId) {
   document.getElementById('edEmail').value = p.email || '';
   document.getElementById('edTelefone').value = p.telefone || '';
   document.getElementById('edCRP').value = p.crp || '';
-  // 18.11 (8.54): a data chega do servidor como data ISO com hora ("2026-10-04T03:00:00.000Z"), que o campo
-  // de data recusa — ele ficava vazio e "Salvar alterações" apagava a data. O campo recebe só AAAA-MM-DD.
   document.getElementById('edDataInicio').value = admDataParaCampo_(p.data_inicio);
   document.getElementById('edDataInicio').dataset.original = document.getElementById('edDataInicio').value;
   document.getElementById('edError').classList.add('hidden');
   document.getElementById('edSuccess').classList.add('hidden');
 
-  document.getElementById('modalEditar').classList.remove('hidden');
+  admAbrirModal_('modalEditar', 'edNome', acionadorOpt);
 }
 
 function admDataParaCampo_(valor) {
@@ -1407,7 +1938,6 @@ async function admSalvarEdicao() {
     telefone: document.getElementById('edTelefone').value.trim(),
     crp: document.getElementById('edCRP').value.trim()
   };
-  // 18.11 (8.54): a data de início só vai quando foi mexida (campo intocado não regrava nem apaga)
   const campoData = document.getElementById('edDataInicio');
   if (campoData.value !== (campoData.dataset.original || '')) mudancas.dataInicio = campoData.value;
 
@@ -1430,13 +1960,13 @@ async function admSalvarEdicao() {
     return mostrarErro(erroBox, resp.erro || 'Erro ao salvar.');
   }
 
-  delete ADM_STATE.convites[profId]; // 18.1.2: e-mail trocado invalida os links pendentes no servidor
-  sucBox.textContent = '✓ Alterações salvas!';
+  delete ADM_STATE.convites[profId];
+  sucBox.textContent = 'Alterações salvas.';
   sucBox.classList.remove('hidden');
 
   setTimeout(async () => {
-    admFecharModal('modalEditar');
     await admCarregarProfissionais();
+    admFecharModal('modalEditar');
   }, 1000);
 }
 
@@ -1444,15 +1974,15 @@ async function admSalvarEdicao() {
 /* ============================================================
    MODAL: TROCAR SENHA
    ============================================================ */
-function admAbrirModalSenha(profId, sigla) {
+function admAbrirModalSenha(profId, sigla, acionadorOpt) {
+  admSenhaOcultarTodas_();
   document.getElementById('senhaProfId').value = profId;
   document.getElementById('senhaInfoSigla').textContent = sigla;
   document.getElementById('senhaNova').value = '';
   document.getElementById('senhaConfirma').value = '';
   document.getElementById('senhaError').classList.add('hidden');
   document.getElementById('senhaSuccess').classList.add('hidden');
-  document.getElementById('modalSenha').classList.remove('hidden');
-  setTimeout(() => document.getElementById('senhaNova').focus(), 100);
+  admAbrirModal_('modalSenha', 'senhaNova', acionadorOpt);
 }
 
 async function admSalvarNovaSenha() {
@@ -1488,8 +2018,8 @@ async function admSalvarNovaSenha() {
     return mostrarErro(erroBox, resp.erro || 'Erro ao trocar senha.');
   }
 
-  delete ADM_STATE.convites[profId]; // 18.1.2: senha gravada invalida os links pendentes no servidor
-  sucBox.textContent = '✓ Senha trocada com sucesso!';
+  delete ADM_STATE.convites[profId];
+  sucBox.textContent = 'Senha trocada com sucesso.';
   sucBox.classList.remove('hidden');
 
   setTimeout(() => admFecharModal('modalSenha'), 1200);
@@ -1499,7 +2029,7 @@ async function admSalvarNovaSenha() {
 /* ============================================================
    MODAL: CONFIRMAR DESATIVAR / REATIVAR
    ============================================================ */
-function admConfirmarDesativar(profId, sigla) {
+function admConfirmarDesativar(profId, sigla, acionadorOpt) {
   ADM_STATE.statusPendente = { profId, sigla, acao: 'desativar' };
   document.getElementById('statusTitulo').textContent = 'Desativar Profissional';
   document.getElementById('statusTextoConfirma').innerHTML =
@@ -1509,10 +2039,10 @@ function admConfirmarDesativar(profId, sigla) {
   document.getElementById('statusBtnConfirma').textContent = 'Sim, desativar';
   document.getElementById('statusBtnConfirma').className = 'btn-danger';
   document.getElementById('statusError').classList.add('hidden');
-  document.getElementById('modalStatus').classList.remove('hidden');
+  admAbrirModal_('modalStatus', 'statusBtnConfirma', acionadorOpt);
 }
 
-function admConfirmarReativar(profId, sigla) {
+function admConfirmarReativar(profId, sigla, acionadorOpt) {
   ADM_STATE.statusPendente = { profId, sigla, acao: 'reativar' };
   document.getElementById('statusTitulo').textContent = 'Reativar Profissional';
   document.getElementById('statusTextoConfirma').innerHTML =
@@ -1521,7 +2051,7 @@ function admConfirmarReativar(profId, sigla) {
   document.getElementById('statusBtnConfirma').textContent = 'Sim, reativar';
   document.getElementById('statusBtnConfirma').className = 'btn-primary';
   document.getElementById('statusError').classList.add('hidden');
-  document.getElementById('modalStatus').classList.remove('hidden');
+  admAbrirModal_('modalStatus', 'statusBtnConfirma', acionadorOpt);
 }
 
 async function admConfirmarStatus() {
@@ -1551,26 +2081,21 @@ async function admConfirmarStatus() {
     return mostrarErro(erroBox, resp.erro || 'Erro ao alterar status.');
   }
 
-  delete ADM_STATE.convites[pendente.profId]; // 18.1.2: desativar invalida os links pendentes no servidor
+  delete ADM_STATE.convites[pendente.profId];
   ADM_STATE.statusPendente = null;
-  admFecharModal('modalStatus');
   await admCarregarProfissionais();
+  admFecharModal('modalStatus');
 }
 
 
 /* ============================================================
-   UTILITÁRIOS
+   UTILITÁRIOS & ESCAPE 1:1
    ============================================================ */
-function admFecharModal(id) {
-  document.getElementById(id).classList.add('hidden');
-}
-
 function mostrarErro(box, msg) {
   box.textContent = msg;
   box.classList.remove('hidden');
 }
 
-// Pacote 18.3: escapador ÚNICO de saída (o mesmo do index-dev.html): & < > " ' (o & primeiro); null/undefined → ''.
 function esc(s) {
   return (s === null || s === undefined ? '' : String(s))
     .replace(/&/g, '&amp;')
@@ -1579,20 +2104,33 @@ function esc(s) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
-function escapeHtml(s) { return esc(s); } // atalho (18.3)
+function escapeHtml(s) { return esc(s); }
 
-// ESC fecha qualquer modal aberto
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    ['modalCadastro','modalEditar','modalSenha','modalStatus'].forEach(id => {
-      const m = document.getElementById(id);
-      if (m && !m.classList.contains('hidden')) admFecharModal(id);
-    });
+// Escape 1:1: fecha exclusivamente o modal aberto no topo da pilha e restaura o foco no acionador
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape') return;
+  for (var i = ADM_MODAL_PILHA.length - 1; i >= 0; i--) {
+    var id = ADM_MODAL_PILHA[i].id;
+    var el = document.getElementById(id);
+    if (el && !el.classList.contains('hidden')) {
+      e.preventDefault();
+      e.stopPropagation();
+      admFecharModal(id);
+      return;
+    }
+  }
+  for (var j = ADM_MODAIS.length - 1; j >= 0; j--) {
+    var m = document.getElementById(ADM_MODAIS[j]);
+    if (m && !m.classList.contains('hidden')) {
+      e.preventDefault();
+      e.stopPropagation();
+      admFecharModal(ADM_MODAIS[j]);
+      return;
+    }
   }
 });
 
-// Pacote 18.12: o Enter no login envia pelo formulário (admFormLogin).
-// Olho da senha e aviso de Caps Lock em todo campo de senha; nada é guardado, o botão só troca o tipo do campo.
+// Pacote 18.12: olho da senha e aviso de Caps Lock em todo campo de senha
 var ADM_OLHO = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
 function admSenhaMostrar_(campo, olho, mostrar) {
   campo.type = mostrar ? 'text' : 'password';
@@ -1631,7 +2169,6 @@ function admSenhaOcultarTodas_() {
     campo.addEventListener('blur', function () { caps.classList.add('hidden'); });
   });
 })();
-
 </script>
 
 </body>
