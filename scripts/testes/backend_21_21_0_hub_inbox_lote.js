@@ -105,9 +105,10 @@ const prof = (acao, extra) => h.post(Object.assign({ acao, token: tokProf }, ext
   /* ================================================================ A. Baseline, Contrato 153 Ações e Segurança */
   await tentaAsync('A', async () => {
     const ping = h.post({ acao: 'ping' });
-    ok('A1. VERSAO_PACOTE === 21.21.0 no ping e linha 2 de index-dev.html pareada',
-      ping && ping.ok === true && ping.versao_pacote === '21.21.0' &&
-      new RegExp('Pacote 21\\.21\\.0 \\(\\d{2}/\\d{2}/\\d{4}\\) -->$').test(linhasHtml[1] || ''),
+    const vp = ping && ping.versao_pacote;
+    ok('A1. VERSAO_PACOTE >= 21.21.0 no ping e linha 2 de index-dev.html pareada',
+      ping && ping.ok === true && /^21\.(2[1-9]|[3-9]\d)\./.test(vp) &&
+      new RegExp('Pacote ' + String(vp).replace(/\./g, '\\.') + ' \\(\\d{2}/\\d{2}/\\d{4}\\) -->$').test(linhasHtml[1] || ''),
       { ping, l2: (linhasHtml[1] || '').slice(-80) });
 
     const casosDoPost = (srcCodigo.match(/\n      case '/g) || []).length;
@@ -774,7 +775,8 @@ const prof = (acao, extra) => h.post(Object.assign({ acao, token: tokProf }, ext
     const srcSair = extrairFuncaoIndex('sairDoSistema');
     ok('D7. Hardening P1-4/P1-5/P2-3/P2-5: tela Pacientes e Lembretes de hoje 100% mascarados sob PRT.ocultarDados, teto de 50 itens em Selecionar todos e limpeza de intProfConteudo/autoProfConteudo no logout',
       vazouPacOuHoje.length === 0 &&
-      htmlPacMask.includes('>**<') &&
+      htmlPacMask.includes('****') &&
+      !htmlPacMask.includes('prof-pac-avatar') &&
       qtdSelTeto === 50 &&
       srcSair.includes("'intProfConteudo'") &&
       srcSair.includes("'autoProfConteudo'"),

@@ -122,7 +122,8 @@
 // Pacote 21.20.0.1 — Hotfix Pos-QA Onda 4B (P2-01..P2-04 / VAC-032: p: _iaBlocoEhPrivado_(b) em profSalvarNotas, s.estado || s.status em starters, zero data-rotulo/data-data em .cop-fonte-chip e mascara de r.data em finRecModal_/finLoteModal_), mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
 // Pacote 21.20.0.2 — Hotfix UX/UI #ageModal (Agenda): grade editorial unificada .age-pac-acoes no cartao Paciente (#ageBtnAbrirProntuario + sala on-line/mapa) e simetria 50%/50% com compensacao de scrollbar em #ageAcoes, mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
 // Pacote 21.21.0 — Onda UX-A (Inicio e Navegacao): hidratacao t=0ms de caixa_vistos/eventos_vistos_ate no login/listarPacientes + data_cadastro limpo + ind_sessoes_realizadas + ind_ultimo_auto enriquecido, largura 1160px do profissional, quadro unico #profHubModulos (5 cards + #profHubSubitens inline), acoplamento #profKpiStrip + #profInboxWrap (paridade 1:1) e triagem em lote profLembrarAtrasadosLote (+1 -> 153 acoes no doPost, mantidas 12 abas em _loteProntuario_()) (31/12/2026)
-var VERSAO_PACOTE = '21.21.0';
+// Pacote 21.22.0 — Onda UX-B (Pacientes A-Z sem siglas + Agenda instantanea SWR + Modal Sessao compactado + Blindagem LGPD Agenda e Cabecalhos): cache curto 120s CacheService gcal_busy:<profId>:<de>:<ate> em _calOcupados_ com invalidacao imediata em profAgendaConectar/profAgendaOpcao/profAgendaDesconectar, mantendo 153 acoes no doPost e 12 abas em _loteProntuario_() (31/12/2026)
+var VERSAO_PACOTE = '21.22.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -3039,15 +3040,21 @@ function listarPacientesDoProfissional(s, enxuta) {
     } catch (erroQdr) {
       console.error('listarPacientes: quadros nao foram junto: ' + String(erroQdr && erroQdr.message || erroQdr).slice(0, 120));
     }
-    // 21.21.0: contagem de sessoes realizadas por paciente a partir da aba Sessoes da Controle ja aberta (0 abertura extra)
+    // 21.21.0 + 21.22.0: contagem e ultima data de sessoes realizadas por paciente a partir da aba Sessoes da Controle ja aberta (0 abertura extra)
     var sessoesRealizadasPorSigla = Object.create(null);
+    var ultimaSessaoDataPorSigla = Object.create(null);
     try {
       var abaSesCtrl = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
       if (abaSesCtrl) {
         _ageLer_(abaSesCtrl).forEach(function (ses) {
           if (String(ses.estado || '').trim().toLowerCase() !== 'realizada') return;
           var sigSes = _siglaChave_(ses.sigla);
-          if (sigSes) sessoesRealizadasPorSigla[sigSes] = (sessoesRealizadasPorSigla[sigSes] || 0) + 1;
+          if (!sigSes) return;
+          sessoesRealizadasPorSigla[sigSes] = (sessoesRealizadasPorSigla[sigSes] || 0) + 1;
+          var dtSes = String(ses.data || '').trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(dtSes) && dtSes > (ultimaSessaoDataPorSigla[sigSes] || '')) {
+            ultimaSessaoDataPorSigla[sigSes] = dtSes;
+          }
         });
       }
     } catch (erroSesCtrl) {
@@ -3055,6 +3062,7 @@ function listarPacientesDoProfissional(s, enxuta) {
     }
 
     var idxEmailCad = col('email'), idxTelCad = col('telefone');
+    var idxSenhaHash = col('senha_hash');
     var idxValorSessao = col('valor_sessao'); // 14.6
     var idxGeneroCad = col('genero'); // 21.7.4 (OBS-31)
 
@@ -3092,6 +3100,7 @@ function listarPacientesDoProfissional(s, enxuta) {
         data_anamnese: idxDataAnam >= 0 ? formatarDataParaExibicao_(row[idxDataAnam]) : '',
         ativo: idxAtivo >= 0 ? _ativoParaCliente_(row[idxAtivo]) : 'Sim',
         aceite_em: idxAceite >= 0 ? _dataDoAceite_(row[idxAceite]) : '', // 18.5: 'DD/MM/AAAA' ou ''
+        tem_senha: idxSenhaHash >= 0 ? !!String(row[idxSenhaHash] || '').trim() : true, // 21.22.0: booleano puro para filtro 1o acesso sem expor hash
         // Pacote 13.2.3: indicadores clinicos (mesmo contrato; a fonte passou a ser a Controle)
         ind_total_auto: parseInt(ind.ind_total_auto, 10) || 0,
         ind_ultimo_auto_data: String(ultimoAuto.data || ''),
@@ -3104,6 +3113,7 @@ function listarPacientesDoProfissional(s, enxuta) {
           tipo: String(ultimoAuto.tipo || '')
         } : null,
         ind_sessoes_realizadas: sessoesRealizadasPorSigla[_siglaChave_(siglaPac)] || 0,
+        ind_ultima_sessao_data: ultimaSessaoDataPorSigla[_siglaChave_(siglaPac)] || '', // 21.22.0: data ISO da ultima sessao realizada para atividade/inatividade em t=0ms
         ind_total_escalas: parseInt(ind.ind_total_escalas, 10) || 0,
         ind_ultima_escala_nome: String(ultimaEscala.nome || ''),
         ind_ultima_escala_faixa: String(ultimaEscala.faixa || ''),
@@ -22168,20 +22178,80 @@ function _calAbs_(rfc) {
 /**
  * Horarios ocupados na agenda PESSOAL do Google do profissional (a principal), em `dias` dias a partir de `deIso`:
  * [ { ini, fim } ] em minutos absolutos. So tira horarios da lista de livres; nunca impede o profissional de marcar.
- * As sessoes do COGNIATIVO ficam em outra agenda e nao entram aqui. 5 minutos no cache; falha = lista vazia.
+ * As sessoes do COGNIATIVO ficam em outra agenda e nao entram aqui. 120 segundos no cache (gcal_busy:<profId>:<de>:<ate>); falha = lista vazia.
  */
+var GCAL_BUSY_CACHE_SEG = 120;
+var _GCAL_BUSY_SEQ_ = 0;
+function _gcalBusyChave_(profId, deIso, ateIso) {
+  return 'gcal_busy:' + String(profId || '').trim() + ':' + String(deIso || '').trim() + ':' + String(ateIso || '').trim();
+}
+function _gcalBusyRevAtual_(profId) {
+  var pid = String(profId || '').trim();
+  return pid ? String(_cacheLer_('gcal_busy_rev:' + pid) || '0') : '0';
+}
+function _calInvalidarCacheOcupados_(profId, periodo) {
+  var pid = String(profId || '').trim();
+  if (!pid) return;
+  var chaveIdx = 'gcal_busy_idx:' + pid;
+  var remover = [chaveIdx];
+  var brutoIdx = _cacheLer_(chaveIdx);
+  if (brutoIdx) {
+    try {
+      var arr = JSON.parse(brutoIdx);
+      if (Array.isArray(arr)) {
+        for (var i = 0; i < arr.length; i++) {
+          if (arr[i] && remover.indexOf(arr[i]) === -1) remover.push(String(arr[i]));
+        }
+      }
+    } catch (e) { /* indice antigo ignorado */ }
+  }
+  if (periodo && typeof periodo === 'object' && periodo.de && periodo.ate) {
+    var dA = _lemDia_(periodo.de), dB = _lemDia_(periodo.ate);
+    if (dA !== null && dB !== null && dB >= dA) {
+      var ateJan = _lemIso_(dA + Math.min(dB - dA + 1, GCAL_OCUPADOS_DIAS) - 1);
+      var chPer = _gcalBusyChave_(pid, periodo.de, ateJan);
+      if (remover.indexOf(chPer) === -1) remover.push(chPer);
+    }
+    var chDir = _gcalBusyChave_(pid, periodo.de, periodo.ate);
+    if (remover.indexOf(chDir) === -1) remover.push(chDir);
+  }
+  _cacheEsquecer_(remover);
+  _cacheGuardar_('gcal_busy_rev:' + pid, String(Date.now()) + ':' + (++_GCAL_BUSY_SEQ_), 21600);
+}
 function _calOcupados_(profId, cfg, deIso, dias) {
   try {
     var d0 = _lemDia_(deIso);
     if (d0 === null || !_calConectada_(profId, cfg) || cfg.agenda_ocupado !== 'Sim') return []; // 14.8: so quando o profissional ligou a opcao
-    var chave = 'calocup:' + profId + ':' + deIso + ':' + dias;
+    var nDias = Math.max(1, parseInt(dias, 10) || 1);
+    var ateIso = _lemIso_(d0 + nDias - 1);
+    var chave = _gcalBusyChave_(profId, deIso, ateIso);
+    var revAtual = _gcalBusyRevAtual_(profId);
     var guardado = _cacheLer_(chave);
-    if (guardado) { try { return JSON.parse(guardado); } catch (e) { /* le de novo */ } }
-    var r = _calApi_('post', '/freeBusy', { timeMin: deIso + 'T00:00:00-03:00', timeMax: _lemIso_(d0 + dias) + 'T00:00:00-03:00', items: [{ id: 'primary' }] }, profId);
+    if (guardado) {
+      try {
+        var objCache = JSON.parse(guardado);
+        if (Array.isArray(objCache) && revAtual === '0') return objCache;
+        if (objCache && Array.isArray(objCache.lista) && String(objCache.rev || '0') === revAtual) return objCache.lista;
+      } catch (e) { /* le de novo */ }
+    }
+    var r = _calApi_('post', '/freeBusy', { timeMin: deIso + 'T00:00:00-03:00', timeMax: _lemIso_(d0 + nDias) + 'T00:00:00-03:00', items: [{ id: 'primary' }] }, profId);
     if (r.codigo !== 200 || !r.corpo || !r.corpo.calendars || !r.corpo.calendars.primary) return [];
     var lista = (r.corpo.calendars.primary.busy || []).map(function (b) { return { ini: _calAbs_(b.start), fim: _calAbs_(b.end) }; })
       .filter(function (b) { return b.ini !== null && b.fim !== null && b.fim > b.ini; });
-    _cacheGuardar_(chave, JSON.stringify(lista), 300);
+    _cacheGuardar_(chave, JSON.stringify({ rev: revAtual, lista: lista }), GCAL_BUSY_CACHE_SEG);
+    var pid = String(profId || '').trim();
+    if (pid) {
+      var chaveIdx = 'gcal_busy_idx:' + pid, listaChaves = [];
+      try {
+        var ant = _cacheLer_(chaveIdx);
+        if (ant) { var parsedIdx = JSON.parse(ant); if (Array.isArray(parsedIdx)) listaChaves = parsedIdx; }
+      } catch (e2) { listaChaves = []; }
+      if (listaChaves.indexOf(chave) === -1) {
+        listaChaves.push(chave);
+        if (listaChaves.length > 30) listaChaves = listaChaves.slice(listaChaves.length - 30);
+        _cacheGuardar_(chaveIdx, JSON.stringify(listaChaves), GCAL_BUSY_CACHE_SEG);
+      }
+    }
     return lista;
   } catch (e) {
     return [];
@@ -22235,6 +22305,7 @@ function _gcalGuardar_(profId, dados) {
   PropertiesService.getScriptProperties().setProperty('gcal:' + profId, JSON.stringify(dados));
   if (_MEMO_.gcal === undefined) _MEMO_.gcal = {};
   _MEMO_.gcal[profId] = dados;
+  _calInvalidarCacheOcupados_(profId);
 }
 function _gcalEsquecer_(profId) {
   try { PropertiesService.getScriptProperties().deleteProperty('gcal:' + profId); } catch (e) { /* nada guardado */ }
@@ -22242,6 +22313,7 @@ function _gcalEsquecer_(profId) {
   _MEMO_.gcal[profId] = null;
   if (_MEMO_.emailDe) delete _MEMO_.emailDe[profId];
   _cacheEsquecer_(['gcalat:' + profId]);
+  _calInvalidarCacheOcupados_(profId);
 }
 /**
  * 14.35: permissao SO DE ENVIO do dono do script — { rt, conta }, na propriedade `envio:<profissional>`. Existe para o e-mail
@@ -22524,12 +22596,14 @@ function profAgendaConectar(s, dados, periodo) {
   if (!_gcalGuardada_(alvo.profissionalId) && _calDoDono_(alvo.profissionalId)) {
     _ageConfigGravar_(alvo.controle, 'google_calendar', 'Sim');
     _ageConfigGravar_(alvo.controle, 'agenda_aviso', '');
+    _calInvalidarCacheOcupados_(alvo.profissionalId, periodo);
     _calMarcarFuturas_(alvo.controle);
     // as sessoes que ja existiam entram na fila; quem as leva ao Google e o gatilho (nada e enviado na hora)
     var ctx0 = _ageCtx_(alvo.controle, false), p0 = periodo && typeof periodo === 'object' ? periodo : {};
     ctx0.profId = alvo.profissionalId;
     return { ok: true, conectada: true, agenda: _ageLeitura_(ctx0, p0.de, p0.ate, _agePacientes_(alvo.controle), _lemAgora_()) };
   }
+  _calInvalidarCacheOcupados_(alvo.profissionalId, periodo);
   var url = _gcalUrl_(alvo.profissionalId, d.ocupado === true);
   if (!url) return { ok: false, codigo: 'indisponivel', erro: MSG_GCAL_INDISPONIVEL };
   return { ok: true, conectada: false, url: url };
@@ -22544,6 +22618,7 @@ function profAgendaDesconectar(s, periodo) {
   _ageConfigGravar_(alvo.controle, 'agenda_conta', '');
   _ageConfigGravar_(alvo.controle, 'agenda_ocupado', 'Nao');
   _ageConfigGravar_(alvo.controle, 'agenda_aviso', '');
+  _calInvalidarCacheOcupados_(alvo.profissionalId, periodo);
   return _ageResposta_(alvo, { ok: true }, periodo, _lemAgora_());
 }
 
@@ -22565,6 +22640,7 @@ function profAgendaOpcao(s, dados, periodo) {
     }
   }
   _ageConfigGravar_(alvo.controle, 'agenda_ocupado', d.ocupado === true ? 'Sim' : 'Nao');
+  _calInvalidarCacheOcupados_(alvo.profissionalId, periodo);
   return _ageResposta_(alvo, { ok: true }, periodo, _lemAgora_());
 }
 
