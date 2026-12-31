@@ -123,7 +123,8 @@
 // Pacote 21.20.0.2 — Hotfix UX/UI #ageModal (Agenda): grade editorial unificada .age-pac-acoes no cartao Paciente (#ageBtnAbrirProntuario + sala on-line/mapa) e simetria 50%/50% com compensacao de scrollbar em #ageAcoes, mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
 // Pacote 21.21.0 — Onda UX-A (Inicio e Navegacao): hidratacao t=0ms de caixa_vistos/eventos_vistos_ate no login/listarPacientes + data_cadastro limpo + ind_sessoes_realizadas + ind_ultimo_auto enriquecido, largura 1160px do profissional, quadro unico #profHubModulos (5 cards + #profHubSubitens inline), acoplamento #profKpiStrip + #profInboxWrap (paridade 1:1) e triagem em lote profLembrarAtrasadosLote (+1 -> 153 acoes no doPost, mantidas 12 abas em _loteProntuario_()) (31/12/2026)
 // Pacote 21.22.0 — Onda UX-B (Pacientes A-Z sem siglas + Agenda instantanea SWR + Modal Sessao compactado + Blindagem LGPD Agenda e Cabecalhos): cache curto 120s CacheService gcal_busy:<profId>:<de>:<ate> em _calOcupados_ com invalidacao imediata em profAgendaConectar/profAgendaOpcao/profAgendaDesconectar, mantendo 153 acoes no doPost e 12 abas em _loteProntuario_() (31/12/2026)
-var VERSAO_PACOTE = '21.22.0';
+// Pacote 21.23.0 — Onda UX-C (Visao Clinica Multi-Paciente em Escalas e Inventarios em 2 sub-abas, Central Transversal Automonitoramento + Plano de Lembretes sem N+1 via lembretes_plano da Controle e Central Intervencoes Cognitivas e Comportamentais com 8 protocolos interativos + 6 guias editoriais A4 TCC + polimentos P2-01..03 / VAC-010), mantendo 153 acoes no doPost e 12 abas em _loteProntuario_() (31/12/2026)
+var VERSAO_PACOTE = '21.23.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -7260,6 +7261,28 @@ function _lembretesDoInicio_(controle, hojeIso) {
     var chave = _siglaChave_(item.sigla);
     (mapa[chave] = mapa[chave] || []).push({ id: item.id, tipo: item.tipo, instrumento: item.instrumento, texto: item.texto,
       hora: _lemHora_(item.hora), hoje: s.hoje, atrasado: s.atrasado, respondido_hoje: s.respondido_hoje, email_hoje: s.email_hoje });
+  });
+  return mapa;
+}
+
+/** 21.23.0: Plano completo de lembretes ativos e vigentes de todos os pacientes da Controle (0 abertura extra), por sigla: { SIGLA: [ {...} ] }. */
+function _lembretesPlanoAtivoPorSigla_(controle, hojeIso) {
+  var mapa = {};
+  _lembretesLer_(_lembretesAba_(controle, false)).forEach(function (item) {
+    if (!_lemAtivo_(item) || !_lembreteVigente_(item, hojeIso)) return;
+    var s = _lembreteSituacao_(item, hojeIso);
+    var cli = _lembreteParaCliente_(item);
+    cli.hoje = !!s.hoje;
+    cli.atrasado = s.atrasado || '';
+    cli.respondido_hoje = !!s.respondido_hoje;
+    cli.email_hoje = !!s.email_hoje;
+    var chave = _siglaChave_(item.sigla);
+    (mapa[chave] = mapa[chave] || []).push(cli);
+  });
+  Object.keys(mapa).forEach(function (k) {
+    mapa[k].sort(function (a, b) {
+      return a.hora < b.hora ? -1 : (a.hora > b.hora ? 1 : 0);
+    });
   });
   return mapa;
 }
@@ -23298,6 +23321,12 @@ function _inicioPorPaciente_(c, agora) {
       if (!p || !p.ativo || p.excluido) return;
       var o = de(sig); o.lembretes = lem[sig]; o.telefone = p.telefone; o.tem_email = !!p.email;
     });
+    var lemPlano = _lembretesPlanoAtivoPorSigla_(c.controle, agora.data);
+    Object.keys(lemPlano).forEach(function (sig) {
+      var p = c.pacs[sig];
+      if (!p || !p.ativo || p.excluido) return;
+      var o = de(sig); o.lembretes_plano = lemPlano[sig];
+    });
   } catch (erroLem) { console.error('inicio: lembretes nao foram junto: ' + String(erroLem && erroLem.message || erroLem).slice(0, 120)); }
   try {
     var age = _ageInicio_(c.controle);
@@ -24524,6 +24553,7 @@ function profLembrarAtrasadosLote(s, dados) {
     falhas: falhas,
     motivo_cota: motivoCota,
     lembretes_por_sigla: _lembretesDoInicio_(controle, agora.data),
+    lembretes_plano_por_sigla: _lembretesPlanoAtivoPorSigla_(controle, agora.data),
     caixa_vistos: _caixaVistosMapa_(controle)
   };
 }
