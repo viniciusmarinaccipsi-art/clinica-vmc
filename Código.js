@@ -119,8 +119,8 @@
 // Pacote 21.17.0.1 — Hotfix pos-QA 21.17.0 (VAC-030): mascara LGPD integral nas 9/9 pastas do Clinical Inbox (incluindo href WhatsApp), breakpoint 1160px em Sessoes de hoje sem colapso em 920px, Object.create(null) em _caixaVistosMapa_ e outline limpo em titulos focados programaticamente, sobre 21.17.0 (30/12/2026)
 // Pacote 21.18.0 — Onda 4A UX (OS-UX-09 / VAC-025 / Debito 8.108): metadados aditivos (envio_id, sessao_id, etapa, mensagem) em codigo === 'em_andamento' de profTranscreverAudioIA para polling somente-leitura da Central Assincrona VMC_BG_FILA, mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
 // Pacote 21.19.0 — Ondas 5 e 6 UX (OS-UX-11 + OS-UX-12 + P2-01 de 21.18.0): admin.html editorial VAC-029 + tokens.css + validar_tokens_sync.py, ergonomia contextual do Fluxo de Caixa + trava fiscal LGPD Carne-Leao + estornados (8.97) + CSV filtrado (8.98) e precisa_diarizacao explicito em profLerEnvio (30/12/2026)
-// Pacote 21.20.0 — Onda 4B (10A Studio de Mapas v2 temas_sessao/cinco_ps/citacoes/IA A revisar + 10B Auditoria de Unidimensionalidade GAS + 10C Copiloto Multi-Entidade Acionavel _iaBlocoEhPrivado_/fontes_citadas/instrumentos_sugeridos/starters + Polimentos P2 de 21.19.0), mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
-var VERSAO_PACOTE = '21.20.0';
+// Pacote 21.20.0.1 — Hotfix Pos-QA Onda 4B (P2-01..P2-04 / VAC-032: p: _iaBlocoEhPrivado_(b) em profSalvarNotas, s.estado || s.status em starters, zero data-rotulo/data-data em .cop-fonte-chip e mascara de r.data em finRecModal_/finLoteModal_), mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
+var VERSAO_PACOTE = '21.20.0.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -9731,7 +9731,7 @@ function profSalvarNotas(s, siglaPaciente, dados) {
     var h = _notasHtml_(b.h).trim();
     if (h.length > NOTAS_BLOCO_MAX) return { ok: false, erro: 'Um dos blocos passou de ' + NOTAS_BLOCO_MAX + ' caracteres.' };
     if (h.replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/g, '')) algum = true;
-    var obj = { k: k, t: t, h: h, p: b.p === true };
+    var obj = { k: k, t: t, h: h, p: _iaBlocoEhPrivado_(b) };
     var orig = String(b.o || '').trim();
     if (orig === 'ia' || orig === 'manual' || orig === 'editado') obj.o = orig;
     if (Array.isArray(b.tg)) {

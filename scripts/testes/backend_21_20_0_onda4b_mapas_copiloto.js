@@ -125,8 +125,8 @@ function inspecionarGeometria(blocos) {
   const ping = h.post({ acao: 'ping' });
   const vp = ping && ping.versao_pacote;
   const ip = S('IA_VERSAO_PROMPT');
-  ok('A1. VERSAO_PACOTE === 21.20.0, IA_VERSAO_PROMPT === 1c1-v6 e linha 2 de index-dev.html sincronizada',
-    vp === '21.20.0' && ip === '1c1-v6' && indexSrc.split(/\r?\n/)[1].includes('Pacote 21.20.0 (30/12/2026) -->'),
+  ok('A1. VERSAO_PACOTE === 21.20.0.1, IA_VERSAO_PROMPT === 1c1-v6 e linha 2 de index-dev.html sincronizada',
+    vp === '21.20.0.1' && ip === '1c1-v6' && indexSrc.split(/\r?\n/)[1].includes('Pacote 21.20.0.1 (30/12/2026) -->'),
     { vp, ip });
 
   const casosDoPost = (codigoSrc.replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length;
@@ -172,6 +172,7 @@ function inspecionarGeometria(blocos) {
     HIS: { sigla: 'PAC1', dados: { historico: [] }, lido: Date.now() },
     HIS_MEM: {},
     FIN: { granul: 'mensal', aba: 'resumo' },
+    FIN_MESES: ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'],
     FIN_SIT_REC: { a_emitir: ['aberto', 'A emitir'], emitido: ['ok', 'Emitido'] },
     ESC_ESCALAS: {
       'PHQ-9': { instrumentoId: 'phq9', nomeCurto: 'PHQ-9' },
@@ -248,7 +249,8 @@ function inspecionarGeometria(blocos) {
   const idxCopIni = indexSrc.indexOf('var COP_MEM = {};');
   const idxCopFim = indexSrc.lastIndexOf('</script>');
   const trechoCop = indexSrc.slice(idxCopIni, idxCopFim);
-  const trechoFinPdf = extrairEntre(indexSrc, 'function finPrimeiroNome_(', 'var FIN_RASCUNHO_PRIV_ = null;') + '\n' +
+  const trechoFinPdf = extrairEntre(indexSrc, 'function finCentavos_(', 'function finSeg_(') + '\n' +
+                       extrairEntre(indexSrc, 'function finRecNormalizarDatas_(', 'async function finLoteGerar_(') + '\n' +
                        extrairEntre(indexSrc, 'function finRecExportarPdfEditorial_(', 'function finResumoExportarPdf_()');
 
   vm.runInContext(trechoNav, frontCtx);
@@ -751,16 +753,18 @@ function inspecionarGeometria(blocos) {
     automonitoramento: [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }]
   };
   frontCtx.HIS.sigla = 'PAC1';
-  frontCtx.HIS.dados = { historico: [{ id: 's1', status: 'realizada' }, { id: 's2', status: 'realizada' }, { id: 's3', status: 'realizada' }] };
+  // P2-01 (VAC-032): _ageHistorico_ devolve s.estado (sem .status); garante leitura de s.estado || s.status
+  frontCtx.HIS.dados = { historico: [{ id: 's1', estado: 'realizada' }, { id: 's2', estado: 'realizada' }, { id: 's3', estado: 'realizada' }] };
   const stRico = frontCtx.copGerarStartersContextuais_('PAC1');
   frontCtx.PROF_PACIENTES_MEM.PAC_INI = { nome_cadastro: 'Paciente Inicial', anamnese_preenchida: false, escalas: [], planos_gas: [], quadros_clinicos: [], automonitoramento: [] };
   frontCtx.HIS.sigla = 'PAC_INI';
   frontCtx.HIS.dados = { historico: [] };
   const stIni = frontCtx.copGerarStartersContextuais_('PAC_INI');
   const joinedSt = stRico.concat(stIni).join(' | ');
-  ok('D4. copGerarStartersContextuais_ gera 4 perguntas dinâmicas Zero-PII adaptadas aos módulos do paciente e fallback elegante para prontuário inicial',
+  ok('D4. P2-01 (VAC-032): copGerarStartersContextuais_ lê s.estado real de _ageHistorico_ (sem .status), gerando starter das 3 sessões realizadas e 4 perguntas Zero-PII',
     stRico.length === 4 && stIni.length === 4 &&
     stRico[0].includes('PHQ-9, GAD-7') && stRico[0].includes('metas GAS') &&
+    stRico.some(s => s.includes('últimas 3 sessões realizadas')) &&
     stIni[0].includes('linha de base') &&
     !joinedSt.includes('Nome Civil') && !joinedSt.includes('123.456.789-00'),
     { stRico, stIni });
@@ -835,9 +839,185 @@ function inspecionarGeometria(blocos) {
     indexSrc.includes('.fin-btn-priv-bloq') &&
     indexSrc.includes('var granAtiva = r.granul || FIN.granul;'));
 
+  /* ============================================================
+     F. HOTFIX PÓS-QA 21.20.0.1 — P2-02, P2-03, P2-04 & VAC-032
+     ============================================================ */
+  // F1: P2-04 — profSalvarNotas persiste p via _iaBlocoEhPrivado_(b) (1:1 com leitura)
+  const sidNotasDef = 'ses-2120-02';
+  h.post({
+    acao: 'profSalvarSessao',
+    token: tokProf,
+    dados: { id: sidNotasDef, sigla: P2120, data: '2026-12-22', hora: '15:00', duracao_min: 50, modalidade: 'online' }
+  });
+  h.post({ acao: 'profMarcarSituacao', token: tokProf, id: sidNotasDef, situacao: 'realizada' });
+  const rNotasDef = h.post({
+    acao: 'profSalvarNotas',
+    token: tokProf,
+    siglaPaciente: P2120,
+    dados: {
+      sessao_id: sidNotasDef,
+      base: '',
+      id_envio: uid('ntdef'),
+      modelo: 'TCC',
+      blocos: [
+        { k: 'b_pub', t: 'Pública', h: '<p>Nota aberta</p>', p: 0 },
+        { k: 'b_p1', t: 'Privada num', h: '<p>Priv 1</p>', p: 1 },
+        { k: 'b_pstr', t: 'Privada sim', h: '<p>Priv sim</p>', p: 'sim' }
+      ]
+    }
+  });
+  const mapaP = Object.fromEntries(((rNotasDef && rNotasDef.notas && rNotasDef.notas.blocos) || []).map(b => [b.k, b.p]));
+  ok('F1. P2-04: profSalvarNotas normaliza b.p via _iaBlocoEhPrivado_(b) em paridade 1:1 com os leitores (0->false, 1->true, "sim"->true)',
+    rNotasDef && rNotasDef.ok && mapaP.b_pub === false && mapaP.b_p1 === true && mapaP.b_pstr === true,
+    { rNotasDef, mapaP });
+
+  // F2: P2-02 (VAC-032) — .cop-fonte-chip e DOM de #sec-prof-copiloto sem data-rotulo / data-data / códigos em claro sob PRT.ocultarDados === true + resolução por índice em memória
+  const domCopMap = Object.create(null);
+  domCopMap.copConteudo = { innerHTML: '' };
+  const oldGetById = frontCtx.document.getElementById;
+  frontCtx.document.getElementById = function (id) { return domCopMap[id] || null; };
+  frontCtx.COP_STATE.sigla = 'PAC1';
+  frontCtx.COP_STATE.pacienteNome = 'Mariana Silva Teste';
+  frontCtx.COP_STATE.chatId = 'chat-p202';
+  const slotP202 = frontCtx.copGarantirSlotMem_('PAC1');
+  slotP202.chats = [{ id: 'chat-p202', titulo: 'Revisão Mariana Silva', pasta: 'Pasta Sensível', total_mensagens: 2, atualizado_em: '2026-12-30T19:00:00Z' }];
+  slotP202.msgsPorChat['chat-p202'] = [
+    { papel: 'profissional', texto: 'Resumo das sessões', criado_em: '2026-12-30T19:00:00Z' },
+    {
+      papel: 'ia',
+      texto: 'Síntese transversal registrada.',
+      criado_em: '2026-12-30T19:00:05Z',
+      fontes_citadas: [
+        { tipo: 'sessao', rotulo: 'Sessão #1 (10/12/2026) — Crise aguda', sessao_id: 'ses-1', data: '10/12/2026' },
+        { tipo: 'gas', rotulo: 'Meta GAS: Retomar caminhada diária', id_ref: 'g1' }
+      ],
+      instrumentos_sugeridos: [
+        { tipo: 'escala', codigo: 'GAD-7', motivo: 'Rastrear ansiedade relatada na sessão.' }
+      ]
+    }
+  ];
+  frontCtx.PRT.ocultarDados = true;
+  frontCtx.copRender_({});
+  const htmlCopMasc = domCopMap.copConteudo.innerHTML;
+  frontCtx._ultimaSessaoAberta = '';
+  await frontCtx.copAbrirFonteCitada_({
+    getAttribute: function (k) {
+      return ({ 'data-tipo': 'sessao', 'data-msg-idx': '1', 'data-fonte-idx': '0' })[k] || '';
+    }
+  });
+  frontCtx.PRT.ocultarDados = false;
+  frontCtx.document.getElementById = oldGetById;
+
+  ok('F2. P2-02 (VAC-032): sob PRT.ocultarDados === true, .cop-fonte-chip não grava data-rotulo, data-data, sessao_id nem códigos clínicos no DOM, e copAbrirFonteCitada_ resolve a fonte por índice em memória',
+    htmlCopMasc.includes('class="cop-fonte-chip"') &&
+    !htmlCopMasc.includes('data-rotulo') &&
+    !htmlCopMasc.includes('data-data') &&
+    !htmlCopMasc.includes('10/12/2026') &&
+    !htmlCopMasc.includes('Crise aguda') &&
+    !htmlCopMasc.includes('Retomar caminhada') &&
+    !htmlCopMasc.includes('GAD-7') &&
+    !htmlCopMasc.includes('Mariana Silva') &&
+    frontCtx._ultimaSessaoAberta === 'ses-1',
+    { _ultimaSessaoAberta: frontCtx._ultimaSessaoAberta });
+
+  // F3: P2-03 (VAC-032) — finLoteModal_ mascara coluna Data (**/**/****) e finRecModal_ oculta #finRecData sob finOcultar_() preservando rascunho/r.data ao desmascarar e mantendo "" quando vazio
+  const domFinMap = Object.create(null);
+  const mkInp = (id, type) => ({
+    id, type: type || 'text', value: '', checked: false,
+    focus: () => {}, setAttribute: () => {}, removeAttribute: () => {}
+  });
+  const resetDomFin = () => {
+    domFinMap.finRecData = mkInp('finRecData', 'date');
+    domFinMap.finRecUnit = mkInp('finRecUnit', 'text');
+    domFinMap.finRecDatas = mkInp('finRecDatas', 'textarea');
+    domFinMap.finRecModalidade = mkInp('finRecModalidade', 'select');
+    domFinMap.finRecNumero = mkInp('finRecNumero', 'text');
+    domFinMap.finRecArquivo = { id: 'finRecArquivo', type: 'file', files: [] };
+    domFinMap.finRecDesc = { id: 'finRecDesc', textContent: '' };
+    domFinMap.finRecDescMeta = { id: 'finRecDescMeta', textContent: '' };
+    domFinMap.finSwDados = mkInp('finSwDados', 'button');
+    domFinMap.finModalSwDados = mkInp('finModalSwDados', 'button');
+    domFinMap.finModalCorpo = {
+      id: 'finModalCorpo',
+      innerHTML: '',
+      querySelectorAll: () => [domFinMap.finRecData, domFinMap.finRecUnit, domFinMap.finRecDatas, domFinMap.finRecModalidade, domFinMap.finRecNumero, domFinMap.finRecArquivo]
+    };
+  };
+  resetDomFin();
+  frontCtx.document.getElementById = id => domFinMap[id] || null;
+  frontCtx.finRender_ = () => {};
+  frontCtx.FIN.dados = {
+    pacientes: [{ sigla: 'PAC1', nome: 'Mariana Silva Teste', pagadores: [] }],
+    recibos: [
+      { id: 'rec-com-data', sigla: 'PAC1', nome: 'Mariana Silva Teste', titular: 'Mariana Silva Teste', titular_doc: '123.456.789-00', cpf_ok: true, mes: '2026-12', mes_nome: 'dezembro de 2026', data: '2026-12-15', unitario: 35000, datas: ['07/12/2026', '14/12/2026'], modalidade: 'on-line', numero: '2026-99', descricao: 'Duas sessões', situacao: 'a_emitir' },
+      { id: 'rec-novo-vazio', sigla: 'PAC1', nome: 'Mariana Silva Teste', titular: 'Mariana Silva Teste', titular_doc: '123.456.789-00', cpf_ok: true, mes: '2026-12', mes_nome: 'dezembro de 2026', data: '', unitario: 35000, datas: ['21/12/2026'], modalidade: '', numero: '', descricao: 'Uma sessão', situacao: 'a_emitir' }
+    ],
+    lote: {
+      pronto: true,
+      recibos: {
+        fora: [],
+        itens: [{ id: 'rec-com-data', data: '2026-12-15', titular: 'Mariana Silva Teste', valor: 70000, descricao: 'Duas sessões' }],
+        linhas: ['LINHA_CARNE_LEAO_SENSIVEL\r\n']
+      },
+      despesas: { fora: 0, em_lote: 0, itens: [], linhas: [] }
+    }
+  };
+  frontCtx.finModalRender_ = function () {
+    const p = frontCtx.finRecModal_(frontCtx.FIN.dados, frontCtx.FIN.modal);
+    domFinMap.finModalCorpo.innerHTML = p.corpo;
+    if (p.depois) p.depois();
+  };
+
+  // (a) finLoteModal_ sob máscara: Data vira **/**/**** (zero 15/12 ou 2026-12-15)
+  frontCtx.PRT.ocultarDados = true;
+  const loteMasc = frontCtx.finLoteModal_(frontCtx.FIN.dados);
+  const loteSemDataReal = loteMasc.corpo.includes('**/**/****') && !loteMasc.corpo.includes('15/12') && !loteMasc.corpo.includes('2026-12-15');
+
+  // (b) finRecModal_ aberto desmascarado -> rascunho '2026-12-20' -> mascarar ('') -> desmascarar ('2026-12-20')
+  frontCtx.PRT.ocultarDados = false;
+  frontCtx.FIN.modal = { tipo: 'recibo', id: 'rec-com-data', comprovante: '' };
+  frontCtx.finModalRender_();
+  const dataInicialAberta = domFinMap.finRecData.value;
+  domFinMap.finRecData.value = '2026-12-20';
+  frontCtx.finAlternarPrivacidade_('finModalSwDados'); // mascara -> salva rascunho e oculta
+  const dataOcultaDuranteMascara = domFinMap.finRecData.value;
+  frontCtx.finAlternarPrivacidade_('finModalSwDados'); // desmascara -> restaura rascunho '2026-12-20'
+  const dataRestauradaPosMascara = domFinMap.finRecData.value;
+
+  // (c) finRecModal_ aberto JÁ mascarado com r.data='2026-12-15' -> value='' -> desmascarar -> '2026-12-15'
+  resetDomFin();
+  frontCtx.PRT.ocultarDados = true;
+  frontCtx.FIN.modal = { tipo: 'recibo', id: 'rec-com-data', comprovante: '' };
+  frontCtx.finModalRender_();
+  const dataAbertaJaMascarada = domFinMap.finRecData.value;
+  frontCtx.finAlternarPrivacidade_('finModalSwDados');
+  const dataDesmascaradaDoServidor = domFinMap.finRecData.value;
+
+  // (d) finRecModal_ para recibo novo (r.data === '') -> permanece '' sempre (jamais inventa data)
+  resetDomFin();
+  frontCtx.PRT.ocultarDados = false;
+  frontCtx.FIN.modal = { tipo: 'recibo', id: 'rec-novo-vazio', comprovante: '' };
+  frontCtx.finModalRender_();
+  const dataVaziaInicial = domFinMap.finRecData.value;
+  frontCtx.finAlternarPrivacidade_('finModalSwDados');
+  const dataVaziaMasc = domFinMap.finRecData.value;
+  frontCtx.finAlternarPrivacidade_('finModalSwDados');
+  const dataVaziaPosMasc = domFinMap.finRecData.value;
+  frontCtx.document.getElementById = oldGetById;
+
+  ok('F3. P2-03 (VAC-032): finLoteModal_ mascara coluna Data (**/**/****) e finRecModal_ oculta #finRecData sob máscara, preservando r.data/rascunho ao desmascarar e mantendo "" quando vazio',
+    loteSemDataReal &&
+    dataInicialAberta === '2026-12-15' &&
+    dataOcultaDuranteMascara === '' &&
+    dataRestauradaPosMascara === '2026-12-20' &&
+    dataAbertaJaMascarada === '' &&
+    dataDesmascaradaDoServidor === '2026-12-15' &&
+    dataVaziaInicial === '' && dataVaziaMasc === '' && dataVaziaPosMasc === '',
+    { loteSemDataReal, dataInicialAberta, dataOcultaDuranteMascara, dataRestauradaPosMascara, dataAbertaJaMascarada, dataDesmascaradaDoServidor, dataVaziaPosMasc });
+
   if (falhas > 0) {
     console.log('\nFALHOU — ' + falhas + ' falha(s) em ' + passo + ' verificações.');
     process.exit(1);
   }
-  console.log('\nOK — ' + passo + '/' + passo + ' verificações aprovadas no Pacote 21.20.0.');
+  console.log('\nOK — ' + passo + '/' + passo + ' verificações aprovadas no Pacote 21.20.0.1.');
 })();
