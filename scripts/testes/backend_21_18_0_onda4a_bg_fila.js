@@ -216,7 +216,7 @@ const prof = (acao, extra) => h.post(Object.assign({ acao, token: tokProf }, ext
     const casosDoPost = (srcCodigo.match(/\n      case '/g) || []).length;
     const abasLote = S('Object.keys(_loteProntuario_(planilhaDe(pastaProfId)))');
     ok('A3. Mantidas 152 ações no doPost e 12 abas em _loteProntuario_()',
-      casosDoPost === 152 && abasLote.length === 12,
+      casosDoPost === 153 && abasLote.length === 12,
       { casosDoPost, abasLote: abasLote.length });
 
     const iniStyle = html.indexOf('<style>');

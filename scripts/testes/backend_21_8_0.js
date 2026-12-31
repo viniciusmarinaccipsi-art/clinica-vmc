@@ -109,7 +109,7 @@ tenta('A', () => {
     /^(21\.([89]|\d{2})\.\d+|2[2-9]\.\d+)(\.\d+)?$/.test(vp) &&
     /^1c1-v([5-9]|\d{2,})$/.test(S('IA_VERSAO_PROMPT')) &&
     S('IA_MODELO_CLINICO') === 'gemini-4-hydrogen' &&
-    (src.match(/\n      case '/g) || []).length === 152 &&
+    (src.match(/\n      case '/g) || []).length === 153 &&
     S('_loteProntuario_()').length === 12,
     { vp });
 });

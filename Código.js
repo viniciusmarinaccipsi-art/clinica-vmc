@@ -121,7 +121,8 @@
 // Pacote 21.19.0 — Ondas 5 e 6 UX (OS-UX-11 + OS-UX-12 + P2-01 de 21.18.0): admin.html editorial VAC-029 + tokens.css + validar_tokens_sync.py, ergonomia contextual do Fluxo de Caixa + trava fiscal LGPD Carne-Leao + estornados (8.97) + CSV filtrado (8.98) e precisa_diarizacao explicito em profLerEnvio (30/12/2026)
 // Pacote 21.20.0.1 — Hotfix Pos-QA Onda 4B (P2-01..P2-04 / VAC-032: p: _iaBlocoEhPrivado_(b) em profSalvarNotas, s.estado || s.status em starters, zero data-rotulo/data-data em .cop-fonte-chip e mascara de r.data em finRecModal_/finLoteModal_), mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
 // Pacote 21.20.0.2 — Hotfix UX/UI #ageModal (Agenda): grade editorial unificada .age-pac-acoes no cartao Paciente (#ageBtnAbrirProntuario + sala on-line/mapa) e simetria 50%/50% com compensacao de scrollbar em #ageAcoes, mantendo 152 acoes no doPost e 12 abas em _loteProntuario_() (30/12/2026)
-var VERSAO_PACOTE = '21.20.0.2';
+// Pacote 21.21.0 — Onda UX-A (Inicio e Navegacao): hidratacao t=0ms de caixa_vistos/eventos_vistos_ate no login/listarPacientes + data_cadastro limpo + ind_sessoes_realizadas + ind_ultimo_auto enriquecido, largura 1160px do profissional, quadro unico #profHubModulos (5 cards + #profHubSubitens inline), acoplamento #profKpiStrip + #profInboxWrap (paridade 1:1) e triagem em lote profLembrarAtrasadosLote (+1 -> 153 acoes no doPost, mantidas 12 abas em _loteProntuario_()) (31/12/2026)
+var VERSAO_PACOTE = '21.21.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -814,6 +815,9 @@ function _despachar_(acao, payload, s) {
       case 'profArquivarAlertaCaixa': // 21.17.0: arquivamento etico na caixa de entrada do Inicio (Alertas_Caixa_Vistos)
         resposta = profArquivarAlertaCaixa(s, payload);
         break;
+      case 'profLembrarAtrasadosLote': // 21.21.0: triagem em lote de lembretes atrasados (e-mail ou dispensar da fila)
+        resposta = profLembrarAtrasadosLote(s, payload.dados || payload);
+        break;
       // Fase 20 - Fluxo de caixa (paciente: so o proprio financeiro)
       case 'lerMeuFinanceiro':
         resposta = _exigir_(s, 'paciente') || lerMeuFinanceiro(s.sigla);
@@ -995,7 +999,7 @@ var ACOES_DA_AGENDA = ['profSalvarSessao', 'profEditarSerie', 'profCancelarSessa
   'profSalvarMensagem', // 14.30
   'profSalvarEmailProprio', 'profEnviarEmailProprio', 'profCancelarEnvioEmail', // 14.36
   'profEnviarLinksNovos', // 21.4.5 (1C.2)
-  'profDecidirPedido', 'profAvisarSessao', 'profMarcarEventosVistos', 'profMarcarStatusLote', 'profArquivarAlertaCaixa',
+  'profDecidirPedido', 'profAvisarSessao', 'profMarcarEventosVistos', 'profMarcarStatusLote', 'profArquivarAlertaCaixa', 'profLembrarAtrasadosLote',
   'pacienteAgendarSessao', 'pacienteConfirmarSessao', 'pacienteCancelarSessao', 'pacientePedirAgenda', 'confirmarSessaoPorLink',
   'cancelarSessaoPorLink', 'reagendarSessaoPorLink']; // 14.34
 
@@ -1178,7 +1182,8 @@ var ACOES_COM_TRAVA = [
   'pacienteEnviarComprovante', 'pacientePedirRecibo', // Fase 20
   'profSalvarRecibo', 'profGerarLote', // 20.1
   'profMarcarStatusLote', // 20.2
-  'profArquivarAlertaCaixa' // 21.17.0
+  'profArquivarAlertaCaixa', // 21.17.0
+  'profLembrarAtrasadosLote' // 21.21.0
 ];
 
 
@@ -2487,7 +2492,12 @@ function autenticar(tipo, email, senha, escolha, enxuta) {
   if (t === 'profissional') {
     try {
       var lista = listarPacientesDoProfissional({ tipo: t, sigla: conta.sigla, profissional_id: conta.profissional_id, nome: reg.nome, email: reg.email }, enxuta === true);
-      if (lista && lista.ok === true) { entrada.pacientes = lista.pacientes; entrada.email_pacientes = lista.email_pacientes; } // 14.10
+      if (lista && lista.ok === true) {
+        entrada.pacientes = lista.pacientes;
+        entrada.email_pacientes = lista.email_pacientes;
+        entrada.caixa_vistos = lista.caixa_vistos || Object.create(null);
+        entrada.eventos_vistos_ate = String(lista.eventos_vistos_ate || '');
+      } // 14.10 + 21.21.0: hidrata vistos em t=0ms no login (elimina flash vermelho de alertas ja arquivados)
     } catch (erroLista) {
       console.error('autenticar: lista de pacientes nao foi junto: ' + String(erroLista && erroLista.message || erroLista).slice(0, 120));
     }
@@ -2942,6 +2952,17 @@ function medirHashSenha() {
  */
 /** 19.7: `enxuta` = a tela nova pede a lista sem os blocos do Inicio (lembretes, pedidos e eventos da Agenda),
  *  que passam a vir depois, em `profLerFinanceiro { so: 'inicio', por_paciente: true }`. Sem o parametro, tudo como antes. */
+function _dataCadastroLimpa_(valor) {
+  if (!valor) return '';
+  if (valor instanceof Date) return formatarDataParaExibicao_(valor);
+  var s = String(valor).replace(/^'+/, '').trim();
+  if (!s) return '';
+  var mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
+  if (mIso) return mIso[3] + '/' + mIso[2] + '/' + mIso[1];
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+  return formatarDataParaExibicao_(s);
+}
+
 function listarPacientesDoProfissional(s, enxuta) {
   // 1. Revalidar credenciais do profissional
   var authResult = _authProfissional_(s);
@@ -2954,126 +2975,166 @@ function listarPacientesDoProfissional(s, enxuta) {
   // 2. Abrir a Controle deste profissional
   var controle = abrirControleDoProfissional(profissionalId);
   if (!controle) {
-    return { ok: true, pacientes: [] }; // Sem controle = sem pacientes
+    return { ok: true, pacientes: [], email_pacientes: _emailPermitido_(s.profissional_id), caixa_vistos: Object.create(null), eventos_vistos_ate: '' }; // Sem controle = sem pacientes
   }
 
-  var aba = controle.getSheetByName(ABA_PACIENTES);
-  if (!aba) {
-    return { ok: true, pacientes: [] };
-  }
+  var abasLoteLista = enxuta
+    ? [ABA_CAIXA_VISTOS, GRADE_ABA_CONFIG, ABA_SESSOES]
+    : [ABA_CAIXA_VISTOS, GRADE_ABA_CONFIG, ABA_SESSOES, ABA_LEMBRETES, ABA_PEDIDOS_AGENDA, ABA_PLANOS_GAS, ABA_RESPOSTAS_GAS, ABA_QUADROS_CLINICOS];
 
-  var dados = aba.getDataRange().getValues();
-  if (dados.length < 2) {
-    return { ok: true, pacientes: [] }; // So cabecalho, sem pacientes
-  }
+  return _loteCom_(controle, abasLoteLista, function () {
+    var caixaVistos = Object.create(null);
+    var eventosVistosAte = '';
+    try { caixaVistos = _caixaVistosMapa_(controle); } catch (eCv) { caixaVistos = Object.create(null); }
+    try { eventosVistosAte = String((_ageConfigLer_(controle) || {}).agenda_vistos_ate || ''); } catch (eEv) { eventosVistosAte = ''; }
 
-  // 18.10 (8.62): a lista sai SO da Controle — os indicadores de cada paciente moram na
-  // linha dele (colunas ind_*), atualizados em toda gravacao. A planilha do paciente so
-  // e aberta quando `ind_atualizado_em` esta vazio (recalculo preguicoso, uma vez).
-  var cabecalhos = dados[0];
-  var col = function (nome) { return cabecalhos.indexOf(nome); };
-  var idxSigla = col('sigla');
-  var idxLink = col('link_planilha_individual');
-  var idxDataCad = col('data_cadastro');
-  var idxDataAnam = col('data_anamnese');
-  var idxAtivo = col('ativo');
-  var idxNomeCad = col('nome'); // Pacote 18.1: nome do cadastro
-  var idxAceite = col('aceite_politica_em'); // 18.5: data do aceite da Politica (18.1.6), so para exibir
-
-  var lista = [];
-
-  // 19.2.1: lembretes de hoje e atrasados de cada paciente ativo vao junto (blocos do Inicio) —
-  // uma leitura a mais na Controle que ja esta aberta, nenhuma chamada nova. Erro aqui nao derruba a lista.
-  var lembretesPorSigla = {};
-  try {
-    if (!enxuta) lembretesPorSigla = _lembretesDoInicio_(controle, _lemAgora_().data);
-  } catch (erroLem) {
-    console.error('listarPacientes: lembretes nao foram junto: ' + String(erroLem && erroLem.message || erroLem).slice(0, 120));
-  }
-  // 14.3: pedidos pendentes de remarcacao e de reposicao vao junto (bloco do Inicio), como os lembretes
-  var pedidosPorSigla = {}, eventosPorSigla = {}, gasPorSigla = {}, qdrPorSigla = {};
-  try {
-    var agendaDoInicio = enxuta ? { pedidos: {}, eventos: {} } : _ageInicio_(controle);
-    pedidosPorSigla = agendaDoInicio.pedidos; eventosPorSigla = agendaDoInicio.eventos; // 14.4: os eventos da agenda tambem
-  } catch (erroPed) {
-    console.error('listarPacientes: pedidos da agenda nao foram junto: ' + String(erroPed && erroPed.message || erroPed).slice(0, 120));
-  }
-  try {
-    if (!enxuta) gasPorSigla = _gasDoInicio_(controle, _lemAgora_().data);
-  } catch (erroGas) {
-    console.error('listarPacientes: metas GAS nao foram junto: ' + String(erroGas && erroGas.message || erroGas).slice(0, 120));
-  }
-  try {
-    if (!enxuta) qdrPorSigla = _qdrDoInicio_(controle);
-  } catch (erroQdr) {
-    console.error('listarPacientes: quadros nao foram junto: ' + String(erroQdr && erroQdr.message || erroQdr).slice(0, 120));
-  }
-  var idxEmailCad = col('email'), idxTelCad = col('telefone');
-  var idxValorSessao = col('valor_sessao'); // 14.6
-  var idxGeneroCad = col('genero'); // 21.7.4 (OBS-31)
-
-  for (var i = 1; i < dados.length; i++) {
-    var row = dados[i];
-    var siglaPac = String(row[idxSigla] || '').trim();
-    if (!siglaPac) continue; // Linha vazia
-
-    var ind = {};
-    for (var c = 0; c < COLUNAS_INDICADORES.length; c++) {
-      var ic = col(COLUNAS_INDICADORES[c]);
-      ind[COLUNAS_INDICADORES[c]] = ic >= 0 ? row[ic] : '';
+    var aba = controle.getSheetByName(ABA_PACIENTES);
+    if (!aba) {
+      return { ok: true, pacientes: [], email_pacientes: _emailPermitido_(s.profissional_id), caixa_vistos: caixaVistos, eventos_vistos_ate: eventosVistosAte };
     }
-    if (!String(ind.ind_atualizado_em || '').trim() && idxLink >= 0 && row[idxLink]) {
-      try {
-        var calculado = _atualizarIndicadores_(profissionalId, siglaPac, _abrirPlanilha_(extrairIdDaUrl(String(row[idxLink]))), true);
-        if (calculado) ind = calculado;
-      } catch (e) {
-        // Se nao conseguir abrir a planilha individual, segue sem indicadores
-        Logger.log('listarPacientes: erro ao ler dados de ' + siglaPac + ': ' + e.message);
+
+    var dados = aba.getDataRange().getValues();
+    if (dados.length < 2) {
+      return { ok: true, pacientes: [], email_pacientes: _emailPermitido_(s.profissional_id), caixa_vistos: caixaVistos, eventos_vistos_ate: eventosVistosAte }; // So cabecalho, sem pacientes
+    }
+
+    // 18.10 (8.62): a lista sai SO da Controle — os indicadores de cada paciente moram na
+    // linha dele (colunas ind_*), atualizados em toda gravacao. A planilha do paciente so
+    // e aberta quando `ind_atualizado_em` esta vazio (recalculo preguicoso, uma vez).
+    var cabecalhos = dados[0];
+    var col = function (nome) { return cabecalhos.indexOf(nome); };
+    var idxSigla = col('sigla');
+    var idxLink = col('link_planilha_individual');
+    var idxDataCad = col('data_cadastro');
+    var idxDataAnam = col('data_anamnese');
+    var idxAtivo = col('ativo');
+    var idxNomeCad = col('nome'); // Pacote 18.1: nome do cadastro
+    var idxAceite = col('aceite_politica_em'); // 18.5: data do aceite da Politica (18.1.6), so para exibir
+
+    var lista = [];
+
+    // 19.2.1: lembretes de hoje e atrasados de cada paciente ativo vao junto (blocos do Inicio) —
+    // uma leitura a mais na Controle que ja esta aberta, nenhuma chamada nova. Erro aqui nao derruba a lista.
+    var lembretesPorSigla = {};
+    try {
+      if (!enxuta) lembretesPorSigla = _lembretesDoInicio_(controle, _lemAgora_().data);
+    } catch (erroLem) {
+      console.error('listarPacientes: lembretes nao foram junto: ' + String(erroLem && erroLem.message || erroLem).slice(0, 120));
+    }
+    // 14.3: pedidos pendentes de remarcacao e de reposicao vao junto (bloco do Inicio), como os lembretes
+    var pedidosPorSigla = {}, eventosPorSigla = {}, gasPorSigla = {}, qdrPorSigla = {};
+    try {
+      var agendaDoInicio = enxuta ? { pedidos: {}, eventos: {} } : _ageInicio_(controle);
+      pedidosPorSigla = agendaDoInicio.pedidos; eventosPorSigla = agendaDoInicio.eventos; // 14.4: os eventos da agenda tambem
+    } catch (erroPed) {
+      console.error('listarPacientes: pedidos da agenda nao foram junto: ' + String(erroPed && erroPed.message || erroPed).slice(0, 120));
+    }
+    try {
+      if (!enxuta) gasPorSigla = _gasDoInicio_(controle, _lemAgora_().data);
+    } catch (erroGas) {
+      console.error('listarPacientes: metas GAS nao foram junto: ' + String(erroGas && erroGas.message || erroGas).slice(0, 120));
+    }
+    try {
+      if (!enxuta) qdrPorSigla = _qdrDoInicio_(controle);
+    } catch (erroQdr) {
+      console.error('listarPacientes: quadros nao foram junto: ' + String(erroQdr && erroQdr.message || erroQdr).slice(0, 120));
+    }
+    // 21.21.0: contagem de sessoes realizadas por paciente a partir da aba Sessoes da Controle ja aberta (0 abertura extra)
+    var sessoesRealizadasPorSigla = Object.create(null);
+    try {
+      var abaSesCtrl = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
+      if (abaSesCtrl) {
+        _ageLer_(abaSesCtrl).forEach(function (ses) {
+          if (String(ses.estado || '').trim().toLowerCase() !== 'realizada') return;
+          var sigSes = _siglaChave_(ses.sigla);
+          if (sigSes) sessoesRealizadasPorSigla[sigSes] = (sessoesRealizadasPorSigla[sigSes] || 0) + 1;
+        });
+      }
+    } catch (erroSesCtrl) {
+      console.error('listarPacientes: contagem de sessoes realizadas nao foi junto: ' + String(erroSesCtrl && erroSesCtrl.message || erroSesCtrl).slice(0, 120));
+    }
+
+    var idxEmailCad = col('email'), idxTelCad = col('telefone');
+    var idxValorSessao = col('valor_sessao'); // 14.6
+    var idxGeneroCad = col('genero'); // 21.7.4 (OBS-31)
+
+    for (var i = 1; i < dados.length; i++) {
+      var row = dados[i];
+      var siglaPac = String(row[idxSigla] || '').trim();
+      if (!siglaPac) continue; // Linha vazia
+
+      var ind = {};
+      for (var c = 0; c < COLUNAS_INDICADORES.length; c++) {
+        var ic = col(COLUNAS_INDICADORES[c]);
+        ind[COLUNAS_INDICADORES[c]] = ic >= 0 ? row[ic] : '';
+      }
+      if (!String(ind.ind_atualizado_em || '').trim() && idxLink >= 0 && row[idxLink]) {
+        try {
+          var calculado = _atualizarIndicadores_(profissionalId, siglaPac, _abrirPlanilha_(extrairIdDaUrl(String(row[idxLink]))), true);
+          if (calculado) ind = calculado;
+        } catch (e) {
+          // Se nao conseguir abrir a planilha individual, segue sem indicadores
+          Logger.log('listarPacientes: erro ao ler dados de ' + siglaPac + ': ' + e.message);
+        }
+      }
+
+      var ultimoAuto = _jsonOuVazio_(ind.ind_ultimo_auto);
+      var ultimaEscala = _jsonOuVazio_(ind.ind_ultima_escala);
+      var alerta = _jsonOuVazio_(ind.ind_alertas_json);
+      if (alerta.instrumento !== undefined && !alerta.id_alerta) alerta.id_alerta = _idAlertaDe_(siglaPac, alerta);
+      var nomeAnamnese = String(ind.ind_nome || '').trim();
+      var temUltimoAuto = !!(ultimoAuto && (ultimoAuto.data || ultimoAuto.hora || ultimoAuto.humor || ultimoAuto.tipo));
+
+      lista.push({
+        sigla: siglaPac,
+        nome_completo: nomeAnamnese || (idxNomeCad >= 0 ? String(row[idxNomeCad] || '').trim() : ''),
+        data_cadastro: idxDataCad >= 0 ? _dataCadastroLimpa_(row[idxDataCad]) : '',
+        data_anamnese: idxDataAnam >= 0 ? formatarDataParaExibicao_(row[idxDataAnam]) : '',
+        ativo: idxAtivo >= 0 ? _ativoParaCliente_(row[idxAtivo]) : 'Sim',
+        aceite_em: idxAceite >= 0 ? _dataDoAceite_(row[idxAceite]) : '', // 18.5: 'DD/MM/AAAA' ou ''
+        // Pacote 13.2.3: indicadores clinicos (mesmo contrato; a fonte passou a ser a Controle)
+        ind_total_auto: parseInt(ind.ind_total_auto, 10) || 0,
+        ind_ultimo_auto_data: String(ultimoAuto.data || ''),
+        ind_dias_desde_auto: _diasDesdeDataBR_(ultimoAuto.data),
+        ind_ultimo_humor: parseInt(ultimoAuto.humor, 10) || null,
+        ind_ultimo_auto: temUltimoAuto ? {
+          data: String(ultimoAuto.data || ''),
+          hora: String(ultimoAuto.hora || ''),
+          humor: parseInt(ultimoAuto.humor, 10) || null,
+          tipo: String(ultimoAuto.tipo || '')
+        } : null,
+        ind_sessoes_realizadas: sessoesRealizadasPorSigla[_siglaChave_(siglaPac)] || 0,
+        ind_total_escalas: parseInt(ind.ind_total_escalas, 10) || 0,
+        ind_ultima_escala_nome: String(ultimaEscala.nome || ''),
+        ind_ultima_escala_faixa: String(ultimaEscala.faixa || ''),
+        ind_ultima_escala_data: String(ultimaEscala.data || ''),
+        ind_alertas: alerta.instrumento !== undefined ? [alerta] : [],
+        lembretes: [], // 19.2.1
+        valor_sessao: idxValorSessao >= 0 ? String(row[idxValorSessao] === undefined || row[idxValorSessao] === null ? '' : row[idxValorSessao]).trim() : '', // 14.6
+        email: idxEmailCad >= 0 ? normalizarEmail(row[idxEmailCad]) : '', // 19.6: sem a sigla na tela, o e-mail distingue dois pacientes de mesmo nome
+        genero: idxGeneroCad >= 0 ? _generoPacienteDe_(row[idxGeneroCad]) : '' // 21.7.4 (OBS-31)
+      });
+      // 19.2.1: so paciente ativo e com lembrete de hoje ou atrasado leva os itens e o contato do botao WhatsApp
+      if (pedidosPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].pedidos_agenda = pedidosPorSigla[_siglaChave_(siglaPac)]; // 14.3
+      if (eventosPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].eventos_agenda = eventosPorSigla[_siglaChave_(siglaPac)]; // 14.4
+      if (gasPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].metas_gas = gasPorSigla[_siglaChave_(siglaPac)]; // 21.6 (2A)
+      if (qdrPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].quadros_clinicos = qdrPorSigla[_siglaChave_(siglaPac)]; // 21.7 (2B)
+      var lemDoPac = lembretesPorSigla[_siglaChave_(siglaPac)];
+      if (lemDoPac && lista[lista.length - 1].ativo === 'Sim') {
+        lista[lista.length - 1].lembretes = lemDoPac;
+        lista[lista.length - 1].telefone = idxTelCad >= 0 ? normalizarTelefone(row[idxTelCad]) : '';
+        lista[lista.length - 1].tem_email = idxEmailCad >= 0 ? !!normalizarEmail(row[idxEmailCad]) : false;
       }
     }
 
-    var ultimoAuto = _jsonOuVazio_(ind.ind_ultimo_auto);
-    var ultimaEscala = _jsonOuVazio_(ind.ind_ultima_escala);
-    var alerta = _jsonOuVazio_(ind.ind_alertas_json);
-    if (alerta.instrumento !== undefined && !alerta.id_alerta) alerta.id_alerta = _idAlertaDe_(siglaPac, alerta);
-    var nomeAnamnese = String(ind.ind_nome || '').trim();
-
-    lista.push({
-      sigla: siglaPac,
-      nome_completo: nomeAnamnese || (idxNomeCad >= 0 ? String(row[idxNomeCad] || '').trim() : ''),
-      data_cadastro: idxDataCad >= 0 ? formatarDataParaExibicao_(row[idxDataCad]) : '',
-      data_anamnese: idxDataAnam >= 0 ? formatarDataParaExibicao_(row[idxDataAnam]) : '',
-      ativo: idxAtivo >= 0 ? _ativoParaCliente_(row[idxAtivo]) : 'Sim',
-      aceite_em: idxAceite >= 0 ? _dataDoAceite_(row[idxAceite]) : '', // 18.5: 'DD/MM/AAAA' ou ''
-      // Pacote 13.2.3: indicadores clinicos (mesmo contrato; a fonte passou a ser a Controle)
-      ind_total_auto: parseInt(ind.ind_total_auto, 10) || 0,
-      ind_ultimo_auto_data: String(ultimoAuto.data || ''),
-      ind_dias_desde_auto: _diasDesdeDataBR_(ultimoAuto.data),
-      ind_ultimo_humor: parseInt(ultimoAuto.humor, 10) || null,
-      ind_total_escalas: parseInt(ind.ind_total_escalas, 10) || 0,
-      ind_ultima_escala_nome: String(ultimaEscala.nome || ''),
-      ind_ultima_escala_faixa: String(ultimaEscala.faixa || ''),
-      ind_ultima_escala_data: String(ultimaEscala.data || ''),
-      ind_alertas: alerta.instrumento !== undefined ? [alerta] : [],
-      lembretes: [], // 19.2.1
-      valor_sessao: idxValorSessao >= 0 ? String(row[idxValorSessao] === undefined || row[idxValorSessao] === null ? '' : row[idxValorSessao]).trim() : '', // 14.6
-      email: idxEmailCad >= 0 ? normalizarEmail(row[idxEmailCad]) : '', // 19.6: sem a sigla na tela, o e-mail distingue dois pacientes de mesmo nome
-      genero: idxGeneroCad >= 0 ? _generoPacienteDe_(row[idxGeneroCad]) : '' // 21.7.4 (OBS-31)
-    });
-    // 19.2.1: so paciente ativo e com lembrete de hoje ou atrasado leva os itens e o contato do botao WhatsApp
-    if (pedidosPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].pedidos_agenda = pedidosPorSigla[_siglaChave_(siglaPac)]; // 14.3
-    if (eventosPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].eventos_agenda = eventosPorSigla[_siglaChave_(siglaPac)]; // 14.4
-    if (gasPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].metas_gas = gasPorSigla[_siglaChave_(siglaPac)]; // 21.6 (2A)
-    if (qdrPorSigla[_siglaChave_(siglaPac)]) lista[lista.length - 1].quadros_clinicos = qdrPorSigla[_siglaChave_(siglaPac)]; // 21.7 (2B)
-    var lemDoPac = lembretesPorSigla[_siglaChave_(siglaPac)];
-    if (lemDoPac && lista[lista.length - 1].ativo === 'Sim') {
-      lista[lista.length - 1].lembretes = lemDoPac;
-      lista[lista.length - 1].telefone = idxTelCad >= 0 ? normalizarTelefone(row[idxTelCad]) : '';
-      lista[lista.length - 1].tem_email = idxEmailCad >= 0 ? !!normalizarEmail(row[idxEmailCad]) : false;
-    }
-  }
-
-  return { ok: true, pacientes: lista, email_pacientes: _emailPermitido_(s.profissional_id) }; // 14.10: a tela avisa onde o e-mail sairia
+    return {
+      ok: true,
+      pacientes: lista,
+      email_pacientes: _emailPermitido_(s.profissional_id), // 14.10: a tela avisa onde o e-mail sairia
+      caixa_vistos: caixaVistos, // 21.21.0: hidratacao t=0ms no login
+      eventos_vistos_ate: eventosVistosAte // 21.21.0: hidratacao t=0ms no login
+    };
+  });
 }
 
 /** 18.5: data do aceite ('aaaa-MM-dd HH:mm:ss' em texto, ou Date em linha antiga) como 'DD/MM/AAAA'; vazio quando nao ha. */
@@ -3160,10 +3221,32 @@ function _calcularIndicadores_(planilha, siglaOpt) {
     }
     var ultLinha = abaAuto.getRange(abaAuto.getLastRow(), 1, 1, abaAuto.getLastColumn()).getValues()[0];
     var idxDataReg = cabAuto.indexOf('data_registro');
+    var idxHoraReg = cabAuto.indexOf('hora_registro');
+    var idxTsAuto = cabAuto.indexOf('timestamp');
     var idxHumor = cabAuto.indexOf('humor_nivel');
+    var horaAuto = '';
+    if (idxHoraReg >= 0 && ultLinha[idxHoraReg] !== '' && ultLinha[idxHoraReg] !== null && ultLinha[idxHoraReg] !== undefined) {
+      var hVal = _valorDeLeitura_('hora_registro', ultLinha[idxHoraReg]);
+      var mHora = String(hVal || '').replace(/^'+/, '').trim().match(/^(\d{2}:\d{2})/);
+      if (mHora) horaAuto = mHora[1];
+    }
+    if (!horaAuto && idxTsAuto >= 0 && ultLinha[idxTsAuto]) {
+      var tsAuto = ultLinha[idxTsAuto];
+      if (tsAuto instanceof Date) {
+        horaAuto = Utilities.formatDate(tsAuto, 'America/Sao_Paulo', 'HH:mm');
+      } else {
+        var dTsAuto = new Date(String(tsAuto).replace(/^'+/, '').trim());
+        if (!isNaN(dTsAuto.getTime())) horaAuto = Utilities.formatDate(dTsAuto, 'America/Sao_Paulo', 'HH:mm');
+      }
+    }
+    var negUlt = idxNegP >= 0 && String(ultLinha[idxNegP] || '').trim().toLowerCase() === 'sim';
+    var posUlt = idxPosP >= 0 && String(ultLinha[idxPosP] || '').trim().toLowerCase() === 'sim';
+    var tipoAuto = (negUlt && posUlt) ? 'ambos' : (negUlt ? 'desagradavel' : (posUlt ? 'agradavel' : 'checagem'));
     ind.ind_ultimo_auto = JSON.stringify({
       data: (idxDataReg >= 0 && ultLinha[idxDataReg]) ? formatarDataParaExibicao_(ultLinha[idxDataReg]) : '',
-      humor: (idxHumor >= 0 && ultLinha[idxHumor]) ? (parseInt(ultLinha[idxHumor], 10) || null) : null
+      hora: horaAuto,
+      humor: (idxHumor >= 0 && ultLinha[idxHumor]) ? (parseInt(ultLinha[idxHumor], 10) || null) : null,
+      tipo: tipoAuto
     });
   }
 
@@ -7009,7 +7092,7 @@ function _lembreteSituacao_(item, hojeIso) {
   s.hoje = _lembreteOcorre_(item, hojeIso);
   s.respondido_hoje = s.hoje && cumprido !== null && cumprido >= h;
   var enviado = String(item.ultimo_email_em || '');
-  if (s.hoje && enviado.slice(0, 10) === hojeIso) s.email_hoje = _lemHora_(enviado.slice(11));
+  if (enviado.slice(0, 10) === hojeIso) s.email_hoje = _lemHora_(enviado.slice(11));
   if (item.tipo === 'outro') return s;
   var ultima = _lembreteUltimaAntes_(item, hojeIso);
   if (!ultima) return s;
@@ -24037,7 +24120,7 @@ function profArquivarAlertaCaixa(s, payload) {
     var acLinha = opRaw === 'arquivar_lote'
       ? (String(it.acao || it.operacao || '').trim().toLowerCase() === 'restaurar' ? 'restaurar' : 'arquivar')
       : opRaw;
-    if (!idItem || idItem.length > 180 || (tipo !== 'alerta' && tipo !== 'recente') || !sig || !pacs[sig] || idItem.toUpperCase().indexOf(sig + '|') !== 0) {
+    if (!idItem || idItem.length > 180 || (tipo !== 'alerta' && tipo !== 'recente' && tipo !== 'lem_atraso') || !sig || !pacs[sig] || idItem.toUpperCase().indexOf(sig + '|') !== 0) {
       return { ok: false, erro: 'Parametros incompletos' };
     }
     if (vistosReq[idItem + '|' + acLinha]) continue;
@@ -24064,6 +24147,309 @@ function profArquivarAlertaCaixa(s, payload) {
   }
   _ageEsquecer_(aba);
   return { ok: true, gravados: validados.length, caixa_vistos: _caixaVistosMapa_(alvo.controle) };
+}
+
+/**
+ * 21.21.0 — Triagem em lote de lembretes atrasados na Clinical Inbox (153a acao no doPost).
+ * Recebe dados = { itens: [{ sigla, id, atrasado }] (1..50), modo: 'enviar_email' | 'dispensar' }.
+ * Grava ultimo_email_em em ABA_LEMBRETES e <SIGLA>|lem_atraso|<id>|<data_atraso> em Alertas_Caixa_Vistos
+ * em lote unico setValues (0 escrita linha a linha lenta).
+ */
+function profLembrarAtrasadosLote(s, dados) {
+  var auth = _authProfissional_(s);
+  if (!auth.ok) return auth;
+  var profId = String(auth.profissional.profissional_id || '').trim();
+  var nomeProf = String(auth.profissional.nome_completo || '').trim();
+
+  var d = (dados && typeof dados === 'object') ? ((dados.dados && typeof dados.dados === 'object') ? dados.dados : dados) : {};
+  var modo = String(d.modo || '').trim().toLowerCase();
+  if (modo !== 'enviar_email' && modo !== 'dispensar') return { ok: false, erro: 'Parametros incompletos' };
+
+  var brutos = Array.isArray(d.itens) ? d.itens : [];
+  if (!brutos.length || brutos.length > 50) {
+    return { ok: false, erro: brutos.length > 50 ? 'Selecione no máximo 50 lembretes por vez.' : 'Parametros incompletos' };
+  }
+
+  var controle = abrirControleDoProfissional(profId);
+  if (!controle) return { ok: false, erro: 'Controle do profissional não encontrada.' };
+
+  var abaPac = controle.getSheetByName(ABA_PACIENTES);
+  var pacsMap = Object.create(null);
+  var cabPac = [];
+  var idxEscLibPac = -1;
+  if (abaPac && abaPac.getLastRow() >= 2) {
+    var dadosPac = abaPac.getDataRange().getValues();
+    cabPac = dadosPac[0] || [];
+    var idxSigP = cabPac.indexOf('sigla');
+    var idxNomP = cabPac.indexOf('nome');
+    var idxIndNomP = cabPac.indexOf('ind_nome');
+    var idxEmP = cabPac.indexOf('email');
+    var idxTelP = cabPac.indexOf('telefone');
+    var idxAtP = cabPac.indexOf('ativo');
+    idxEscLibPac = cabPac.indexOf('escalas_liberadas');
+    for (var ip = 1; ip < dadosPac.length; ip++) {
+      var rP = dadosPac[ip] || [];
+      var sigRaw = idxSigP >= 0 ? String(rP[idxSigP] || '').trim() : '';
+      var sigCh = _siglaChave_(sigRaw);
+      if (!sigCh) continue;
+      pacsMap[sigCh] = {
+        __linha: ip + 1,
+        __profissional_id: profId,
+        sigla: sigRaw,
+        nome: idxNomP >= 0 ? String(rP[idxNomP] || '').trim() : '',
+        ind_nome: idxIndNomP >= 0 ? String(rP[idxIndNomP] || '').trim() : '',
+        email: idxEmP >= 0 ? normalizarEmail(rP[idxEmP]) : '',
+        telefone: idxTelP >= 0 ? normalizarTelefone(rP[idxTelP]) : '',
+        ativo: idxAtP >= 0 ? rP[idxAtP] : 'Sim',
+        escalas_liberadas: idxEscLibPac >= 0 ? String(rP[idxEscLibPac] === undefined || rP[idxEscLibPac] === null ? '' : rP[idxEscLibPac]).trim() : ''
+      };
+    }
+  }
+
+  var itensValidos = [];
+  var vistosReq = Object.create(null);
+  for (var i = 0; i < brutos.length; i++) {
+    var it = brutos[i];
+    if (!it || typeof it !== 'object') return { ok: false, erro: 'Parametros incompletos' };
+    var sigIt = _siglaChave_(it.sigla);
+    var idIt = String(it.id || '').replace(/[\r\n\t|]+/g, '').trim();
+    var atrIt = String(it.atrasado || '').trim();
+    if (!sigIt || !idIt || idIt.length > 80 || !/^\d{4}-\d{2}-\d{2}$/.test(atrIt) || _lemDia_(atrIt) === null) {
+      return { ok: false, erro: 'Parametros incompletos' };
+    }
+    if (!pacsMap[sigIt]) return { ok: false, erro: 'Este paciente nao pertence a voce' };
+    var chaveDedup = sigIt + '|' + idIt + '|' + atrIt;
+    if (vistosReq[chaveDedup]) continue;
+    vistosReq[chaveDedup] = true;
+    itensValidos.push({ sig: sigIt, id: idIt, atrasado: atrIt, chave: sigIt + '|lem_atraso|' + idIt + '|' + atrIt });
+  }
+
+  if (modo === 'enviar_email' && !_emailPermitido_(profId)) {
+    return { ok: false, codigo: 'sem_conexao', erro: 'Para enviar e-mails aos seus pacientes, conecte a sua conta do Google na Agenda.' };
+  }
+
+  var agora = _lemAgora_();
+  var abaLem = _lembretesAba_(controle, false);
+  var todosLem = _lembretesLer_(abaLem);
+  var lemPorChave = Object.create(null);
+  todosLem.forEach(function (lm) {
+    lemPorChave[_siglaChave_(lm.sigla) + '|' + lm.id] = lm;
+  });
+
+  var caixaAtual = _caixaVistosMapa_(controle);
+  var enviados = 0, dispensados = 0, semEmail = 0, falhas = 0, jaTratados = 0, motivoCota = false;
+  var linhasEmailPre = Object.create(null);
+  var ultimoEmailAnteriorPorLinha = Object.create(null);
+  var pacsEscalaAtualizar = Object.create(null);
+  var vistosNovos = [];
+  var prontosParaEnviar = [];
+
+  for (var k = 0; k < itensValidos.length; k++) {
+    var rec = itensValidos[k];
+    var pac = pacsMap[rec.sig];
+    var lem = lemPorChave[rec.sig + '|' + rec.id];
+
+    if (modo === 'dispensar') {
+      dispensados++;
+      if (!caixaAtual[rec.chave]) {
+        caixaAtual[rec.chave] = true;
+        vistosNovos.push({
+          id_item: rec.chave,
+          tipo: 'lem_atraso',
+          sigla: rec.sig,
+          acao: 'arquivar',
+          registrado_em: agora.carimbo,
+          profissional_id: profId
+        });
+      }
+      continue;
+    }
+
+    if (!lem || !_lemAtivo_(lem) || !_estaAtivo_(pac.ativo)) {
+      falhas++;
+      continue;
+    }
+    if (caixaAtual[rec.chave]) {
+      jaTratados++;
+      continue;
+    }
+    var sit = _lembreteSituacao_(lem, agora.data);
+    if (!sit.atrasado || sit.atrasado !== rec.atrasado) {
+      jaTratados++;
+      continue;
+    }
+    if (sit.email_hoje) {
+      jaTratados++;
+      caixaAtual[rec.chave] = true;
+      vistosNovos.push({
+        id_item: rec.chave,
+        tipo: 'lem_atraso',
+        sigla: rec.sig,
+        acao: 'arquivar',
+        registrado_em: agora.carimbo,
+        profissional_id: profId
+      });
+      continue;
+    }
+    if (!pac.email) {
+      semEmail++;
+      continue;
+    }
+    if (!_reservarEmail_('lembretes')) {
+      motivoCota = true;
+      falhas++;
+      continue;
+    }
+
+    ultimoEmailAnteriorPorLinha[lem.__linha] = String(lem.ultimo_email_em || '');
+    lem.ultimo_email_em = agora.carimbo;
+    linhasEmailPre[lem.__linha] = agora.carimbo;
+    if (lem.tipo === 'escala') {
+      var codEsc = _idDaEscala_(lem.instrumento);
+      var libAtuais = _escalasLiberadasLista_(pac.escalas_liberadas);
+      if (codEsc && libAtuais.indexOf(codEsc) === -1) {
+        libAtuais.push(codEsc);
+        pac.escalas_liberadas = libAtuais.join(',');
+        pacsEscalaAtualizar[rec.sig] = pac;
+      }
+    }
+    caixaAtual[rec.chave] = true;
+    vistosNovos.push({
+      id_item: rec.chave,
+      tipo: 'lem_atraso',
+      sigla: rec.sig,
+      acao: 'arquivar',
+      registrado_em: agora.carimbo,
+      profissional_id: profId
+    });
+    prontosParaEnviar.push({ rec: rec, pac: pac, lem: lem });
+  }
+
+  // Fase 1 (P1-2 / Regras vigentes — Plano de lembretes): grava escalas_liberadas, ultimo_email_em e Alertas_Caixa_Vistos
+  // ANTES de disparar os e-mails em lote unico setValues, impedindo reenvio duplicado se houver falha/timeout no meio do lote.
+  _loteLimpar_();
+  var siglasEscKeys = Object.keys(pacsEscalaAtualizar);
+  if (siglasEscKeys.length > 0 && abaPac) {
+    _memoEsquecerPacientes_();
+    var cabPacEsc = _garantirColunas_(abaPac, ['escalas_liberadas']);
+    var idxEscCol = cabPacEsc.indexOf('escalas_liberadas');
+    if (idxEscCol >= 0 && abaPac.getLastRow() >= 2) {
+      var nLinPac = abaPac.getLastRow() - 1;
+      var colEscVals = abaPac.getRange(2, idxEscCol + 1, nLinPac, 1).getValues();
+      siglasEscKeys.forEach(function (sg) {
+        var pAlvo = pacsEscalaAtualizar[sg];
+        if (pAlvo && pAlvo.__linha >= 2 && (pAlvo.__linha - 2) < colEscVals.length) {
+          colEscVals[pAlvo.__linha - 2][0] = _celulaTexto_('escalas_liberadas', pAlvo.escalas_liberadas);
+        }
+      });
+      abaPac.getRange(2, idxEscCol + 1, nLinPac, 1).setValues(colEscVals);
+    }
+  }
+
+  var idxUltEm = -1;
+  var nLinLem = 0;
+  var linhasEmKeys = Object.keys(linhasEmailPre);
+  if (linhasEmKeys.length > 0 && abaLem && abaLem.getLastRow() >= 2) {
+    var cabLem = _garantirColunas_(abaLem, COLUNAS_LEMBRETES);
+    idxUltEm = cabLem.indexOf('ultimo_email_em');
+    nLinLem = abaLem.getLastRow() - 1;
+    if (idxUltEm >= 0 && nLinLem > 0) {
+      var colUltVals = abaLem.getRange(2, idxUltEm + 1, nLinLem, 1).getDisplayValues();
+      for (var rl = 0; rl < nLinLem; rl++) {
+        var numLinha = rl + 2;
+        var valGravar = linhasEmailPre[numLinha] !== undefined ? linhasEmailPre[numLinha] : colUltVals[rl][0];
+        colUltVals[rl][0] = _lemCelula_(valGravar);
+      }
+      abaLem.getRange(2, idxUltEm + 1, nLinLem, 1).setValues(colUltVals);
+    }
+    _ageEsquecer_(abaLem);
+  }
+
+  var abaVistos = null;
+  var headerVistos = null;
+  if (vistosNovos.length > 0) {
+    abaVistos = _ageAba_(controle, ABA_CAIXA_VISTOS, COLUNAS_CAIXA_VISTOS, true);
+    headerVistos = _garantirColunas_(abaVistos, COLUNAS_CAIXA_VISTOS);
+    var matrizV = vistosNovos.map(function (reg) {
+      return headerVistos.map(function (col) {
+        return reg[col] !== undefined ? _celulaTexto_(col, String(reg[col])) : '';
+      });
+    });
+    abaVistos.getRange(abaVistos.getLastRow() + 1, 1, matrizV.length, headerVistos.length).setValues(matrizV);
+    _ageEsquecer_(abaVistos);
+  }
+
+  if (prontosParaEnviar.length > 0) {
+    try { SpreadsheetApp.flush(); } catch (eFl) {}
+    var assinaturaProf = _assinaturaDoProfissional_(profId);
+    var estornosLinhas = Object.create(null);
+    var estornosVistos = [];
+    for (var se = 0; se < prontosParaEnviar.length; se++) {
+      var cand = prontosParaEnviar[se];
+      var saiu = false;
+      try {
+        saiu = _enviarEmail_(
+          cand.pac.email,
+          montarEmailLembrete(cand.lem.tipo, _lemPrimeiroNome_(cand.pac), assinaturaProf, _lembreteDetalhe_(cand.lem), _lembreteDestino_(cand.lem)),
+          profId
+        );
+      } catch (eSend) {
+        saiu = false;
+      }
+      if (saiu) {
+        enviados++;
+      } else {
+        falhas++;
+        _estornarEmail_('lembretes', 1);
+        estornosLinhas[cand.lem.__linha] = ultimoEmailAnteriorPorLinha[cand.lem.__linha] || '';
+        estornosVistos.push({
+          id_item: cand.rec.chave,
+          tipo: 'lem_atraso',
+          sigla: cand.rec.sig,
+          acao: 'restaurar',
+          registrado_em: agora.carimbo,
+          profissional_id: profId
+        });
+      }
+    }
+
+    if (estornosVistos.length > 0) {
+      _loteLimpar_();
+      if (abaLem && idxUltEm >= 0 && nLinLem > 0) {
+        var colRev = abaLem.getRange(2, idxUltEm + 1, nLinLem, 1).getDisplayValues();
+        for (var rr = 0; rr < nLinLem; rr++) {
+          var linRev = rr + 2;
+          if (estornosLinhas[linRev] !== undefined) colRev[rr][0] = _lemCelula_(estornosLinhas[linRev]);
+          else colRev[rr][0] = _lemCelula_(colRev[rr][0]);
+        }
+        abaLem.getRange(2, idxUltEm + 1, nLinLem, 1).setValues(colRev);
+        _ageEsquecer_(abaLem);
+      }
+      if (abaVistos && headerVistos) {
+        var matrizEst = estornosVistos.map(function (reg) {
+          return headerVistos.map(function (col) {
+            return reg[col] !== undefined ? _celulaTexto_(col, String(reg[col])) : '';
+          });
+        });
+        abaVistos.getRange(abaVistos.getLastRow() + 1, 1, matrizEst.length, headerVistos.length).setValues(matrizEst);
+        _ageEsquecer_(abaVistos);
+      }
+    }
+  }
+
+  _loteLimpar_();
+  return {
+    ok: true,
+    modo: modo,
+    enviados: enviados,
+    dispensados: dispensados,
+    ja_tratados: jaTratados,
+    sem_email: semEmail,
+    falhas: falhas,
+    motivo_cota: motivoCota,
+    lembretes_por_sigla: _lembretesDoInicio_(controle, agora.data),
+    caixa_vistos: _caixaVistosMapa_(controle)
+  };
 }
 
 // ---------- os dois e-mails ao profissional ----------

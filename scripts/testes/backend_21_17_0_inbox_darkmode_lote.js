@@ -128,7 +128,7 @@ tenta('A. Paridade de versão 21.17.0, 152 ações no doPost e contratos de trav
   const casosDoPost = (srcCodigo.match(/\n      case '/g) || []).length;
   const abasLote = S('Object.keys(_loteProntuario_(planilhaDe(pastaProfId)))');
   ok('A3. 152 ações no doPost e 12 abas preservadas em _loteProntuario_()',
-    casosDoPost === 152 && abasLote.length === 12,
+    casosDoPost === 153 && abasLote.length === 12,
     { casosDoPost, abasLote: abasLote.length });
 
   const comTrava = S('ACOES_COM_TRAVA');
@@ -480,7 +480,14 @@ tenta('E. Motores frontend Clinical Inbox (9 pastas desktop/mobile + 4 KPIs + ST
     PROF_INBOX_MANUAL: false,
     PROF_INBOX_MQ_LIGADO: true,
     PROF_CAIXA_VER_ARQUIVADOS: false,
+    PROF_CAIXA_VISTOS: Object.create(null),
+    PROF_EVENTOS_VISTOS_ATE: '',
     PROF_CAIXA_VISTOS_LOCAL: {},
+    PROF_HUB_ABERTO: '',
+    ATR_LOTE_SEL: Object.create(null),
+    ATR_LOTE_OCUPADO: false,
+    ATR_LOTE_MSG: '',
+    ATR_PENDENTES_CACHE: [],
     STP_FILA_LOTE: {},
     STP_FILTRO_PAC: '',
     STP_MAIS_ABERTO_ID: '',
@@ -545,12 +552,13 @@ tenta('E. Motores frontend Clinical Inbox (9 pastas desktop/mobile + 4 KPIs + ST
 
   const fnsE = [
     'profDiasDesdeBR_', 'profEvHtml_', 'profOrdenarEv_', 'profBlocoHtml_', 'profIniEsperaHtml_',
-    'profInboxZerar_', 'profCaixaVistosMapa_', 'profIdAlertaDe_', 'profIdRecenteDe_',
+    'profInboxZerar_', 'profHidratarVistosInicio_', 'profCaixaVistosMapa_', 'profChaveAtrasoDe_', 'profIdAlertaDe_', 'profIdRecenteDe_',
     'profInboxEhMobile_', 'profInboxGarantirMq_', 'profInboxSelecionarPasta_', 'profInboxAlternarAcordeao_',
-    'profInboxKeydown_', 'profInboxContarResumo_', 'profRenderKpiStrip_', 'profInboxBadgeHtml_',
+    'profInboxKeydown_', 'profInboxContarResumo_', 'profKpiStripHtml_', 'profRenderKpiStrip_', 'profInboxBadgeHtml_',
+    'profHubBotaoIdDe_', 'profHubSubitensHtml_', 'profHubModulosHtml_', 'profHubSincronizarDom_', 'profHubAlternar_', 'profHubFechar_',
     'profInboxConteudoPastaHtml_', 'profRenderInicio_', 'profRenderAlertas_', 'profRenderAtualizacoes_',
     'lemOQue_', 'lemDetalhe_', 'lemLinkWhats_', 'lemBotaoWhats_', 'profLemLinhaHtml_',
-    'profRenderLembretesHoje_', 'profRenderAtrasados_',
+    'profRenderLembretesHoje_', 'profAtrLinhaHtml_', 'profRenderAtrasados_',
     'agePedidoTexto_', 'agePedidosHtml_', 'profRenderPedidos_',
     'ageHaQuanto_', 'ageEventoTexto_', 'ageEventosHtml_', 'profRenderEventosAgenda_',
     'ageSalaBotoes_', 'hojeInicioHtml_', 'finInicioHtml_',
@@ -560,20 +568,20 @@ tenta('E. Motores frontend Clinical Inbox (9 pastas desktop/mobile + 4 KPIs + ST
   vm.createContext(ctxE);
   vm.runInContext(fnsE.map(extrairFuncaoIndex).join('\n\n'), ctxE);
 
-  // 1) Com alerta não arquivado, abre automaticamente em 'alertas' e renderiza 9 pastas em Master-Detail (desktop 1280px)
+  // 1) Com alerta não arquivado, abre automaticamente em 'alertas' e renderiza 9 pastas em Master-Detail (desktop 1280px) + Hub de 5 cards + 4 KPIs acoplados
   ctxE.profRenderInicio_();
   const htmlDesk = els.profDashboardConteudo.innerHTML;
-  const qtdAtalhos = (htmlDesk.match(/class="prof-atalho"/g) || []).length;
+  const qtdHubCards = (htmlDesk.match(/class="prof-hub-card"/g) || []).length;
   const qtdInboxTabs = (htmlDesk.match(/class="prof-inbox-tab"/g) || []).length;
-  const qtdKpis = (els.profKpiStrip.innerHTML.match(/class="prof-kpi-card/g) || []).length;
-  ok('E1. Desktop (1280px): preserva 8 atalhos 4x2, renderiza 4 KPIs, 9 pastas role="tab" e seleciona "alertas" automaticamente quando há alerta ativo',
-    qtdAtalhos === 8 &&
+  const qtdKpis = (htmlDesk.match(/class="prof-kpi-card/g) || []).length;
+  ok('E1. Desktop (1280px): renderiza Hub de 5 cards (#profHubModulos), 4 KPIs acoplados em #profInboxWrap, 9 pastas role="tab" e seleciona "alertas" automaticamente quando há alerta ativo',
+    qtdHubCards === 5 &&
     qtdKpis === 4 &&
     qtdInboxTabs === 9 &&
     ctxE.PROF_INBOX_PASTA === 'alertas' &&
     els['profInboxTab-alertas'].getAttribute('aria-selected') === 'true' &&
     htmlDesk.includes('Confirmar ciência e limpar da caixa'),
-    { qtdAtalhos, qtdKpis, qtdInboxTabs, pasta: ctxE.PROF_INBOX_PASTA });
+    { qtdHubCards, qtdKpis, qtdInboxTabs, pasta: ctxE.PROF_INBOX_PASTA });
 
   // 2) Ao arquivar o alerta e resetar seleção manual, abre automaticamente em 'hoje' com os 4 botões da sessão on-line
   ctxE.FIN.inicio.caixa_vistos['P1|PHQ-9|item_09|2026-12-30 09:00:00'] = true;

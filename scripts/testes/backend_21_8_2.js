@@ -83,7 +83,7 @@ tenta('A', () => {
   const cat = S('QDR_CATALOGO_MODELOS');
   ok('A1 VERSAO_PACOTE >= 21.8.2, 146 ações no doPost e 12 abas em _loteProntuario_() preservadas',
     /^(21\.(8\.([2-9]|\d{2})|9\.\d+|\d{2}\.\d+)|2[2-9]\.\d+)(\.\d+)?$/.test(S('VERSAO_PACOTE')) &&
-    (src.match(/\n      case '/g) || []).length === 152 &&
+    (src.match(/\n      case '/g) || []).length === 153 &&
     S('_loteProntuario_()').length === 12);
   ok('A2 QDR_CATALOGO_MODELOS registra grade_semanal na categoria Monitoramento com referências primárias',
     !!cat.grade_semanal &&

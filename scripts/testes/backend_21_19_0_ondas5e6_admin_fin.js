@@ -175,7 +175,7 @@ function extrairFuncao(src, nome) {
   const casosDoPost = (codigoSrc.replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length;
   const abasLote = S('Object.keys(_loteProntuario_(planilhaDe(pastaProfId)))');
   ok('A2. Mantidas exatamente 152 ações no doPost e 12 abas em _loteProntuario_()',
-    casosDoPost === 152 && abasLote.length === 12,
+    casosDoPost === 153 && abasLote.length === 12,
     { acoes: casosDoPost, abas: abasLote.length });
 
   const reEmoji = /[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u{1F000}-\u{1F2FF}]/u;

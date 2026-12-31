@@ -125,14 +125,15 @@ function inspecionarGeometria(blocos) {
   const ping = h.post({ acao: 'ping' });
   const vp = ping && ping.versao_pacote;
   const ip = S('IA_VERSAO_PROMPT');
-  ok('A1. VERSAO_PACOTE === 21.20.0.2, IA_VERSAO_PROMPT === 1c1-v6 e linha 2 de index-dev.html sincronizada',
-    vp === '21.20.0.2' && ip === '1c1-v6' && indexSrc.split(/\r?\n/)[1].includes('Pacote 21.20.0.2 (30/12/2026) -->'),
+  ok('A1. VERSAO_PACOTE >= 21.20.0, IA_VERSAO_PROMPT === 1c1-v6 e linha 2 de index-dev.html sincronizada',
+    /^21\.(2\d|[3-9]\d)\./.test(vp) && ip === '1c1-v6' &&
+    new RegExp('Pacote ' + String(vp).replace(/\./g, '\\.') + ' \\(\\d{2}/\\d{2}/\\d{4}\\) -->$').test(indexSrc.split(/\r?\n/)[1] || ''),
     { vp, ip });
 
   const casosDoPost = (codigoSrc.replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length;
   const abasLote = S('Object.keys(_loteProntuario_(planilhaDe(pastaProfId)))');
   ok('A2. Mantidas exatamente 152 ações no doPost e 12 abas em _loteProntuario_()',
-    casosDoPost === 152 && abasLote.length === 12,
+    casosDoPost === 153 && abasLote.length === 12,
     { casosDoPost, abas: abasLote.length });
 
   const escMenu = S('ESCALAS_MENU');

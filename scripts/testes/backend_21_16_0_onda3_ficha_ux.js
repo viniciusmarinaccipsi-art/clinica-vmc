@@ -119,7 +119,7 @@ tenta('A. Paridade de versão, tem_senha booleano sem senha_hash e convite Docto
   const casosDoPost = (srcCodigo.match(/\n      case '/g) || []).length;
   const abasLote = S('Object.keys(_loteProntuario_(planilhaDe(pastaProfId)))');
   ok('A3. 152 ações no doPost (com profArquivarAlertaCaixa) e 12 abas em _loteProntuario_()',
-    casosDoPost === 152 && abasLote.length === 12,
+    casosDoPost === 153 && abasLote.length === 12,
     { casosDoPost, abasLote: abasLote.length });
 
   // Cadastro Doctoralia recém-importado: sem anamnese e sem senha

@@ -186,7 +186,7 @@ tenta('A', () => {
 
   ok('A1 VERSAO_PACOTE >= 21.11.0.1, 151 ações no doPost e 12 abas preservadas em _loteProntuario_()',
     /^(21\.(1[1-9]|[2-9]\d)\.\d+(\.\d+)?|2[2-9]\.\d+)/.test(S('VERSAO_PACOTE')) &&
-    (src.match(/\n      case '/g) || []).length === 152 &&
+    (src.match(/\n      case '/g) || []).length === 153 &&
     S('_loteProntuario_()').length === 12);
 
   ok('A2 colunas de ABA_COPILOTO_CHATS (10) e ABA_ANALISES_ESCALAS (9) idênticas à especificação',

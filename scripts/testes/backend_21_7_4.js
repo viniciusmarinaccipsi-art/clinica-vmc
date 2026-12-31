@@ -165,7 +165,7 @@ tenta('A', () => {
     /^1c1-v([5-9]|\d{2,})$/.test(S('IA_VERSAO_PROMPT')) &&
     S('IA_MODELO_PADRAO') === 'gemini-3.5-flash-lite' &&
     S('IA_MODELO_CLINICO') === 'gemini-4-hydrogen' &&
-    (src.match(/\n      case '/g) || []).length === 152 &&
+    (src.match(/\n      case '/g) || []).length === 153 &&
     S('_loteProntuario_()').length === 12);
 });
 
