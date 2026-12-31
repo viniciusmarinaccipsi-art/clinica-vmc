@@ -125,8 +125,8 @@ function inspecionarGeometria(blocos) {
   const ping = h.post({ acao: 'ping' });
   const vp = ping && ping.versao_pacote;
   const ip = S('IA_VERSAO_PROMPT');
-  ok('A1. VERSAO_PACOTE === 21.20.0.1, IA_VERSAO_PROMPT === 1c1-v6 e linha 2 de index-dev.html sincronizada',
-    vp === '21.20.0.1' && ip === '1c1-v6' && indexSrc.split(/\r?\n/)[1].includes('Pacote 21.20.0.1 (30/12/2026) -->'),
+  ok('A1. VERSAO_PACOTE === 21.20.0.2, IA_VERSAO_PROMPT === 1c1-v6 e linha 2 de index-dev.html sincronizada',
+    vp === '21.20.0.2' && ip === '1c1-v6' && indexSrc.split(/\r?\n/)[1].includes('Pacote 21.20.0.2 (30/12/2026) -->'),
     { vp, ip });
 
   const casosDoPost = (codigoSrc.replace(/\r\n/g, '\n').match(/\n      case '/g) || []).length;
@@ -1019,5 +1019,5 @@ function inspecionarGeometria(blocos) {
     console.log('\nFALHOU — ' + falhas + ' falha(s) em ' + passo + ' verificações.');
     process.exit(1);
   }
-  console.log('\nOK — ' + passo + '/' + passo + ' verificações aprovadas no Pacote 21.20.0.1.');
+  console.log('\nOK — ' + passo + '/' + passo + ' verificações aprovadas no Pacote 21.20.0.2.');
 })();

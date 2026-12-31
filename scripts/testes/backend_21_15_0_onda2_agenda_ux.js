@@ -745,6 +745,98 @@ tenta('D. Modelagem prtDados_, corte temporal VAC-024, bloqueio futuro e Agenda 
     perCruzouMes === '25/01 – 01/02/2027' &&
     perViradaMes === '25 – 31 de janeiro, 2027',
     { perViradaAno, perCruzouMes, perViradaMes });
+
+  // F. Pacote 21.20.0.2 — Hotfix UX/UI #ageModal (.age-pac-acoes + simetria 50%/50% e compensação de scrollbar em #ageAcoes)
+  const blocoOnde = extrairBlocoEntre('function ageOndePartes_(', '/* 14.17 — bloco "Sessões de hoje"');
+  const blocoGutter = extrairBlocoEntre('function ageSincronizarGutterRodape_(', 'function ageRenderInterno_(');
+  const blocoSecao = extrairBlocoEntre('var AGE_SEC_FECHADAS = {};', '/* 14.25: o lápis abre');
+  sandbox.locDe_ = () => null;
+  sandbox.AGE_AVISOS = [];
+  sandbox.ageAvisoMsg_ = () => null;
+  sandbox.ageQuandoFaixa_ = () => '30/12 · 14:00';
+  vm.runInContext(blocoOnde + '\n' + blocoGutter + '\n' + blocoSecao, sandbox);
+
+  const ondeOnline = sandbox.ageOndePartes_({ estado: 'agendada', meet_link: 'https://meet.google.com/abc-defg-hij' }, true);
+  const ondePres = sandbox.ageOndePartes_({ estado: 'agendada', endereco: 'Av. Paulista, 1000', mapa: 'https://maps.google.com/?q=1000' }, true);
+  const ondeReal = sandbox.ageOndePartes_({ estado: 'realizada', meet_link: 'https://meet.google.com/abc-defg-hij' }, true);
+  const htmlOndeLegado = sandbox.ageOndeHtml_({ estado: 'agendada', endereco: 'Av. Paulista, 1000', mapa: 'https://maps.google.com/?q=1000' }, false);
+
+  const pacDivNoRender = /paciente\s*=\s*'<div class="age-pac">[\s\S]*?'<\/div>';/.exec(html);
+  const pacSemBtnProntuario = !!(pacDivNoRender && !pacDivNoRender[0].includes('ageBtnAbrirProntuario') && pacDivNoRender[0].includes('ageBtnEditarPac'));
+  const cssGridPacAcoes = /\.age-pac-acoes,\.age-onde\.age-pac-acoes\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(html);
+  const cssMobilePacAcoes = /@media\(max-width:440px\)\{\.age-pac-acoes,\.age-onde\.age-pac-acoes\{grid-template-columns:1fr;\}\}/.test(html);
+
+  ok('F1. Pacote 21.20.0.2: #ageBtnAbrirProntuario desacoplado de .age-pac e agrupado em .age-pac-acoes (CSS Grid 2 colunas + colapso <= 440px + ageOndePartes_/ageOndeHtml_ retrocompatíveis)',
+    pacSemBtnProntuario === true &&
+    cssGridPacAcoes === true &&
+    cssMobilePacAcoes === true &&
+    ondeOnline.temOnde === true && ondeOnline.endereco === '' && ondeOnline.botoes.includes('id="ageBtnMeet"') && ondeOnline.botoes.includes('data-sala="copiar"') &&
+    ondePres.temOnde === true && ondePres.endereco.includes('class="age-onde-end"') && ondePres.botoes.includes('id="ageBtnMapa"') &&
+    ondeReal.temOnde === false && ondeReal.botoes === '' &&
+    htmlOndeLegado.includes('<div class="age-onde"><span class="age-onde-end">Endereço: Av. Paulista, 1000</span><a class="prof-lem-btn" id="ageBtnMapa"'),
+    { pacSemBtnProntuario, cssGridPacAcoes, cssMobilePacAcoes, ondeOnline, ondePres, ondeReal });
+
+  const cssRodapeSimetrico =
+    /\.age-card \.p5-modal-acoes\{[^}]*border-top:\s*1px solid var\(--c-line\);[^}]*padding:\s*14px 22px 18px;/.test(html) &&
+    /\.age-card \.p5-modal-acoes \.p5-btn\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;/.test(html);
+
+  let modalAberto = true;
+  let qtdBotoesRodape = 2;
+  const classesRodape = new Set();
+  const mockModal = { classList: { contains: c => c === 'show' && modalAberto } };
+  const mockCorpo = { offsetWidth: 480, clientWidth: 465 };
+  const mockAcoes = {
+    style: { paddingRight: '' },
+    querySelectorAll: sel => (sel === '.p5-btn' ? new Array(qtdBotoesRodape).fill({}) : []),
+    classList: {
+      toggle: (c, v) => { if (v) classesRodape.add(c); else classesRodape.delete(c); },
+      contains: c => classesRodape.has(c)
+    }
+  };
+  const mockSecResPac = { textContent: '' };
+  const getByIdOrig = sandbox.document.getElementById;
+  sandbox.document.getElementById = id => {
+    if (id === 'ageModal') return mockModal;
+    if (id === 'ageCorpo') return mockCorpo;
+    if (id === 'ageAcoes') return mockAcoes;
+    if (id === 'ageSecRes_pac') return mockSecResPac;
+    return getByIdOrig ? getByIdOrig(id) : null;
+  };
+
+  sandbox.ageSincronizarGutterRodape_();
+  const padComScroll = mockAcoes.style.paddingRight;
+  const tem3Com2 = mockAcoes.classList.contains('tem-3-acoes');
+
+  qtdBotoesRodape = 3;
+  mockCorpo.clientWidth = 480;
+  sandbox.ageSincronizarGutterRodape_();
+  const padSemScroll = mockAcoes.style.paddingRight;
+  const tem3Com3 = mockAcoes.classList.contains('tem-3-acoes');
+
+  mockCorpo.clientWidth = 465;
+  modalAberto = false;
+  sandbox.ageSincronizarGutterRodape_();
+  const padModalFechado = mockAcoes.style.paddingRight;
+
+  sandbox.AGE = { p: { nome: 'Paciente Demonstração Clínica', sessao: null } };
+  sandbox.PRT.ocultarDados = true;
+  sandbox.ageSecResumos_();
+  const resumoPacMascarado = mockSecResPac.textContent;
+  sandbox.PRT.ocultarDados = false;
+  sandbox.ageSecResumos_();
+  const resumoPacClaro = mockSecResPac.textContent;
+  sandbox.document.getElementById = getByIdOrig;
+
+  ok('F2. Pacote 21.20.0.2: #ageAcoes simétrico (flex: 1 1 0; min-width: 0; border-top), ageSincronizarGutterRodape_ compensa scrollbar (22 + sbW px), marca .tem-3-acoes e ageSecResumos_ mascara nome sob PRT.ocultarDados',
+    cssRodapeSimetrico === true &&
+    padComScroll === '37px' &&
+    tem3Com2 === false &&
+    padSemScroll === '' &&
+    tem3Com3 === true &&
+    padModalFechado === '' &&
+    resumoPacMascarado === '****' &&
+    resumoPacClaro === 'Paciente Demonstração Clínica',
+    { cssRodapeSimetrico, padComScroll, tem3Com2, padSemScroll, tem3Com3, padModalFechado, resumoPacMascarado, resumoPacClaro });
 });
 
 console.log('\nTotal: ' + passo + ' provas · ' + falhas + ' falhas');
