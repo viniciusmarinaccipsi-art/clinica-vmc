@@ -124,7 +124,7 @@
 // Pacote 21.21.0 — Onda UX-A (Inicio e Navegacao): hidratacao t=0ms de caixa_vistos/eventos_vistos_ate no login/listarPacientes + data_cadastro limpo + ind_sessoes_realizadas + ind_ultimo_auto enriquecido, largura 1160px do profissional, quadro unico #profHubModulos (5 cards + #profHubSubitens inline), acoplamento #profKpiStrip + #profInboxWrap (paridade 1:1) e triagem em lote profLembrarAtrasadosLote (+1 -> 153 acoes no doPost, mantidas 12 abas em _loteProntuario_()) (31/12/2026)
 // Pacote 21.22.0 — Onda UX-B (Pacientes A-Z sem siglas + Agenda instantanea SWR + Modal Sessao compactado + Blindagem LGPD Agenda e Cabecalhos): cache curto 120s CacheService gcal_busy:<profId>:<de>:<ate> em _calOcupados_ com invalidacao imediata em profAgendaConectar/profAgendaOpcao/profAgendaDesconectar, mantendo 153 acoes no doPost e 12 abas em _loteProntuario_() (31/12/2026)
 // Pacote 21.23.0 — Onda UX-C (Visao Clinica Multi-Paciente em Escalas e Inventarios em 2 sub-abas, Central Transversal Automonitoramento + Plano de Lembretes sem N+1 via lembretes_plano da Controle e Central Intervencoes Cognitivas e Comportamentais com 8 protocolos interativos + 6 guias editoriais A4 TCC + polimentos P2-01..03 / VAC-010), mantendo 153 acoes no doPost e 12 abas em _loteProntuario_() (31/12/2026)
-var VERSAO_PACOTE = '21.23.0';
+var VERSAO_PACOTE = '21.24.0';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
@@ -2981,14 +2981,16 @@ function listarPacientesDoProfissional(s, enxuta) {
   }
 
   var abasLoteLista = enxuta
-    ? [ABA_CAIXA_VISTOS, GRADE_ABA_CONFIG, ABA_SESSOES]
-    : [ABA_CAIXA_VISTOS, GRADE_ABA_CONFIG, ABA_SESSOES, ABA_LEMBRETES, ABA_PEDIDOS_AGENDA, ABA_PLANOS_GAS, ABA_RESPOSTAS_GAS, ABA_QUADROS_CLINICOS];
+    ? [ABA_CAIXA_VISTOS, GRADE_ABA_CONFIG, ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_LEMBRETES]
+    : [ABA_CAIXA_VISTOS, GRADE_ABA_CONFIG, ABA_SESSOES, ABA_EVOLUCOES, ABA_NOTAS_SESSAO, ABA_LEMBRETES, ABA_PEDIDOS_AGENDA, ABA_PLANOS_GAS, ABA_RESPOSTAS_GAS, ABA_QUADROS_CLINICOS];
 
   return _loteCom_(controle, abasLoteLista, function () {
+    var agoraLista = _lemAgora_();
     var caixaVistos = Object.create(null);
     var eventosVistosAte = '';
+    var cfgAgendaLista = null;
     try { caixaVistos = _caixaVistosMapa_(controle); } catch (eCv) { caixaVistos = Object.create(null); }
-    try { eventosVistosAte = String((_ageConfigLer_(controle) || {}).agenda_vistos_ate || ''); } catch (eEv) { eventosVistosAte = ''; }
+    try { cfgAgendaLista = _ageConfigLer_(controle) || {}; eventosVistosAte = String(cfgAgendaLista.agenda_vistos_ate || ''); } catch (eEv) { cfgAgendaLista = {}; eventosVistosAte = ''; }
 
     var aba = controle.getSheetByName(ABA_PACIENTES);
     if (!aba) {
@@ -3019,7 +3021,7 @@ function listarPacientesDoProfissional(s, enxuta) {
     // uma leitura a mais na Controle que ja esta aberta, nenhuma chamada nova. Erro aqui nao derruba a lista.
     var lembretesPorSigla = {};
     try {
-      if (!enxuta) lembretesPorSigla = _lembretesDoInicio_(controle, _lemAgora_().data);
+      if (!enxuta) lembretesPorSigla = _lembretesDoInicio_(controle, agoraLista.data);
     } catch (erroLem) {
       console.error('listarPacientes: lembretes nao foram junto: ' + String(erroLem && erroLem.message || erroLem).slice(0, 120));
     }
@@ -3032,7 +3034,7 @@ function listarPacientesDoProfissional(s, enxuta) {
       console.error('listarPacientes: pedidos da agenda nao foram junto: ' + String(erroPed && erroPed.message || erroPed).slice(0, 120));
     }
     try {
-      if (!enxuta) gasPorSigla = _gasDoInicio_(controle, _lemAgora_().data);
+      if (!enxuta) gasPorSigla = _gasDoInicio_(controle, agoraLista.data);
     } catch (erroGas) {
       console.error('listarPacientes: metas GAS nao foram junto: ' + String(erroGas && erroGas.message || erroGas).slice(0, 120));
     }
@@ -3041,20 +3043,81 @@ function listarPacientesDoProfissional(s, enxuta) {
     } catch (erroQdr) {
       console.error('listarPacientes: quadros nao foram junto: ' + String(erroQdr && erroQdr.message || erroQdr).slice(0, 120));
     }
-    // 21.21.0 + 21.22.0: contagem e ultima data de sessoes realizadas por paciente a partir da aba Sessoes da Controle ja aberta (0 abertura extra)
+    // 21.21.0 + 21.22.0 + 21.24.0: agregacao O(N) zero-N+1 a partir das abas da Controle carregadas em 1 unico batchGet
+    var evoAtivasPorSigla = Object.create(null);
+    var notasAtivasPorSigla = Object.create(null);
+    try {
+      evoAtivasPorSigla = _sessoesComVersaoAtivaPorSigla_(controle, ABA_EVOLUCOES, COLUNAS_EVOLUCOES);
+    } catch (erroEvoCtrl) {
+      console.error('listarPacientes: evolucoes ativas nao foram junto: ' + String(erroEvoCtrl && erroEvoCtrl.message || erroEvoCtrl).slice(0, 120));
+    }
+    try {
+      notasAtivasPorSigla = _sessoesComVersaoAtivaPorSigla_(controle, ABA_NOTAS_SESSAO, COLUNAS_NOTAS_SESSAO);
+    } catch (erroNotCtrl) {
+      console.error('listarPacientes: notas ativas nao foram junto: ' + String(erroNotCtrl && erroNotCtrl.message || erroNotCtrl).slice(0, 120));
+    }
     var sessoesRealizadasPorSigla = Object.create(null);
     var ultimaSessaoDataPorSigla = Object.create(null);
+    var primeiraSessaoDataPorSigla = Object.create(null);
+    var proximaSessaoPorSigla = Object.create(null);
+    var proximaSessaoChavePorSigla = Object.create(null);
+    var ultimaSessaoPorSigla = Object.create(null);
+    var ultimaSessaoChavePorSigla = Object.create(null);
+    var evoPendentesPorSigla = Object.create(null);
+    var durPadraoLista = Math.max(15, parseInt(cfgAgendaLista && cfgAgendaLista.duracao_slot_min, 10) || GRADE_CONFIG_PADRAO.duracao_slot_min || 60);
+    var agoraChaveLista = agoraLista.data + ' ' + agoraLista.hora;
     try {
       var abaSesCtrl = _ageAba_(controle, ABA_SESSOES, COLUNAS_SESSOES, false);
       if (abaSesCtrl) {
         _ageLer_(abaSesCtrl).forEach(function (ses) {
-          if (String(ses.estado || '').trim().toLowerCase() !== 'realizada') return;
+          if (_ageSemRegistro_(ses)) return;
           var sigSes = _siglaChave_(ses.sigla);
           if (!sigSes) return;
-          sessoesRealizadasPorSigla[sigSes] = (sessoesRealizadasPorSigla[sigSes] || 0) + 1;
+          var estSes = String(ses.estado || '').trim().toLowerCase();
           var dtSes = String(ses.data || '').trim();
-          if (/^\d{4}-\d{2}-\d{2}$/.test(dtSes) && dtSes > (ultimaSessaoDataPorSigla[sigSes] || '')) {
-            ultimaSessaoDataPorSigla[sigSes] = dtSes;
+          var dtOk = /^\d{4}-\d{2}-\d{2}$/.test(dtSes);
+          var hrExib = _lemHora_(ses.hora_inicio || ses.hora || '');
+          var hrComp = hrExib || '00:00';
+          var modSes = String(ses.modalidade || '').trim().toLowerCase() === 'online' ? 'online' : 'presencial';
+          var sidSes = String(ses.id || '').trim();
+          if (estSes === 'realizada') {
+            sessoesRealizadasPorSigla[sigSes] = (sessoesRealizadasPorSigla[sigSes] || 0) + 1;
+            var temEvoSes = !!(sidSes && evoAtivasPorSigla[sigSes] && evoAtivasPorSigla[sigSes][sidSes]);
+            var temNotasSes = !!(sidSes && notasAtivasPorSigla[sigSes] && notasAtivasPorSigla[sigSes][sidSes]);
+            if (!temEvoSes) evoPendentesPorSigla[sigSes] = (evoPendentesPorSigla[sigSes] || 0) + 1;
+            if (dtOk) {
+              if (!primeiraSessaoDataPorSigla[sigSes] || dtSes < primeiraSessaoDataPorSigla[sigSes]) {
+                primeiraSessaoDataPorSigla[sigSes] = dtSes;
+              }
+              if (dtSes > (ultimaSessaoDataPorSigla[sigSes] || '')) {
+                ultimaSessaoDataPorSigla[sigSes] = dtSes;
+              }
+              var chUlt = dtSes + ' ' + hrComp;
+              if (!ultimaSessaoPorSigla[sigSes] || chUlt >= ultimaSessaoChavePorSigla[sigSes]) {
+                ultimaSessaoChavePorSigla[sigSes] = chUlt;
+                ultimaSessaoPorSigla[sigSes] = {
+                  id: sidSes,
+                  data: dtSes,
+                  hora: hrExib,
+                  modalidade: modSes,
+                  tem_evo: temEvoSes,
+                  tem_notas: temNotasSes
+                };
+              }
+            }
+          } else if (_ageAtiva_(ses) && (estSes === '' || estSes === 'agendada') && dtOk) {
+            var chProx = dtSes + ' ' + hrComp;
+            if (chProx >= agoraChaveLista && (!proximaSessaoPorSigla[sigSes] || chProx < proximaSessaoChavePorSigla[sigSes])) {
+              proximaSessaoChavePorSigla[sigSes] = chProx;
+              proximaSessaoPorSigla[sigSes] = {
+                id: sidSes,
+                data: dtSes,
+                hora: hrExib,
+                duracao_min: _ageDur_(ses.duracao_min, durPadraoLista),
+                modalidade: modSes,
+                confirmada: !!String(ses.confirmada_em || '').trim()
+              };
+            }
           }
         });
       }
@@ -3062,10 +3125,35 @@ function listarPacientesDoProfissional(s, enxuta) {
       console.error('listarPacientes: contagem de sessoes realizadas nao foi junto: ' + String(erroSesCtrl && erroSesCtrl.message || erroSesCtrl).slice(0, 120));
     }
 
+    var lemAtivosPorSigla = Object.create(null);
+    try {
+      var abaLemCtrl = _lembretesAba_(controle, false);
+      if (abaLemCtrl) {
+        _ageLer_(abaLemCtrl).forEach(function (itLem) {
+          if (!_lemAtivo_(itLem) || !_lembreteVigente_(itLem, agoraLista.data)) return;
+          var sigLem = _siglaChave_(itLem.sigla);
+          if (!sigLem) return;
+          var stLem = lemAtivosPorSigla[sigLem];
+          if (!stLem) {
+            stLem = { total: 0, auto: false, escalas: 0, metas: false, quadros: false };
+            lemAtivosPorSigla[sigLem] = stLem;
+          }
+          stLem.total++;
+          if (itLem.tipo === 'auto') stLem.auto = true;
+          else if (itLem.tipo === 'escala') stLem.escalas++;
+          else if (itLem.tipo === 'metas') stLem.metas = true;
+          else if (itLem.tipo === 'quadros') stLem.quadros = true;
+        });
+      }
+    } catch (erroLemAtv) {
+      console.error('listarPacientes: resumo de lembretes ativos nao foi junto: ' + String(erroLemAtv && erroLemAtv.message || erroLemAtv).slice(0, 120));
+    }
+
     var idxEmailCad = col('email'), idxTelCad = col('telefone');
     var idxSenhaHash = col('senha_hash');
     var idxValorSessao = col('valor_sessao'); // 14.6
     var idxGeneroCad = col('genero'); // 21.7.4 (OBS-31)
+    var idxEscLib = col('escalas_liberadas'); // 21.24.0
 
     for (var i = 1; i < dados.length; i++) {
       var row = dados[i];
@@ -3115,6 +3203,13 @@ function listarPacientesDoProfissional(s, enxuta) {
         } : null,
         ind_sessoes_realizadas: sessoesRealizadasPorSigla[_siglaChave_(siglaPac)] || 0,
         ind_ultima_sessao_data: ultimaSessaoDataPorSigla[_siglaChave_(siglaPac)] || '', // 21.22.0: data ISO da ultima sessao realizada para atividade/inatividade em t=0ms
+        ind_primeira_sessao_data: primeiraSessaoDataPorSigla[_siglaChave_(siglaPac)] || '', // 21.24.0
+        ind_proxima_sessao: proximaSessaoPorSigla[_siglaChave_(siglaPac)] || null, // 21.24.0
+        ind_ultima_sessao: ultimaSessaoPorSigla[_siglaChave_(siglaPac)] || null, // 21.24.0
+        ind_evo_pendentes: evoPendentesPorSigla[_siglaChave_(siglaPac)] || 0, // 21.24.0
+        escalas_liberadas: _escalasLiberadasLista_(idxEscLib >= 0 ? row[idxEscLib] : ''), // 21.24.0
+        ind_lembretes_ativos: lemAtivosPorSigla[_siglaChave_(siglaPac)] || { total: 0, auto: false, escalas: 0, metas: false, quadros: false }, // 21.24.0
+        tem_telefone: idxTelCad >= 0 ? !!normalizarTelefone(row[idxTelCad]) : false, // 21.24.0
         ind_total_escalas: parseInt(ind.ind_total_escalas, 10) || 0,
         ind_ultima_escala_nome: String(ultimaEscala.nome || ''),
         ind_ultima_escala_faixa: String(ultimaEscala.faixa || ''),
@@ -3146,6 +3241,39 @@ function listarPacientesDoProfissional(s, enxuta) {
       eventos_vistos_ate: eventosVistosAte // 21.21.0: hidratacao t=0ms no login
     };
   });
+}
+
+/** 21.24.0: passagem O(N) unica sobre aba de versoes (Evolucoes, Notas_Sessao) devolvendo { SIGLA: { sessao_id: true } } das versoes ativas. */
+function _sessoesComVersaoAtivaPorSigla_(controle, nomeAba, colunas) {
+  var resultado = Object.create(null);
+  var abaV = _ageAba_(controle, nomeAba, colunas, false);
+  if (!abaV) return resultado;
+  var linhas = _ageLer_(abaV);
+  var porSig = Object.create(null);
+  for (var i = 0; i < linhas.length; i++) {
+    var x = linhas[i];
+    var sig = _siglaChave_(x.sigla);
+    if (!sig) continue;
+    if (!porSig[sig]) porSig[sig] = [];
+    porSig[sig].push(x);
+  }
+  for (var sg in porSig) {
+    var arr = porSig[sg];
+    var subst = Object.create(null);
+    for (var j = 0; j < arr.length; j++) {
+      if (arr[j].substitui) subst[String(arr[j].substitui).trim()] = true;
+    }
+    var mapaSes = Object.create(null);
+    for (var k = 0; k < arr.length; k++) {
+      var item = arr[k];
+      var idIt = String(item.id || '').trim();
+      var sid = String(item.sessao_id || '').trim();
+      if (!sid || (idIt && subst[idIt])) continue;
+      mapaSes[sid] = true;
+    }
+    resultado[sg] = mapaSes;
+  }
+  return resultado;
 }
 
 /** 18.5: data do aceite ('aaaa-MM-dd HH:mm:ss' em texto, ou Date em linha antiga) como 'DD/MM/AAAA'; vazio quando nao ha. */
@@ -7189,13 +7317,9 @@ function _lemAgora_(quando) {
   return { data: data, hora: hora, carimbo: data + ' ' + hora };
 }
 
-/** Aba Lembretes da Controle; com `criar`, nasce (e ganha as colunas) no primeiro uso. Leitura nunca cria. */
+/** Aba Lembretes da Controle; com `criar`, nasce (e ganha as colunas) no primeiro uso. Leitura nunca cria. Reusa _ageAba_ para compartilhar instancia com _loteCom_ (Values.batchGet). */
 function _lembretesAba_(controle, criar) {
-  if (!controle) return null;
-  var aba = controle.getSheetByName(ABA_LEMBRETES);
-  if (!aba && criar) aba = controle.insertSheet(ABA_LEMBRETES);
-  if (aba && criar) _garantirColunas_(aba, COLUNAS_LEMBRETES);
-  return aba;
+  return _ageAba_(controle, ABA_LEMBRETES, COLUNAS_LEMBRETES, !!criar);
 }
 
 /** Itens da aba como objetos de texto (o que a celula mostra), com `__linha`. */
@@ -7224,12 +7348,14 @@ function _lembreteGravar_(aba, linha, campos) {
   var header = _garantirColunas_(aba, COLUNAS_LEMBRETES);
   if (!linha) {
     aba.appendRow(header.map(function (col) { return campos[col] !== undefined ? _lemCelula_(campos[col]) : ''; }));
+    _ageEsquecer_(aba);
     return;
   }
   for (var col in campos) {
     var i = header.indexOf(col);
     if (i >= 0) aba.getRange(linha, i + 1).setValue(_lemCelula_(campos[col]));
   }
+  _ageEsquecer_(aba);
 }
 
 /** Item como a tela do profissional o recebe. */
@@ -7243,7 +7369,7 @@ function _lembreteParaCliente_(item) {
 /** Plano de um paciente para a tela do profissional: os itens vigentes, ativos primeiro, por hora. */
 function _lembretesDoPaciente_(controle, sigla, hojeIso) {
   var alvo = _siglaChave_(sigla);
-  return _lembretesLer_(_lembretesAba_(controle, false))
+  return _ageLer_(_lembretesAba_(controle, false))
     .filter(function (i) { return _siglaChave_(i.sigla) === alvo && _lembreteVigente_(i, hojeIso); })
     .map(_lembreteParaCliente_)
     .sort(function (a, b) {
@@ -7255,7 +7381,7 @@ function _lembretesDoPaciente_(controle, sigla, hojeIso) {
 /** Lembretes de hoje e atrasados de todos os pacientes da Controle, por sigla: { SIGLA: [ {...} ] }. */
 function _lembretesDoInicio_(controle, hojeIso) {
   var mapa = {};
-  _lembretesLer_(_lembretesAba_(controle, false)).forEach(function (item) {
+  _ageLer_(_lembretesAba_(controle, false)).forEach(function (item) {
     var s = _lembreteSituacao_(item, hojeIso);
     if (!s.hoje && !s.atrasado) return;
     var chave = _siglaChave_(item.sigla);
@@ -7268,7 +7394,7 @@ function _lembretesDoInicio_(controle, hojeIso) {
 /** 21.23.0: Plano completo de lembretes ativos e vigentes de todos os pacientes da Controle (0 abertura extra), por sigla: { SIGLA: [ {...} ] }. */
 function _lembretesPlanoAtivoPorSigla_(controle, hojeIso) {
   var mapa = {};
-  _lembretesLer_(_lembretesAba_(controle, false)).forEach(function (item) {
+  _ageLer_(_lembretesAba_(controle, false)).forEach(function (item) {
     if (!_lemAtivo_(item) || !_lembreteVigente_(item, hojeIso)) return;
     var s = _lembreteSituacao_(item, hojeIso);
     var cli = _lembreteParaCliente_(item);
@@ -7444,6 +7570,7 @@ function profLembrarAgora(s, siglaPaciente, dados) {
   var alvo = _lembreteAlvo_(s, siglaPaciente);
   if (!alvo.ok) return alvo;
   if (dados && dados.enviar_id) return _lembreteEnviarAgora_(alvo, dados.enviar_id);
+  if (dados && Array.isArray(dados.enviar_ids)) return _lembreteEnviarAgoraLote_(alvo, dados.enviar_ids, !!(dados && dados.forcar === true));
   if (dados && Array.isArray(dados.itens)) {
     var loteA = _lembreteValidarLote_(dados, false);
     if (!loteA.ok) return loteA;
@@ -7546,6 +7673,139 @@ function _lembreteEnviarAgora_(alvo, id) {
   return _lembreteResposta_(alvo, { ok: true, email_enviado: !motivo, motivo: motivo }, agora.data);
 }
 
+/** 21.24.0: Restaura escalas_liberadas anterior do paciente no rollback atomico quando o envio de e-mail falha. */
+function _restaurarEscalasLiberadasPaciente_(profissionalId, sigla, valorAnteriorStr) {
+  var controle = abrirControleDoProfissional(profissionalId);
+  if (!controle) return;
+  var abaPac = controle.getSheetByName(ABA_PACIENTES);
+  if (!abaPac) return;
+  _atualizarLinhaPorChave_(abaPac, 'sigla', sigla, {
+    escalas_liberadas: String(valorAnteriorStr === undefined || valorAnteriorStr === null ? '' : valorAnteriorStr)
+  });
+}
+
+/**
+ * 21.24.0 — envio sob demanda consolidado (`dados.enviar_ids` em profLembrarAgora, 1..15 IDs ativos do mesmo paciente):
+ * valida todos os itens antes de qualquer escrita, pula itens ja enviados/respondidos hoje quando `!forcar` (idempotencia contra
+ * corrida com o gatilho de 5 min), pre-grava `ultimo_email_em` + abre escalas dentro da trava, consome 1 unica unidade de cota
+ * e dispara 1 unico e-mail consolidado (com rollback atomico de `ultimo_email_em` + `escalas_liberadas` + cota caso `_enviarEmail_` falhe).
+ */
+function _lembreteEnviarAgoraLote_(alvo, idsBrutos, forcar) {
+  var listaBruta = Array.isArray(idsBrutos) ? idsBrutos : [];
+  var ids = [], vistosId = Object.create(null);
+  for (var i = 0; i < listaBruta.length; i++) {
+    var idLimpo = String(listaBruta[i] === undefined || listaBruta[i] === null ? '' : listaBruta[i]).trim();
+    if (!idLimpo || vistosId[idLimpo]) continue;
+    vistosId[idLimpo] = true;
+    ids.push(idLimpo);
+  }
+  if (!ids.length) return { ok: false, erro: 'Escolha o que lembrar.' };
+  if (ids.length > 15) return { ok: false, erro: 'Selecione no máximo 15 recursos por envio.' };
+  var sigAlvo = _siglaChave_(alvo.sigla);
+  var email = normalizarEmail(alvo.paciente.email);
+  var prep = _comTrava_(function () {
+    var aba = _lembretesAba_(alvo.controle, false);
+    var agora = _lemAgora_();
+    var todos = _lembretesLer_(aba);
+    var porId = Object.create(null);
+    todos.forEach(function (it) { porId[it.id] = it; });
+    var itensValidos = [];
+    for (var k = 0; k < ids.length; k++) {
+      var achado = porId[ids[k]];
+      if (!achado || _siglaChave_(achado.sigla) !== sigAlvo || !_lemAtivo_(achado)) {
+        return { erroValidacao: { ok: false, erro: 'Lembrete não encontrado.' } };
+      }
+      itensValidos.push(achado);
+    }
+    var itensPendentes = forcar ? itensValidos.slice() : itensValidos.filter(function (itV) {
+      if (String(itV.ultimo_email_em || '').slice(0, 10) === agora.data) return false;
+      var sitIt = _lembreteSituacao_(itV, agora.data);
+      if (sitIt && sitIt.respondido_hoje) return false;
+      return true;
+    });
+    if (!itensPendentes.length) {
+      return {
+        aba: aba,
+        agora: agora,
+        motivo: 'ja_enviado_hoje',
+        itensValidos: itensValidos,
+        itensPendentes: [],
+        resp: { ok: true }
+      };
+    }
+    var motivoPre = '';
+    if (!_estaAtivo_(alvo.paciente.ativo)) motivoPre = 'inativo';
+    else if (!email) motivoPre = 'sem_email';
+    else if (!_emailPermitido_(alvo.profissionalId)) motivoPre = 'sem_conexao';
+    else if (!_reservarEmail_('lembretes')) motivoPre = 'cota';
+    if (motivoPre) {
+      return {
+        aba: aba,
+        agora: agora,
+        motivo: motivoPre,
+        itensValidos: itensValidos,
+        itensPendentes: itensPendentes,
+        resp: { ok: true }
+      };
+    }
+    var pacAtual = buscarPaciente(alvo.sigla) || alvo.paciente;
+    var escLibAnt = _escalasLiberadasLista_(pacAtual && pacAtual.escalas_liberadas).join(',');
+    alvo.paciente.escalas_liberadas = escLibAnt;
+    var respPre = { ok: true };
+    var anteriores = [];
+    itensPendentes.forEach(function (itV) {
+      anteriores.push({ linha: itV.__linha, valor: String(itV.ultimo_email_em || '') });
+      _lembreteGravar_(aba, itV.__linha, { ultimo_email_em: agora.carimbo });
+      _lembreteAbrirEscala_(alvo, itV, respPre);
+    });
+    var abriuEscLote = _escalasLiberadasLista_(alvo.paciente.escalas_liberadas).join(',') !== escLibAnt;
+    return {
+      aba: aba,
+      agora: agora,
+      motivo: '',
+      itensValidos: itensValidos,
+      itensPendentes: itensPendentes,
+      anteriores: anteriores,
+      escLibAnt: escLibAnt,
+      abriuEscLote: abriuEscLote,
+      resp: respPre
+    };
+  });
+  if (prep && prep.erroValidacao) return prep.erroValidacao;
+
+  var motivo = prep.motivo;
+  var resp = prep.resp;
+  if (!motivo) {
+    var assinatura = _assinaturaDoProfissional_(alvo.profissionalId);
+    var primeiroNome = _lemPrimeiroNome_(alvo.paciente);
+    var msg = prep.itensPendentes.length === 1
+      ? montarEmailLembrete(prep.itensPendentes[0].tipo, primeiroNome, assinatura, _lembreteDetalhe_(prep.itensPendentes[0]), _lembreteDestino_(prep.itensPendentes[0]))
+      : montarEmailLembreteConsolidado_(prep.itensPendentes, primeiroNome, assinatura);
+    var saiu = false;
+    try { saiu = _enviarEmail_(email, msg, alvo.profissionalId); } catch (eEnvLote) { saiu = false; }
+    if (!saiu) {
+      motivo = 'falha';
+      _estornarEmail_('lembretes', 1);
+      _comTravaSeDer_(function () {
+        prep.anteriores.forEach(function (ant) {
+          _lembreteGravar_(prep.aba, ant.linha, { ultimo_email_em: ant.valor });
+        });
+        if (prep.abriuEscLote) {
+          _restaurarEscalasLiberadasPaciente_(alvo.profissionalId, alvo.sigla, prep.escLibAnt);
+          alvo.paciente.escalas_liberadas = prep.escLibAnt;
+          resp.escalas_liberadas = _escalasLiberadasLista_(prep.escLibAnt);
+          resp.escala_aberta = false;
+        }
+      });
+    }
+  }
+  resp.email_enviado = !motivo;
+  resp.motivo = motivo;
+  resp.enviados_count = !motivo ? prep.itensPendentes.length : 0;
+  resp.total_itens = prep.itensValidos.length;
+  return _lembreteResposta_(alvo, resp, prep.agora.data);
+}
+
 // ---------- acao do paciente (so leitura) ----------
 
 /**
@@ -7621,9 +7881,11 @@ function _lembretesApagarDoPaciente_(controle, sigla) {
   var aba = _lembretesAba_(controle, false);
   if (!aba) return;
   var alvo = _siglaChave_(sigla);
+  var apagou = false;
   _lembretesLer_(aba).reverse().forEach(function (item) {
-    if (_siglaChave_(item.sigla) === alvo) aba.deleteRow(item.__linha);
+    if (_siglaChave_(item.sigla) === alvo) { aba.deleteRow(item.__linha); apagou = true; }
   });
+  if (apagou) _ageEsquecer_(aba);
 }
 
 // ---------- e-mail ----------
@@ -7680,6 +7942,51 @@ function montarEmailLembrete(tipo, nome, assinatura, detalhe, destino) {
   return { assunto: t.assunto, texto: texto, html: html };
 }
 
+/** 21.24.0: rotulo seguro de cada combinado no e-mail consolidado (em escala usa exclusivamente a chave valida de ESCALAS_MENU, nunca o nome por extenso). */
+function _lembreteRotuloConsolidado_(item) {
+  if (!item) return '• Combinado de hoje';
+  if (item.tipo === 'auto') return '• Automonitoramento';
+  if (item.tipo === 'escala') {
+    var sigEsc = _lembreteDetalhe_(item);
+    return sigEsc ? ('• Escala ' + sigEsc) : '• Escala';
+  }
+  if (item.tipo === 'metas') return '• Metas terapêuticas';
+  if (item.tipo === 'quadros') return '• Atividade / Mapa terapêutico';
+  var detOutro = _lembreteDetalhe_(item);
+  return detOutro ? ('• Combinado: ' + detOutro) : '• Combinado de hoje';
+}
+
+/**
+ * 21.24.0 (IM 1): E-mail consolidado multi-recurso quando K >= 2 itens ativos do mesmo paciente vencem no mesmo horario.
+ * Assunto, titulo e previa permanecem 100% neutros (zero sigla/texto livre na tela bloqueada do celular); no HTML cada linha passa por _escHtml_ em _layoutEmail_.
+ */
+function montarEmailLembreteConsolidado_(itensGrupo, primeiroNome, assinatura) {
+  var lista = Array.isArray(itensGrupo) ? itensGrupo : [];
+  var link = _lembreteLink_('');
+  var assunto = 'Seus combinados de hoje no COGNIATIVO';
+  var titulo = 'Seus combinados de hoje no COGNIATIVO';
+  var previa = 'Confira os combinados abertos para você hoje no COGNIATIVO.';
+  var ola = primeiroNome ? 'Olá, ' + primeiroNome + '.' : 'Olá.';
+  var intro = 'Estes são os lembretes que combinamos para hoje. Quando puder, acesse o COGNIATIVO para registrar ou responder:';
+  var linhasItens = lista.map(_lembreteRotuloConsolidado_);
+  var linhasAssinatura = assinatura || [];
+  var texto = [EMAIL_DESTAQUE, '', ola, '', intro, ''].concat(linhasItens).concat(['', link, '', EMAIL_LEMBRETE_AVISO, '']).concat(linhasAssinatura).join('\n');
+  var html = _layoutEmail_({
+    previa: previa,
+    titulo: titulo,
+    acompanhamento: '',
+    ola: ola,
+    paragrafo: intro,
+    linhas: linhasItens,
+    botao: 'Abrir o COGNIATIVO',
+    sobBotao: EMAIL_LEMBRETE_SOB_BOTAO,
+    link: link,
+    aviso: EMAIL_LEMBRETE_AVISO,
+    assinatura: linhasAssinatura
+  });
+  return { assunto: assunto, texto: texto, html: html };
+}
+
 // ---------- gatilho (a cada 5 minutos desde o 19.2.3; de hora em hora antes) ----------
 
 /**
@@ -7714,37 +8021,87 @@ function enviarLembretes_(quando) {
       var assinatura = _assinaturaDe_(prof.nome_completo, prof.crp, prof.genero);
       var colEnvio = _garantirColunas_(aba, COLUNAS_LEMBRETES).indexOf('ultimo_email_em') + 1;
       var colId = _garantirColunas_(aba, COLUNAS_LEMBRETES).indexOf('id') + 1;
+      var grupos = [], mapaGrupos = Object.create(null);
       devidos.forEach(function (item) {
-        r.vencendo++;
-        var pac = pacientes[_siglaChave_(item.sigla)];
-        if (!pac || !_estaAtivo_(pac.ativo)) { r.inativos++; return; }
+        var chGrupo = _siglaChave_(item.sigla) + '|' + _lemHora_(item.hora);
+        if (!mapaGrupos[chGrupo]) {
+          mapaGrupos[chGrupo] = [];
+          grupos.push(mapaGrupos[chGrupo]);
+        }
+        mapaGrupos[chGrupo].push(item);
+      });
+      grupos.forEach(function (grupo) {
+        r.vencendo += grupo.length;
+        var pac = pacientes[_siglaChave_(grupo[0].sigla)];
+        if (!pac || !_estaAtivo_(pac.ativo)) { r.inativos += grupo.length; return; }
         var email = normalizarEmail(pac.email);
-        if (!email) { r.sem_email++; return; }
-        var anterior = '';
-        var reserva;
+        if (!email) { r.sem_email += grupo.length; return; }
+        var resG;
         try {
-          reserva = _comTrava_(function () {
-            if (String(aba.getRange(item.__linha, colId).getDisplayValues()[0][0]).trim() !== item.id) return 'mudou';
-            anterior = String(aba.getRange(item.__linha, colEnvio).getDisplayValues()[0][0]).trim();
-            if (anterior.slice(0, 10) === agora.data) return 'ja';
-            if (!_reservarEmail_('lembretes')) return 'cota';
-            aba.getRange(item.__linha, colEnvio).setValue(_lemCelula_(agora.carimbo));
-            return 'ok';
+          resG = _comTrava_(function () {
+            var validos = [];
+            var jaCount = 0;
+            for (var gi = 0; gi < grupo.length; gi++) {
+              var itG = grupo[gi];
+              if (String(aba.getRange(itG.__linha, colId).getDisplayValues()[0][0]).trim() !== itG.id) {
+                jaCount++;
+                continue;
+              }
+              var antG = String(aba.getRange(itG.__linha, colEnvio).getDisplayValues()[0][0]).trim();
+              if (antG.slice(0, 10) === agora.data) {
+                jaCount++;
+                continue;
+              }
+              validos.push({ item: itG, anterior: antG });
+            }
+            if (!validos.length) return { status: 'ja', ja: jaCount };
+            if (!_reservarEmail_('lembretes')) return { status: 'cota', ja: jaCount };
+            var pacEscAtual = buscarPaciente(pac.sigla || grupo[0].sigla) || pac;
+            var escLibAntG = _escalasLiberadasLista_(pacEscAtual && pacEscAtual.escalas_liberadas).join(',');
+            var abriuEscG = false;
+            validos.forEach(function (vG) {
+              aba.getRange(vG.item.__linha, colEnvio).setValue(_lemCelula_(agora.carimbo));
+              if (vG.item.tipo === 'escala' && _idDaEscala_(vG.item.instrumento)) {
+                var lstEsc = _abrirEscalaParaPaciente_(prof.profissional_id, pac.sigla || vG.item.sigla, vG.item.instrumento);
+                if (Array.isArray(lstEsc)) {
+                  var novoEscG = lstEsc.join(',');
+                  if (novoEscG !== escLibAntG) abriuEscG = true;
+                  pac.escalas_liberadas = novoEscG;
+                }
+              }
+            });
+            _ageEsquecer_(aba);
+            return { status: 'ok', ja: jaCount, validos: validos, escLibAnt: escLibAntG, abriuEsc: abriuEscG };
           });
         } catch (erroTrava) {
-          reserva = 'falha';
+          resG = { status: 'falha', ja: 0 };
         }
-        if (reserva === 'ja' || reserva === 'mudou') { r.ja_enviados++; return; }
-        if (reserva === 'cota') { r.sem_cota++; return; }
-        if (reserva !== 'ok') { r.falhas++; return; }
+        if (resG && resG.ja) r.ja_enviados += resG.ja;
+        if (!resG || resG.status === 'falha') { r.falhas++; return; }
+        if (resG.status === 'ja') return;
+        if (resG.status === 'cota') { r.sem_cota++; return; }
         var saiuLemG = false;
         try {
-          saiuLemG = _enviarEmail_(email, montarEmailLembrete(item.tipo, _lemPrimeiroNome_(pac), assinatura, _lembreteDetalhe_(item), _lembreteDestino_(item)), prof.profissional_id);
+          if (resG.validos.length === 1) {
+            var item = resG.validos[0].item;
+            saiuLemG = _enviarEmail_(email, montarEmailLembrete(item.tipo, _lemPrimeiroNome_(pac), assinatura, _lembreteDetalhe_(item), _lembreteDestino_(item)), prof.profissional_id);
+          } else {
+            saiuLemG = _enviarEmail_(email, montarEmailLembreteConsolidado_(resG.validos.map(function (vG) { return vG.item; }), _lemPrimeiroNome_(pac), assinatura), prof.profissional_id);
+          }
         } catch (eLemG) { saiuLemG = false; }
         if (saiuLemG) { r.enviados++; return; }
         r.falhas++;
         _estornarEmail_('lembretes', 1);
-        _comTravaSeDer_(function () { aba.getRange(item.__linha, colEnvio).setValue(_lemCelula_(anterior)); });
+        _comTravaSeDer_(function () {
+          resG.validos.forEach(function (vG) {
+            aba.getRange(vG.item.__linha, colEnvio).setValue(_lemCelula_(vG.anterior));
+          });
+          _ageEsquecer_(aba);
+          if (resG.abriuEsc) {
+            _restaurarEscalasLiberadasPaciente_(prof.profissional_id, pac.sigla || resG.validos[0].item.sigla, resG.escLibAnt);
+            pac.escalas_liberadas = resG.escLibAnt;
+          }
+        });
       });
     } catch (e) {
       r.falhas++;

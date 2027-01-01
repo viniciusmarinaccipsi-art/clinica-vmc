@@ -343,7 +343,7 @@ tenta('N', () => {
   // de ponta a ponta: o gatilho e o "lembrar agora" mandam o e-mail com o detalhe
   irPara(2026, 12, 14, 6, 0);
   const pN = novo('Paciente do Detalhe', 'detalhe@exemplo.test', '');
-  salvar(pN, { tipo: 'escala', instrumento: 'URICA-A', recorrencia: 'uma_vez', data_inicio: '2026-12-14', hora: '06:30' });
+  salvar(pN, { tipo: 'escala', instrumento: 'URICA-A', recorrencia: 'uma_vez', data_inicio: '2026-12-14', hora: '06:25' }); // 21.24.0: horários distintos para testar os 2 e-mails unitários (mesmo horário consolida em 1 e-mail)
   salvar(pN, { tipo: 'outro', texto: cru, recorrencia: 'uma_vez', data_inicio: '2026-12-14', hora: '06:30' });
   h.EMAILS.length = 0;
   const r = gatilho(quando(2026, 12, 14, 7, 0));
@@ -428,7 +428,7 @@ tenta('P', () => {
   ok('P9 os dois envios (gatilho e "Enviar agora") passam o destino do item', (src.match(/_lembreteDetalhe_\(item\), _lembreteDestino_\(item\)\)/g) || []).length === 2);
   h.EMAILS.length = 0;
   let r = salvar(P1, { hora: '08:00' });
-  const r2 = salvar(P1, { tipo: 'escala', instrumento: 'PHQ-9', hora: '08:00' });
+  const r2 = salvar(P1, { tipo: 'escala', instrumento: 'PHQ-9', hora: '08:05' }); // 21.24.0: horários distintos para testar os 2 destinos unitários separados
   if (r.ok && r2.ok) {
     gatilho(quando(2026, 12, 15, 8, 10));
     const ma = h.EMAILS.filter(m => m.subject === 'Hora do seu registro no COGNIATIVO').pop(), me = h.EMAILS.filter(m => m.subject === 'Há uma escala para você no COGNIATIVO').pop();

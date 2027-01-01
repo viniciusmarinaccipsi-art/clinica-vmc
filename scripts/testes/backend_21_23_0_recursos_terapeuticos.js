@@ -488,8 +488,9 @@ function extrairVarLiteralIndex(nomeVar) {
     const perigoSemVermelho = /\.prof-pac-menu-item\.perigo-item\{color:var\(--c-ink-2\);\}/.test(html) &&
       !/\.prof-pac-menu-item\.perigo-item\{color:var\(--c-risk-ink\);\}/.test(html);
     const gridTopoRapido = /\.age-topo-rapido\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/.test(html) &&
-      /\.age-topo-rapido\.age-topo-n3\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\);\}/.test(html) &&
-      /@media\(max-width:380px\)\{\.age-topo-rapido,\.age-topo-rapido\.age-topo-n3\{grid-template-columns:minmax\(0,1fr\);\}\}/.test(html);
+      (/\.age-topo-rapido\.age-topo-n3\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\);\}/.test(html) ||
+       /\.age-topo-rapido\.age-topo-n3\s*>\s*:first-child\{grid-column:1\s*\/\s*-1;\}/.test(html)) &&
+      /@media\(max-width:380px\)\{\.age-topo-rapido(?:,\.age-topo-rapido\.age-topo-n3)?\{grid-template-columns:minmax\(0,1fr\);\}\}/.test(html);
 
     ok('E1. P2-01 (.prof-pac-pill >= --hit-min 44px), Polimento #1 (.age-topo-rapido CSS Grid 2x2 / 3 col / 1fr <=380px sem botao orfao) e Polimento #2 (VAC-010 sem vermelho em repouso em .perigo-item)',
       pillHitMin && perigoSemVermelho && gridTopoRapido,

@@ -619,11 +619,11 @@ tenta('D. Modelagem prtDados_, corte temporal VAC-024, bloqueio futuro e Agenda 
   // OS-UX-06: Semana clínica local + zero tarjas 6px na Agenda + cápsula Dia|Semana|Mês + localStorage puro
   sandbox.calRenderSemanaClinica_();
   const htmlSem = domEls.calSemanaClinicaBox.innerHTML;
-  // Grade total na semana: Seg 2h (1 ocupada = 1 livre) + Qua 2h (1 ocupada = 1 livre) + Qui 1h (1 ocupada = 0 livres) => 2 vagas livres, 2 agendadas, 1 realizada, 1 pendente confirmação
-  ok('D6. Semana clínica calcula localmente 100% sobre CAL_SESSOES + CAL_GRADE_JANELAS (2 agendadas, 1 realizada, 2 vagas livres, 1 pendente)',
+  // Grade total na semana (hoje = Qua 2026-12-30 12:00): Seg 28/12 já passou (0 livres) + Qua 2h (16:00 ocupada, 17:00 livre = 1 livre) + Qui 1h (1 ocupada = 0 livres) => 1 vaga livre futura (21.24.0 desconta passados), 2 agendadas, 1 realizada, 1 pendente confirmação
+  ok('D6. Semana clínica calcula localmente 100% sobre CAL_SESSOES + CAL_GRADE_JANELAS descontando horários já passados (2 agendadas, 1 realizada, 1 vaga livre futura, 1 pendente)',
     htmlSem.includes('id="calSemKpiAg">2<') &&
     htmlSem.includes('id="calSemKpiReal">1<') &&
-    htmlSem.includes('id="calSemKpiVagas">2<') &&
+    htmlSem.includes('id="calSemKpiVagas">1<') &&
     htmlSem.includes('id="calSemKpiPend">1<'),
     htmlSem);
 
