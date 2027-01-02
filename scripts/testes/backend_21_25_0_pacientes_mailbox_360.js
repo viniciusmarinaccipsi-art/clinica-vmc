@@ -155,9 +155,9 @@ function mkEl(id) {
     const abasPrt = mLotePrt ? mLotePrt[1].split(',').map(s => s.trim()).filter(Boolean) : [];
     void mDoPost;
 
-    ok('A1. VERSAO_PACOTE === 21.25.0 no ping, linha 2 de index-dev.html termina em Pacote 21.25.0 (01/01/2027) -->, 0 acoes novas e 12 abas em _loteProntuario_()',
-      ping && ping.ok === true && ping.versao_pacote === '21.25.0' &&
-      linha2.endsWith('— Pacote 21.25.0 (01/01/2027) -->') &&
+    ok('A1. VERSAO_PACOTE === 21.25.0.1 no ping, linha 2 de index-dev.html termina em Pacote 21.25.0.1 (01/01/2027) -->, 0 acoes novas e 12 abas em _loteProntuario_()',
+      ping && ping.ok === true && ping.versao_pacote === '21.25.0.1' &&
+      linha2.endsWith('— Pacote 21.25.0.1 (01/01/2027) -->') &&
       acoesCase.length >= 153 && abasPrt.length === 12,
       { ping, fimLinha2: linha2.slice(-60), abasPrt: abasPrt.length });
 
@@ -789,7 +789,7 @@ function mkEl(id) {
     const navHtmlMascara = dom.pacMailboxNav.innerHTML;
     const listHtmlRiscoMascara = dom.pacMailboxList.innerHTML;
     const zeroVazamentoContagemRisco = ctx.PROF_PAC_VISIVEIS_MEM.length === 0 &&
-      listHtmlRiscoMascara.includes('Filtro clínico oculto enquanto Dados do paciente estiver desligado.') &&
+      listHtmlRiscoMascara.includes('Desligue o modo de privacidade (Dados do paciente) para inspecionar esta pasta.') &&
       navHtmlMascara.includes('Alerta de risco') &&
       navHtmlMascara.includes('Entre sessões') &&
       !navHtmlMascara.includes('************************');
@@ -803,6 +803,76 @@ function mkEl(id) {
       copilotoAbriuSobMascara &&
       zeroVazamentoContagemRisco,
       { chamadasDuranteRajada, chamadasAposDebounce, alvoFinalRajada, aberto1oClique, fechado2oClique, copilotoAbriuSobMascara, zeroVazamentoContagemRisco });
+
+    // =========================================================================
+    // BLOCO E — Micro-Hotfix 21.25.0.1 (@171): Fechamento dos P2-01, P2-02 e P2-03 da Auditoria 4-Olhos
+    // =========================================================================
+
+    // E1 (P2-01): recChips na Faixa 2 com escore_total: null em BSS e PHQ-9 (isFinite(Number(null)) === true!)
+    ctx.PRT.ocultarDados = false;
+    usarDomVivo = false;
+    ctx.profPacZerarEstado_();
+    ctx.PROF_PACIENTES_MEM.P_BSS = {
+      ok: true,
+      escalas: [
+        { instrumento: 'BSS', escore_total: null, data_aplicacao: '2026-12-01' },
+        { instrumento: 'PHQ-9', escore_total: null, classificacao: 'Depressão leve', data_aplicacao: '2026-12-10' },
+        { instrumento: 'BSS', escore_total: 14, data_aplicacao: '2026-12-28' }
+      ]
+    };
+    ctx.PROF_PAC_ESTADO.selSigla = 'P_BSS';
+    ctx.profRenderPacientes_();
+    const htmlRecNull = dom.profPacientesConteudo.innerHTML;
+
+    ok('E1. P2-01 (recChips escore_total === null): BSS com escore_total null renderiza "BSS respondida · 01/12" (jamais "BSS 0/38") e PHQ-9 com escore_total null omite o numero sem "null" ou "0"',
+      htmlRecNull.includes('BSS respondida · 01/12') &&
+      !htmlRecNull.includes('BSS 0/38') &&
+      htmlRecNull.includes('PHQ-9 (Depressão leve) · 10/12') &&
+      !htmlRecNull.includes('PHQ-9 null') &&
+      !htmlRecNull.includes('PHQ-9 0 '),
+      { htmlRecNull: htmlRecNull.slice(htmlRecNull.indexOf('pac360Faixa2'), htmlRecNull.indexOf('pac360Faixa3')) });
+
+    // E2 (P2-02): .prof-placeholder:has(.pac-mailbox) remove os 20px de padding lateral e reduz padding superior de 40px para 12px
+    const cssStyle = html.slice(0, html.indexOf('</style>'));
+    ok('E2. P2-02 (.prof-placeholder:has(.pac-mailbox)): remove padding lateral de 20px quando a Caixa Clinica esta montada (+40 px uteis no mobile e topo 12px no desktop), preservando .prof-placeholder centralizado para .prof-pac-empty',
+      /\.prof-placeholder:has\(\.pac-mailbox\)\s*\{\s*padding:12px 0 0 0;\s*text-align:left;\s*\}/.test(cssStyle));
+
+    // E3 (P2-03 + bonus LGPD profRenderAlertas_): #pacMailboxFiltroOcultoAviso sem frase duplicada + #profBtnToggleArquivados mascarando contagem (•) sob LGPD
+    ctx.PRT.ocultarDados = true;
+    ctx.PROF_PAC_ESTADO.pasta = 'risco';
+    ctx.PROF_PAC_ESTADO.filtro = 'risco';
+    ctx.profRenderPacientes_();
+    const htmlAvisoSemDup = dom.profPacientesConteudo.innerHTML;
+    const ocorrenciasTituloOculto = (htmlAvisoSemDup.match(/Filtro clínico oculto/g) || []).length; // 1 na Col 2 + 1 na Col 3 (apenas nos titulos!)
+
+    const ctxAl = vm.createContext({
+      PRT: { ocultarDados: true },
+      PROF_CAIXA_VER_ARQUIVADOS: true,
+      profCaixaVistosMapa_: () => ({ 'PA1|PHQ-9|9|01/12/2026': true, 'PA2|PHQ-9|9|02/12/2026': true }),
+      profIdAlertaDe_: (p, a) => a.id_alerta,
+      profDiasDesdeBR_: () => 3,
+      vmcNumeroDoItem_: s => String(s || ''),
+      prtSensivel_: () => '****',
+      profHomonimo_: () => '',
+      iniTextoDias: () => 'há 3 dias',
+      profOrdenarEv_: arr => arr,
+      profEvHtml_: () => '<div>ev</div>',
+      esc: s => String(s == null ? '' : s)
+    });
+    vm.runInContext(extrairFuncaoIndex('profRenderAlertas_'), ctxAl);
+    const htmlAlertasOculto = ctxAl.profRenderAlertas_([
+      { sigla: 'PA1', nome_completo: 'Pac A1', ind_alertas: [{ id_alerta: 'PA1|PHQ-9|9|01/12/2026', instrumento: 'PHQ-9', item: '9', data: '01/12/2026' }] },
+      { sigla: 'PA2', nome_completo: 'Pac A2', ind_alertas: [{ id_alerta: 'PA2|PHQ-9|9|02/12/2026', instrumento: 'PHQ-9', item: '9', data: '02/12/2026' }] }
+    ]);
+
+    ok('E3. P2-03 + #profBtnToggleArquivados: #pacMailboxFiltroOcultoAviso elimina frase repetida ("Desligue o modo de privacidade...") e profRenderAlertas_ mascara contagem de arquivados para (•) sob PRT.ocultarDados',
+      ocorrenciasTituloOculto === 2 &&
+      !htmlAvisoSemDup.includes('Filtro clínico oculto enquanto Dados do paciente') &&
+      htmlAvisoSemDup.includes('Desligue o modo de privacidade (Dados do paciente) para inspecionar esta pasta.') &&
+      htmlAlertasOculto.includes('Ocultar arquivados (•)') &&
+      htmlAlertasOculto.includes('Ciência já confirmada (•)') &&
+      !htmlAlertasOculto.includes('(2)'),
+      { ocorrenciasTituloOculto, htmlAlertasOculto });
   });
 
   console.log('\n' + passo + ' verificacoes · ' + falhas + ' falha(s)');

@@ -124,7 +124,7 @@
 // Pacote 21.21.0 — Onda UX-A (Inicio e Navegacao): hidratacao t=0ms de caixa_vistos/eventos_vistos_ate no login/listarPacientes + data_cadastro limpo + ind_sessoes_realizadas + ind_ultimo_auto enriquecido, largura 1160px do profissional, quadro unico #profHubModulos (5 cards + #profHubSubitens inline), acoplamento #profKpiStrip + #profInboxWrap (paridade 1:1) e triagem em lote profLembrarAtrasadosLote (+1 -> 153 acoes no doPost, mantidas 12 abas em _loteProntuario_()) (31/12/2026)
 // Pacote 21.22.0 — Onda UX-B (Pacientes A-Z sem siglas + Agenda instantanea SWR + Modal Sessao compactado + Blindagem LGPD Agenda e Cabecalhos): cache curto 120s CacheService gcal_busy:<profId>:<de>:<ate> em _calOcupados_ com invalidacao imediata em profAgendaConectar/profAgendaOpcao/profAgendaDesconectar, mantendo 153 acoes no doPost e 12 abas em _loteProntuario_() (31/12/2026)
 // Pacote 21.23.0 — Onda UX-C (Visao Clinica Multi-Paciente em Escalas e Inventarios em 2 sub-abas, Central Transversal Automonitoramento + Plano de Lembretes sem N+1 via lembretes_plano da Controle e Central Intervencoes Cognitivas e Comportamentais com 8 protocolos interativos + 6 guias editoriais A4 TCC + polimentos P2-01..03 / VAC-010), mantendo 153 acoes no doPost e 12 abas em _loteProntuario_() (31/12/2026)
-var VERSAO_PACOTE = '21.25.0';
+var VERSAO_PACOTE = '21.25.0.1';
 
 var SISTEMA_VMC_ID = '1B6DbaQ8pq1oRudP_7tWikGAFpzL5ldqG_N0u6HHzGI0';
 
