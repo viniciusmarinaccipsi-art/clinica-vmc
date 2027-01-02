@@ -254,7 +254,7 @@ console.log('=== Pacote 21.22.0 — Pacientes Editorial, Agenda SWR < 50 ms, Mod
       !html.includes('prof-pac-avatar') &&
       !html.includes('prof-pac-acao perigo') &&
       !html.includes('.prof-pac-acao.perigo') &&
-      html.includes('id="profPacBtnNovo"') &&
+      html.includes('id="profBtnNovoPaciente"') &&
       html.includes('id="pacListaSwDados"'));
 
     const domEls = {};
@@ -289,8 +289,9 @@ console.log('=== Pacote 21.22.0 — Pacientes Editorial, Agenda SWR < 50 ms, Mod
         focus() { domEls.__focouId = this.id; }
       };
     }
-    ['profPacientesConteudo', 'pacListaSwDados', 'profPacMenuPop', 'profPacBuscaCampo',
-     'profPacOrdem', 'profPacPills', 'profPacListaBox',
+    ['profPacientesConteudo', 'pacListaSwDados', 'profPacMenuPop', 'pacMailboxSubtitulo',
+     'pacMailboxRoot', 'pacMailboxNav', 'pacMailboxCount', 'pacMailboxList', 'pacMailboxDetail',
+     'profBuscaPaciente', 'profOrdemPacientes',
      'pacEdModal', 'pacExModal', 'p135ModalDesativar', 'p135ModalReativar',
      'p135DesativarNome', 'p135DesativarMotivo', 'p135DesativarErro', 'p135DesativarBtn',
      'p135ReativarNome', 'p135ReativarErro', 'p135ReativarBtn'].forEach(id => { domEls[id] = mkEl(id); });
@@ -299,14 +300,19 @@ console.log('=== Pacote 21.22.0 — Pacientes Editorial, Agenda SWR < 50 ms, Mod
       {
         sigla: 'P_ZOE', nome_completo: 'Zoe Albuquerque', email: 'zoe.clinica@exemplo.test', ativo: 'Sim',
         data_cadastro: '2026-12-01', aceite_em: '2026-12-01', data_anamnese: '2026-12-02', tem_senha: true,
-        ind_sessoes_realizadas: 8, ind_ultimo_auto: { data: '2026-12-30', hora: '09:00', humor: 4 },
+        ind_sessoes_realizadas: 8, ind_ultima_sessao_data: '2026-12-28',
+        ind_proxima_sessao: { id: 's-zoe', data: '2027-01-03', hora: '10:00', modalidade: 'online', confirmada: true },
+        ind_ultimo_auto: { data: '2026-12-30', hora: '09:00', humor: 4 },
         ind_ultima_escala_modulo: 'PHQ-9', ind_ultima_escala_data: '2026-12-29',
+        metas_gas: [{ id: 'g-zoe', status: 'ativo', metas_ativas_count: 3, t_inicial: 36, t_atual: 54, delta_t: 18 }],
         ind_alertas: [], total_escalas: 4, total_auto: 10
       },
       {
         sigla: 'P_ANA1', nome_completo: 'Ana Beatriz Costa', email: 'ana1@exemplo.test', ativo: 'Sim',
         data_cadastro: '2026-10-15', aceite_em: '2026-10-16', data_anamnese: '2026-10-16', tem_senha: true,
-        ind_sessoes_realizadas: 12, ind_ultimo_auto: { data: '2026-12-20', hora: '10:00', humor: 3 },
+        ind_sessoes_realizadas: 12, ind_ultima_sessao_data: '2026-12-22',
+        ind_proxima_sessao: { id: 's-ana1', data: '2027-01-05', hora: '14:00', modalidade: 'presencial', confirmada: false },
+        ind_ultimo_auto: { data: '2026-12-20', hora: '10:00', humor: 3 },
         ind_ultima_escala_modulo: 'BDI-II', ind_ultima_escala_data: '2026-12-22',
         ind_alertas: [{ modulo: 'BDI-II', item: '9' }], total_escalas: 6, total_auto: 15
       },
@@ -319,7 +325,8 @@ console.log('=== Pacote 21.22.0 — Pacientes Editorial, Agenda SWR < 50 ms, Mod
       {
         sigla: 'P_BRUNO', nome_completo: 'Bruno Damasceno', email: 'bruno@exemplo.test', ativo: 'Sim',
         data_cadastro: '2026-08-10', aceite_em: '2026-08-11', data_anamnese: '2026-08-12', tem_senha: true,
-        ind_sessoes_realizadas: 5, ind_ultimo_auto: { data: '2026-11-01', hora: '08:00', humor: 3 },
+        ind_sessoes_realizadas: 5, ind_ultima_sessao_data: '2026-11-10',
+        ind_ultimo_auto: { data: '2026-11-01', hora: '08:00', humor: 3 },
         ind_ultima_escala_modulo: 'GAD-7', ind_ultima_escala_data: '2026-11-05',
         ind_alertas: [], total_escalas: 2, total_auto: 3
       },
@@ -335,7 +342,9 @@ console.log('=== Pacote 21.22.0 — Pacientes Editorial, Agenda SWR < 50 ms, Mod
     let usarDomInPlace = false;
     const ctxB = vm.createContext({
       Date: DataFixa, Math, Number, String, Boolean, Array, Object, Set, Map, RegExp, JSON, parseInt, parseFloat, isNaN, isFinite, Infinity,
-      PROF_PAC_ESTADO: { busca: '', ordem: 'az', filtro: 'ativos', menuSigla: '', menuBtnId: '' },
+      PROF_PAC_ESTADO: { pasta: 'ativos', filtro: 'ativos', busca: '', ordem: 'az', selSigla: '', mobileDetalheAberto: false, recursosPopAberto: false, swrSeq: 0 },
+      PROF_PAC_VISIVEIS_MEM: [],
+      PROF_PAC_DETALHE_SIGLA_MEM: '',
       PROF_LISTA: listaPacFixture,
       CAL_SESSOES: [],
       HIS_MEM: null,
@@ -356,7 +365,7 @@ console.log('=== Pacote 21.22.0 — Pacientes Editorial, Agenda SWR < 50 ms, Mod
         activeElement: null,
         body: { appendChild() {} },
         getElementById: id => {
-          if (!usarDomInPlace && (id === 'profPacBuscaCampo' || id === 'profPacPills' || id === 'profPacListaBox' || id === 'profPacOrdem')) {
+          if (!usarDomInPlace && (id === 'profBuscaPaciente' || id === 'pacMailboxRoot' || id === 'pacMailboxNav' || id === 'pacMailboxCount' || id === 'pacMailboxList' || id === 'pacMailboxDetail' || id === 'profOrdemPacientes')) {
             return null;
           }
           return domEls[id] || null;
@@ -364,87 +373,75 @@ console.log('=== Pacote 21.22.0 — Pacientes Editorial, Agenda SWR < 50 ms, Mod
       }
     });
 
-    ['profEscHtml_', 'profNormalizar_', 'profHomonimo_', 'profPacZerarEstado_', 'profPacMenuEstaAberto_', 'profPacMenuFechar_', 'profPacMenuAlternar_',
-     'profPacMudarOrdem_', 'profPacMudarFiltro_', 'profFiltrarPacientes_', 'pacRedesenhar_', 'profRenderPacientes_',
+    ['profEscHtml_', 'profNormalizar_', 'profHomonimo_', 'profPacNormalizarPasta_', 'profPacNormalizarOrdem_',
+     'profPacZerarEstado_', 'profPacMenuEstaAberto_', 'profPacMenuFechar_', 'profPacPosicionarMenu_', 'profPacInstalarMenuPop_', 'profPacMenuAlternar_',
+     'profPacMudarOrdem_', 'profPacMudarFiltro_', 'profFiltrarPacientes_', 'profPacResumoGas_', 'pacRedesenhar_', 'profRenderPacientes_',
      'pacEdAbrir', 'pacExAbrir', 'p135AbrirDesativar', 'p135AbrirReativar'].forEach(fn => {
       vm.runInContext(extrairFuncaoIndex(fn), ctxB);
     });
 
-    function siglasRenderizadas(htmlStr) {
-      const out = [];
-      const rx = /class="prof-pac-card[^"]*"[^>]*data-sigla="([^"]+)"/g;
-      let m;
-      while ((m = rx.exec(htmlStr))) out.push(m[1]);
-      return out;
-    }
+    ctxB.profRenderPacientes_();
+    const ordemAz = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
+    ctxB.PROF_PAC_ESTADO.ordem = 'risco';
+    ctxB.profRenderPacientes_();
+    const ordemRisco = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
+    ctxB.PROF_PAC_ESTADO.ordem = 'prox';
+    ctxB.profRenderPacientes_();
+    const ordemProx = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
+    ctxB.PROF_PAC_ESTADO.ordem = 'tempo';
+    ctxB.profRenderPacientes_();
+    const ordemTempo = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
+    ctxB.PROF_PAC_ESTADO.ordem = 'ult';
+    ctxB.profRenderPacientes_();
+    const ordemUlt = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
+    ctxB.PROF_PAC_ESTADO.ordem = 'gas';
+    ctxB.profRenderPacientes_();
+    const ordemGas = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
 
-    ctxB.profRenderPacientes_();
-    const ordemAz = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
-    ctxB.PROF_PAC_ESTADO.ordem = 'za';
-    ctxB.profRenderPacientes_();
-    const ordemZa = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
-    ctxB.PROF_PAC_ESTADO.ordem = 'cad_recente';
-    ctxB.profRenderPacientes_();
-    const ordemCadRec = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
-    ctxB.PROF_PAC_ESTADO.ordem = 'cad_antigo';
-    ctxB.profRenderPacientes_();
-    const ordemCadAnt = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
-    ctxB.PROF_PAC_ESTADO.ordem = 'ativ_recente';
-    ctxB.profRenderPacientes_();
-    const ordemAtivRec = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
-    ctxB.PROF_PAC_ESTADO.ordem = 'inatividade';
-    ctxB.profRenderPacientes_();
-    const ordemInativ = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
-
-    ok('B2. Ordenacao padrao A-Z e todos os 6 modos de ordenacao (az, za, cad_recente, cad_antigo, ativ_recente, inatividade) ordenam com precisao',
+    ok('B2. Ordenacao padrao A-Z e todos os 6 modos clinicos de ordenacao (az, risco, prox, tempo, ult, gas) ordenam com precisao',
       ordemAz.length === 4 && ordemAz[0].startsWith('P_ANA') && ordemAz[3] === 'P_ZOE' &&
-      ordemZa[0] === 'P_ZOE' && ordemZa[2].startsWith('P_ANA') &&
-      ordemCadRec[0] === 'P_ANA2' && ordemCadRec[1] === 'P_ZOE' &&
-      ordemCadAnt[0] === 'P_BRUNO' && ordemCadAnt[3] === 'P_ANA2' &&
-      ordemAtivRec[0] === 'P_ZOE' && ordemAtivRec[1] === 'P_ANA1' &&
-      ordemInativ[0] === 'P_ANA2' && ordemInativ[1] === 'P_BRUNO',
-      { ordemAz, ordemZa, ordemCadRec, ordemCadAnt, ordemAtivRec, ordemInativ });
+      ordemRisco[0] === 'P_ANA1' && ordemRisco[1] === 'P_BRUNO' && ordemRisco[2] === 'P_ANA2' &&
+      ordemProx[0] === 'P_ZOE' && ordemProx[1] === 'P_ANA1' &&
+      ordemTempo[0] === 'P_BRUNO' && ordemTempo[3] === 'P_ANA2' &&
+      ordemUlt[0] === 'P_ZOE' && ordemUlt[1] === 'P_ANA1' &&
+      ordemGas[0] === 'P_ZOE',
+      { ordemAz, ordemRisco, ordemProx, ordemTempo, ordemUlt, ordemGas });
 
     ctxB.PROF_PAC_ESTADO.ordem = 'az';
-    ctxB.PROF_PAC_ESTADO.filtro = 'risco';
-    ctxB.profRenderPacientes_();
-    const fRisco = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
+    ctxB.profPacMudarFiltro_('risco');
+    const fRisco = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
 
-    ctxB.PROF_PAC_ESTADO.filtro = 'pendente_acesso';
-    ctxB.profRenderPacientes_();
-    const fPend = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
+    ctxB.profPacMudarFiltro_('pendente_acesso');
+    const fPend = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
 
-    ctxB.PROF_PAC_ESTADO.filtro = 'inativos_14d';
-    ctxB.profRenderPacientes_();
-    const fInat14 = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
+    ctxB.profPacMudarFiltro_('sem_proxima');
+    const fSemProx = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
 
-    ctxB.PROF_PAC_ESTADO.filtro = 'desativados';
-    ctxB.profRenderPacientes_();
-    const fDesat = siglasRenderizadas(domEls.profPacientesConteudo.innerHTML);
+    ctxB.profPacMudarFiltro_('desativados');
+    const fDesat = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
 
-    ok('B3. As 5 pilulas de filtro clinico rapido (ativos, risco, pendente_acesso, inativos_14d, desativados) filtram exatamente os pacientes esperados',
+    ok('B3. As pastas clinicas (ativos, risco, onboarding/pendente_acesso, sem_proxima, inativos/desativados) filtram exatamente os pacientes esperados',
       JSON.stringify(fRisco) === JSON.stringify(['P_ANA1']) &&
       JSON.stringify(fPend) === JSON.stringify(['P_ANA2']) &&
-      JSON.stringify(fInat14) === JSON.stringify(['P_ANA2', 'P_BRUNO']) &&
+      JSON.stringify(fSemProx) === JSON.stringify(['P_ANA2', 'P_BRUNO']) &&
       JSON.stringify(fDesat) === JSON.stringify(['P_INAT']),
-      { fRisco, fPend, fInat14, fDesat });
+      { fRisco, fPend, fSemProx, fDesat });
 
-    // Busca por e-mail preservando a toolbar in-place (sem recriar #profPacBuscaCampo)
-    ctxB.PROF_PAC_ESTADO.filtro = 'ativos';
-    ctxB.profRenderPacientes_();
+    // Busca por e-mail preservando a toolbar in-place (sem recriar #profBuscaPaciente)
+    ctxB.profPacMudarFiltro_('ativos');
     const htmlContainerAntes = domEls.profPacientesConteudo.innerHTML;
     usarDomInPlace = true;
-    ctxB.document.activeElement = domEls.profPacBuscaCampo;
-    domEls.profPacBuscaCampo.value = 'zoe.clinica@';
+    ctxB.document.activeElement = domEls.profBuscaPaciente;
+    domEls.profBuscaPaciente.value = 'zoe.clinica@';
     ctxB.profFiltrarPacientes_();
-    const fBuscaEmail = siglasRenderizadas(domEls.profPacListaBox.innerHTML);
+    const fBuscaEmail = ctxB.PROF_PAC_VISIVEIS_MEM.slice();
     const preservouContainerSemRecriarInput = domEls.profPacientesConteudo.innerHTML === htmlContainerAntes;
     usarDomInPlace = false;
     ctxB.document.activeElement = null;
-    domEls.profPacBuscaCampo.value = '';
+    domEls.profBuscaPaciente.value = '';
     ctxB.PROF_PAC_ESTADO.busca = '';
 
-    ok('B4. #profPacBuscaCampo filtra por nome e e-mail atualizando apenas #profPacListaBox in-place (zero perda de foco ao digitar)',
+    ok('B4. #profBuscaPaciente filtra por nome e e-mail atualizando lista e detalhe 360 in-place (zero perda de foco ao digitar)',
       JSON.stringify(fBuscaEmail) === JSON.stringify(['P_ZOE']) && preservouContainerSemRecriarInput,
       { fBuscaEmail, preservouContainerSemRecriarInput });
 
